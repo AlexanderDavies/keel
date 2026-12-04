@@ -1,0 +1,71 @@
+"""dev.sh rendered from the template: bash 3.2 safety and honest compose failures (fake docker on PATH)."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = ROOT / "plugins" / "keel-core"
+sys.path.insert(0, str(CORE / "lib"))
+
+import keel_scaffold as sc  # noqa: E402
+
+VALUES = {"app_name": "orders", "AppName": "Orders", "base_pkg": "com.example.orders",
+          "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
+SHELLS = ["/bin/bash", "bash"]
+
+
+class DevShTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.root = self.tmp / "app"
+        self.root.mkdir()
+        sc.new_project(self.root, dict(VALUES), CORE / "assets")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def fake_docker(self, code):
+        script = self.bin / "docker"
+        script.write_text("#!/bin/sh\nexit %d\n" % code)
+        script.chmod(0o755)
+
+    def add_component(self, name, compose):
+        dev = self.root / "dev.sh"
+        dev.write_text(dev.read_text().replace("# keel:end components", name + "\n# keel:end components"))
+        (self.root / name).mkdir()
+        if compose:
+            (self.root / name / "docker-compose.yml").write_text("services: {}\n")
+
+    def run_dev(self, shell, *args):
+        env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"])
+        return subprocess.run([shell, str(self.root / "dev.sh"), *args], capture_output=True, text=True, env=env)
+
+    def test_up_with_no_components(self):
+        self.fake_docker(0)
+        for shell in SHELLS:
+            for cmd in ("up", "down", "status"):
+                r = self.run_dev(shell, cmd)
+                self.assertEqual(r.returncode, 0, (shell, cmd, r.stderr))
+                self.assertNotIn("unbound variable", r.stderr)
+
+    def test_compose_failure_fails(self):
+        self.fake_docker(1)
+        self.add_component("db", compose=True)
+        for shell in SHELLS:
+            self.assertNotEqual(self.run_dev(shell, "up").returncode, 0, shell)
+
+    def test_missing_compose_file_is_skipped(self):
+        self.fake_docker(1)
+        self.add_component("api", compose=False)
+        for shell in SHELLS:
+            self.assertEqual(self.run_dev(shell, "up").returncode, 0, shell)
+
+
+if __name__ == "__main__":
+    unittest.main()

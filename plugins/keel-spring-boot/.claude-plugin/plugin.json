@@ -1,0 +1,11 @@
+{
+  "name": "keel-spring-boot",
+  "description": "Keel stack plugin for Spring Boot servers: hexagonal architecture, DDD, resilience, observability and Testcontainers TDD",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}

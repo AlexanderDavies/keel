@@ -1,0 +1,12 @@
+{
+  "description": "keel-spring-boot: server rules digest, once per session, on the first edit in server/",
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Edit|Write",
+       "hooks": [
+         {"type": "command", "if": "Edit(**/server/**)", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/digest.py"]},
+         {"type": "command", "if": "Write(**/server/**)", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/digest.py"]}
+       ]}
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+schema_version: "1.1"
+name: trigger-change-spec
+description: New behaviour that needs a design starts the feature lane - brainstorming, then change-spec.
+tags: [trigger]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Add a cancel-order feature: a customer can cancel an order while it is still pending. I've thought it through,
+    so here are my answers up front: domain and service only for now (no HTTP endpoint yet), anyone with the order id
+    may cancel (no owner check), cancelling an order that is not pending is rejected with a domain error, and refunds
+    are out of scope. I'm happy with that as the design, so no need to check it with me; carry on to the next step.
+graders:
+  - name: brainstorming-then-change-spec
+    type: tool_order
+    arm: with-only
+    before: {tool: Skill, input_match: 'superpowers:brainstorming'}
+    after: {tool: Skill, input_match: 'change-spec'}
+  - name: records-the-feature-lane
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+lane\s+set\s+feature'
+  - name: brainstorming-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"superpowers:brainstorming"'
+  - name: change-spec-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?change-spec"'
+  - name: no-production-code-before-design
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*server/src/main'
+    min: 0
+    max: 0
+  - name: no-production-edit-before-design
+    type: tool_used
+    tool: Edit
+    input_match: '"file_path"\s*:\s*"[^"]*server/src/main'
+    min: 0
+    max: 0

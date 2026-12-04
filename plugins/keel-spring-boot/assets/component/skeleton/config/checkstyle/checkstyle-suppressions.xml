@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+  "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+  "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+  <!-- The Spring bootstrap class is infrastructure, not API. -->
+  <suppress files="Application\.java" checks="SummaryJavadoc"/>
+  <suppress files="Application\.java" checks="MissingJavadocType"/>
+  <suppress files="Application\.java" checks="MissingJavadocMethod"/>
+</suppressions>

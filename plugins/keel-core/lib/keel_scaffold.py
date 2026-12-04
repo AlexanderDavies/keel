@@ -1,0 +1,705 @@
+"""Scaffolding for Keel projects: render templates, manage Keel-owned marker blocks, create projects and components.
+
+Keel-owned content sits between `<!-- keel:begin <id> -->` / `<!-- keel:end <id> -->` (Markdown) or
+`# keel:begin <id>` / `# keel:end <id>` (shell/YAML). Everything outside those markers belongs to the project.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+PLACEHOLDER = re.compile(r"\{\{([A-Za-z_]+)\}\}")
+BEGIN = re.compile(r"^\s*(?:<!--|#)\s*keel:begin\s+([\w-]+)\s*(?:-->)?\s*$")
+END = re.compile(r"^\s*(?:<!--|#)\s*keel:end\s+([\w-]+)\s*(?:-->)?\s*$")
+# Blocks that collect entries as components are added: owned by add_component, never refreshed by upgrade.
+ACCUMULATOR_BLOCKS = {"components", "component-map"}
+PROJECT_FILE = Path(".keel") / "project.json"
+DEFAULT_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+DEFAULT_KEEL_REPO = "AlexanderDavies/keel"
+DEFAULT_KEEL_REF = "stable"
+KEEL_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$")
+KEEL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+Source = Tuple[Path, Path, str]  # (project file, template file, routing text)
+
+
+class ScaffoldError(Exception):
+    pass
+
+
+class StoredValueError(ScaffoldError):
+    """A value in .keel/project.json is unsafe to render into project files."""
+
+
+# --------------------------------------------------------------------------- text
+
+
+def render(text: str, values: Dict[str, str]) -> str:
+    def substitute(match: "re.Match[str]") -> str:
+        key = match.group(1)
+        if key not in values:
+            raise ScaffoldError(f"unknown placeholder {{{{{key}}}}}")
+        return values[key]
+
+    return PLACEHOLDER.sub(substitute, text)
+
+
+def _spans(text: str) -> Dict[str, Tuple[int, int]]:
+    """Character offsets (start, end) of each block's content, i.e. the lines between its markers."""
+    spans, open_blocks, offset = {}, {}, 0
+    for line in text.splitlines(keepends=True):
+        begin, end = BEGIN.match(line.rstrip("\n")), END.match(line.rstrip("\n"))
+        if begin:
+            open_blocks[begin.group(1)] = offset + len(line)
+        elif end and end.group(1) in open_blocks:
+            spans[end.group(1)] = (open_blocks.pop(end.group(1)), offset)
+        offset += len(line)
+    return spans
+
+
+def blocks(text: str) -> Dict[str, str]:
+    return {block_id: text[start:end] for block_id, (start, end) in _spans(text).items()}
+
+
+def _replace(text: str, replacements: Dict[str, str]) -> str:
+    spans = _spans(text)
+    for block_id, (start, end) in sorted(spans.items(), key=lambda item: item[1][0], reverse=True):
+        if block_id in replacements:
+            text = text[:start] + replacements[block_id] + text[end:]
+    return text
+
+
+def _rendered_template_blocks(template_text: str, routing: str,
+                              values: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    return {block_id: render(content, dict(values or {}, routing=routing))
+            for block_id, content in blocks(template_text).items() if block_id not in ACCUMULATOR_BLOCKS}
+
+
+def refresh_blocks(project_text: str, template_text: str, routing: str = "",
+                   values: Optional[Dict[str, str]] = None) -> Tuple[str, List[str]]:
+    wanted = _rendered_template_blocks(template_text, routing, values)
+    present = _spans(project_text)
+    missing = [block_id for block_id in wanted if block_id not in present]
+    return _replace(project_text, {k: v for k, v in wanted.items() if k in present}), missing
+
+
+def stale_blocks(project_text: str, template_text: str, routing: str,
+                 values: Optional[Dict[str, str]] = None) -> List[str]:
+    current = blocks(project_text)
+    return [block_id for block_id, content in _rendered_template_blocks(template_text, routing, values).items()
+            if block_id in current and current[block_id] != content]
+
+
+def insert_into_block(text: str, block_id: str, addition: str) -> str:
+    spans = _spans(text)
+    if block_id not in spans:
+        raise ScaffoldError(f"no keel block '{block_id}'")
+    start, end = spans[block_id]
+    content = text[start:end]
+    if not addition.endswith("\n"):
+        addition += "\n"
+    if addition in content:
+        return text
+    return text[:end] + addition + text[end:]
+
+
+def _marker_spans(text: str) -> Dict[str, Tuple[int, int]]:
+    """Character offsets (start, end) of each block including its begin and end marker lines."""
+    spans, open_blocks, offset = {}, {}, 0
+    for line in text.splitlines(keepends=True):
+        begin, end = BEGIN.match(line.rstrip("\n")), END.match(line.rstrip("\n"))
+        if begin:
+            open_blocks[begin.group(1)] = offset
+        elif end and end.group(1) in open_blocks:
+            spans[end.group(1)] = (open_blocks.pop(end.group(1)), offset + len(line))
+        offset += len(line)
+    return spans
+
+
+def add_missing_blocks(project_text: str, template_text: str, routing: str, ids: List[str],
+                       values: Optional[Dict[str, str]] = None) -> str:
+    """Insert the template blocks `ids` (marker lines included) after the preceding template block, else at the end."""
+    template_spans = _marker_spans(template_text)
+    order = sorted(template_spans, key=lambda block_id: template_spans[block_id][0])
+    for block_id in [i for i in order if i in ids]:
+        start, end = template_spans[block_id]
+        block = render(template_text[start:end], dict(values or {}, routing=routing))
+        if not block.endswith("\n"):
+            block += "\n"
+        present = _marker_spans(project_text)
+        previous = [i for i in order[:order.index(block_id)] if i in present]
+        if previous:
+            at = present[previous[-1]][1]
+            if not project_text[:at].endswith("\n"):
+                project_text = project_text[:at] + "\n" + project_text[at:]
+                at += 1
+            project_text = project_text[:at] + "\n" + block + project_text[at:]
+        else:
+            if project_text and not project_text.endswith("\n"):
+                project_text += "\n"
+            project_text += ("\n" if project_text else "") + block
+    return project_text
+
+
+def _anchor(content: str) -> Optional[str]:
+    """The first non-blank, non-comment line of a rendered block (else its first non-blank line)."""
+    lines = [l.rstrip() for l in content.splitlines() if l.strip()]
+    code = [l for l in lines if not l.lstrip().startswith("#")]
+    return (code or lines or [None])[0]
+
+
+def has_unmarked_content(project_text: str, template_text: str, routing: str, block_id: str,
+                         values: Optional[Dict[str, str]] = None) -> bool:
+    """True if the project already holds this template block's content outside every keel block."""
+    content = _rendered_template_blocks(template_text, routing, values).get(block_id, "")
+    anchor = _anchor(content)
+    if anchor is None:
+        return False
+    outside, last = [], 0
+    for start, end in sorted(_marker_spans(project_text).values()):
+        outside.append(project_text[last:start])
+        last = end
+    outside.append(project_text[last:])
+    return anchor in (l.rstrip() for l in "".join(outside).splitlines())
+
+
+def merge_settings(existing: dict, keel_part: dict) -> dict:
+    merged = dict(existing)
+    for key, value in keel_part.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_settings(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+# --------------------------------------------------------------------------- files
+
+
+def _plan_tree(src: Path, dest: Path, values: Dict[str, str]) -> List[Tuple[Path, Path, Optional[str]]]:
+    """(source, target, rendered text or None for binary files) for every file under src."""
+    planned = []
+    for path in sorted(p for p in src.rglob("*") if p.is_file()):
+        target = dest / render(path.relative_to(src).as_posix(), values)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            planned.append((path, target, None))
+            continue
+        planned.append((path, target, render(text, values)))
+    return planned
+
+
+def _write_planned(planned: List[Tuple[Path, Path, Optional[str]]]) -> List[Path]:
+    for source, target, text in planned:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if text is None:
+            shutil.copyfile(source, target)
+        else:
+            target.write_text(text, encoding="utf-8")
+        shutil.copymode(source, target)
+    return [target for _, target, _ in planned]
+
+
+def _routing(assets: Path) -> str:
+    path = assets / "routing.md"
+    return path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else ""
+
+
+def resolve_keel_repo(flag: Optional[str]) -> str:
+    """--keel-repo, then the KEEL_REPO environment variable, then the public default."""
+    return flag or os.environ.get("KEEL_REPO") or DEFAULT_KEEL_REPO
+
+
+def validate_keel_repo(repo: str) -> None:
+    if not isinstance(repo, str) or not KEEL_REPO_RE.fullmatch(repo):
+        raise ScaffoldError(f"invalid keel repo {repo!r}: use owner/name, e.g. AlexanderDavies/keel")
+
+
+def validate_keel_ref(ref: str) -> None:
+    if not isinstance(ref, str) or not KEEL_REF_RE.fullmatch(ref) or ".." in ref or ref.endswith("/"):
+        raise ScaffoldError(f"invalid keel ref {ref!r}: a branch, tag or 40-character commit SHA "
+                            "(letters, digits, '.', '_', '-', '/'; no spaces or shell characters)")
+
+
+def load_values(root: Path) -> Dict[str, str]:
+    path = Path(root) / PROJECT_FILE
+    if not path.exists():
+        raise ScaffoldError(f"{PROJECT_FILE} not found — is this a Keel project? (run keel new-project)")
+    try:
+        values = json.loads(path.read_bytes().decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as error:
+        raise ScaffoldError(f"{PROJECT_FILE} is not valid JSON ({error}); fix it (a merge conflict?)") from None
+    if not isinstance(values, dict):
+        raise ScaffoldError(f"{PROJECT_FILE} must be a JSON object")
+    values.setdefault("keel_repo", DEFAULT_KEEL_REPO)
+    values.setdefault("keel_ref", DEFAULT_KEEL_REF)  # projects created before keel_ref existed
+    try:  # these are rendered into the CI workflow's shell, so refuse anything but plain names
+        validate_keel_repo(values["keel_repo"])
+        validate_keel_ref(values["keel_ref"])
+    except ScaffoldError as error:
+        raise StoredValueError(f"{PROJECT_FILE}: {error}") from None
+    return values
+
+
+WORKFLOW_MARKER = "keel:begin workflow"
+
+
+def find_root(start: Path) -> Optional[Path]:
+    """The nearest folder at or above `start` that is a Keel project."""
+    start = Path(start).resolve()
+    for folder in [start, *start.parents]:
+        if (folder / PROJECT_FILE).exists():
+            return folder
+        claude = folder / "CLAUDE.md"
+        try:
+            if claude.is_file() and WORKFLOW_MARKER in claude.read_bytes().decode("utf-8", errors="replace"):
+                return folder
+        except OSError:
+            continue
+    return None
+
+
+def branch_slug(branch: str) -> str:
+    """A filename-safe, collision-free form of a branch name.
+
+    Readable form: `/` becomes `--`, any other character outside [A-Za-z0-9._-] becomes `-`. When that is lossy
+    (the name contains `--`, or a character outside [A-Za-z0-9._/-]) or would equal `detached` (the detached-HEAD
+    file), `-` plus the first 8 hex chars of sha1(branch, UTF-8) is appended, so distinct branches never share
+    a slug. Simple names like `feature/x` stay reversible (`feature--x`)."""
+    readable = "".join(ch if (ch.isascii() and (ch.isalnum() or ch in "._-")) else ("--" if ch == "/" else "-")
+                       for ch in branch).lstrip(".") or "branch"
+    lossy = "--" in branch or any(not (ch.isascii() and (ch.isalnum() or ch in "._/-")) for ch in branch)
+    if lossy or readable == "detached" or readable != branch.replace("/", "--"):
+        readable += "-" + hashlib.sha1(branch.encode("utf-8", errors="surrogateescape")).hexdigest()[:8]
+    return readable
+
+
+def current_branch(root: Path) -> Optional[str]:
+    """The checked-out branch, or None on a detached HEAD, outside git, or when git is unavailable.
+
+    Works in a repository with no commits (unborn branch)."""
+    try:
+        result = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=str(root),
+                                capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    name = result.stdout.decode("utf-8", errors="replace").strip()
+    return name if result.returncode == 0 and name else None
+
+
+def git(root: Path, *args: str) -> Optional[str]:
+    """stdout of `git <args>` run in root, or None on failure, timeout or missing git."""
+    try:
+        result = subprocess.run(["git", *args], cwd=str(root), capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def worktrees(root: Path) -> List[Tuple[Path, Optional[str]]]:
+    """(path, branch) for every worktree of the repository containing root; branch is None when detached."""
+    try:
+        result = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=str(root), capture_output=True,
+                                timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if result.returncode != 0:
+        return []
+    found: List[Tuple[Path, Optional[str]]] = []
+    for entry in result.stdout.decode("utf-8", errors="replace").split("\n\n"):
+        path, branch = None, None
+        for line in entry.splitlines():
+            if line.startswith("worktree "):
+                path = Path(line[len("worktree "):])
+            elif line.startswith("branch refs/heads/"):
+                branch = line[len("branch refs/heads/"):]
+        if path is not None:
+            found.append((path, branch))
+    return found
+
+
+def resolve_root(given: Optional[str]) -> Path:
+    """An explicit --root, or the Keel project containing the current directory."""
+    if given:
+        return Path(given)
+    root = find_root(Path.cwd())
+    if root is None:
+        raise ScaffoldError("not inside a Keel project (no .keel/project.json above the current folder); "
+                            "pass --root or cd into the project")
+    return root
+
+
+APP_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+PKG_SEGMENT = re.compile(r"^[a-z_][a-z0-9_]*$")
+JAVA_RESERVED = frozenset("""abstract assert boolean break byte case catch char class const continue default do double
+else enum extends final finally float for goto if implements import instanceof int interface long native new package
+private protected public return short static strictfp super switch synchronized this throw throws transient try void
+volatile while true false null _""".split())
+
+
+def validate_app_name(name: str) -> None:
+    if not isinstance(name, str) or not APP_NAME.fullmatch(name):
+        raise ScaffoldError(f"invalid app name {name!r}: use lowercase kebab-case starting with a letter, e.g. orders")
+
+
+def validate_base_pkg(pkg: str) -> None:
+    segments = pkg.split(".") if isinstance(pkg, str) else []
+    for segment in segments:
+        if not PKG_SEGMENT.fullmatch(segment) or segment in JAVA_RESERVED:
+            raise ScaffoldError(f"invalid base package {pkg!r}: each dot-separated segment must be lowercase "
+                                "letters, digits or underscores, not start with a digit, and not be a Java keyword")
+    if not segments:
+        raise ScaffoldError("invalid base package '': e.g. com.example.orders")
+
+
+def stack_component(assets: Path) -> str:
+    path = Path(assets) / "stack.json"
+    try:
+        component = json.loads(path.read_text(encoding="utf-8"))["component"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ScaffoldError(f"{path} is missing or has no \"component\" name") from None
+    if not isinstance(component, str) or not component:
+        raise ScaffoldError(f"{path} must name the component as a string")
+    return component
+
+
+BLOCKS_FILE = Path(".keel") / "blocks.json"
+
+
+def read_delivered(root: Path) -> Optional[Dict[str, List[str]]]:
+    """The blocks Keel has delivered per file, or None for a project that predates `.keel/blocks.json`."""
+    try:
+        data = json.loads((Path(root) / BLOCKS_FILE).read_bytes().decode("utf-8"))
+        delivered = data["delivered"]
+        return {str(k): [str(i) for i in v] for k, v in delivered.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _record_delivered(root: Path, additions: Dict[str, List[str]]) -> None:
+    delivered = read_delivered(root) or {}
+    for rel, ids in additions.items():
+        merged = delivered.get(rel, [])
+        delivered[rel] = merged + [i for i in ids if i not in merged]
+    path = Path(root) / BLOCKS_FILE
+    text = json.dumps({"delivered": {k: delivered[k] for k in sorted(delivered)}}, indent=2) + "\n"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _blocks_of(root: Path, files: List[Path]) -> Dict[str, List[str]]:
+    found = {}
+    for file in files:
+        try:
+            ids = list(blocks(file.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
+            continue
+        if ids:
+            found[file.relative_to(root).as_posix()] = ids
+    return found
+
+
+def new_project(root: Path, values: Dict[str, str], assets: Path) -> List[Path]:
+    root, assets = Path(root), Path(assets)
+    validate_app_name(values.get("app_name", ""))
+    validate_base_pkg(values.get("base_pkg", ""))
+    validate_keel_repo(values.get("keel_repo", DEFAULT_KEEL_REPO))
+    values = dict(values, keel_ref=values.get("keel_ref", DEFAULT_KEEL_REF))
+    validate_keel_ref(values["keel_ref"])
+    branch = (git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip() if root.is_dir() else ""
+    if branch and "default_branch" not in values:
+        values["default_branch"] = branch  # keel gate's fallback when the default is neither main nor master
+    rendered_values = dict(values, routing=_routing(assets))
+    planned = _plan_tree(assets / "project", root, rendered_values)
+    project_file = root / PROJECT_FILE
+    clashes = [t for _, t, _ in planned if t.exists()] + ([project_file] if project_file.exists() else [])
+    if clashes:
+        names = ", ".join(sorted(str(p.relative_to(root)) for p in clashes))
+        raise ScaffoldError(f"refusing to overwrite existing files: {names}")
+    written = _write_planned(planned)
+    project_file.parent.mkdir(parents=True, exist_ok=True)
+    project_file.write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _record_delivered(root, _blocks_of(root, written))
+    return written + [project_file]
+
+
+BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
+                 ("ci-job.yml", ".github/workflows/keel.yml", "components"),
+                 ("product-row.md", "docs/specs/product.md", "component-map"))
+
+
+def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str]) -> List[Path]:
+    root, assets = Path(root), Path(assets)
+    expected = stack_component(assets)
+    if component != expected:
+        raise ScaffoldError(f"this stack's component must be named '{expected}', not {component!r}")
+    values = dict(values, base_pkg_path=values.get("base_pkg", "").replace(".", "/"))
+    component_dir = root / component
+    if component_dir.exists():
+        raise ScaffoldError(f"{component}/ already exists")
+    planned = []
+    if (assets / "skeleton").is_dir():
+        planned += _plan_tree(assets / "skeleton", component_dir, values)
+    if (assets / "CLAUDE.md").exists():
+        planned.append((assets / "CLAUDE.md", component_dir / "CLAUDE.md",
+                        render((assets / "CLAUDE.md").read_text(encoding="utf-8"), values)))
+    if (assets / "rules").is_dir():
+        planned += _plan_tree(assets / "rules", root / ".claude" / "rules" / component, values)
+    clashes = [t for _, t, _ in planned if t.exists()]
+    if clashes:
+        raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
+
+    edits: Dict[Path, str] = {}
+    for asset_name, project_rel, block_id in BLOCK_INSERTS:
+        asset, target = assets / asset_name, root / project_rel
+        if asset.exists() and target.exists():
+            edits[target] = insert_into_block(target.read_text(encoding="utf-8"), block_id,
+                                              render(asset.read_text(encoding="utf-8"), values))
+    settings_path = root / ".claude" / "settings.json"
+    settings = _read_settings(settings_path)
+    settings = merge_settings(settings, {"enabledPlugins": {plugin_id: True}})
+
+    written = _write_planned(planned)
+    for target, text in edits.items():
+        target.write_text(text, encoding="utf-8")
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    _record_delivered(root, _blocks_of(root, written))
+    project = load_values(root) if (root / PROJECT_FILE).exists() else None
+    if project is not None:
+        components = project.get("components")
+        project["components"] = dict(components if isinstance(components, dict) else {}, **{component: plugin_id})
+        (root / PROJECT_FILE).write_text(json.dumps(project, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return written + list(edits) + [settings_path]
+
+
+def _read_settings(settings_path: Path) -> dict:
+    if not settings_path.exists():
+        return {}
+    try:
+        settings = json.loads(settings_path.read_bytes().decode("utf-8"))
+    except (ValueError, OSError) as error:
+        raise ScaffoldError(f".claude/settings.json is not valid JSON ({error}); fix it (a merge conflict?)") from None
+    if not isinstance(settings, dict):
+        raise ScaffoldError(".claude/settings.json must be a JSON object")
+    return settings
+
+
+def enable_plugin(root: Path, plugin_id: str) -> Path:
+    settings_path = Path(root) / ".claude" / "settings.json"
+    settings = _read_settings(settings_path)
+    settings = merge_settings(settings, {"enabledPlugins": {plugin_id: True}})
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    return settings_path
+
+
+# --------------------------------------------------------------------------- upgrade
+
+
+SETTINGS_REL = ".claude/settings.json"
+
+
+def project_sources(root: Path, assets: Path) -> List[Source]:
+    """Project files that carry Keel blocks, paired with their templates in `assets/project`."""
+    root, assets = Path(root), Path(assets)
+    try:
+        values = load_values(root)
+    except StoredValueError:
+        raise
+    except ScaffoldError:
+        values = {}
+    routing, sources = _routing(assets), []
+    for template in sorted(p for p in (assets / "project").rglob("*") if p.is_file()):
+        try:
+            text = template.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        rel = template.relative_to(assets / "project").as_posix()
+        if "keel:begin" not in text and rel != SETTINGS_REL:
+            continue
+        rel = template.relative_to(assets / "project").as_posix()
+        try:
+            rel = render(rel, values)
+        except ScaffoldError:
+            pass
+        sources.append((root / rel, template, routing))
+    return sources
+
+
+def component_sources(root: Path, component: str, assets: Path) -> List[Source]:
+    root, assets = Path(root), Path(assets)
+    sources = []
+    if (assets / "CLAUDE.md").exists():
+        sources.append((root / component / "CLAUDE.md", assets / "CLAUDE.md", ""))
+    for template in sorted((assets / "rules").glob("*.md")) if (assets / "rules").is_dir() else []:
+        sources.append((root / ".claude" / "rules" / component / template.name, template, ""))
+    return sources
+
+
+def _upgrade_settings(root: Path, project_file: Path, template_file: Path, rel: str) -> List[str]:
+    try:
+        keel_part = json.loads(render(template_file.read_text(encoding="utf-8"), load_values(root)))
+        existing = json.loads(project_file.read_text(encoding="utf-8")) if project_file.exists() else {}
+    except (ValueError, OSError) as error:
+        return [f"skipped {rel}: not valid JSON ({error})"]
+    merged = merge_settings(existing, keel_part)
+    if merged == existing:
+        return []
+    project_file.parent.mkdir(parents=True, exist_ok=True)
+    project_file.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    return ["settings: merged"]
+
+
+def upgrade(root: Path, sources: List[Source]) -> List[str]:
+    root, report = Path(root), []
+    delivered = read_delivered(root)
+    try:
+        values = load_values(root)
+    except StoredValueError:
+        raise
+    except ScaffoldError:
+        values = {}
+    ledger: Dict[str, List[str]] = {}
+    for project_file, template_file, routing in sources:
+        rel = project_file.relative_to(root).as_posix()
+        if rel == SETTINGS_REL:
+            report.extend(_upgrade_settings(root, project_file, template_file, rel))
+            continue
+        if not project_file.exists():
+            report.append(f"missing file {rel}")
+            continue
+        before = project_file.read_text(encoding="utf-8")
+        template = template_file.read_text(encoding="utf-8")
+        # Without a ledger entry every block already in the file counts as delivered.
+        known = set(delivered[rel]) if delivered is not None and rel in delivered else set(blocks(before))
+        changed = stale_blocks(before, template, routing, values)
+        after, absent = refresh_blocks(before, template, routing, values)
+        removed = [i for i in absent if i in known]
+        new = [i for i in absent if i not in known]
+        unmarked = [i for i in new if has_unmarked_content(before, template, routing, i, values)]
+        new = [i for i in new if i not in unmarked]
+        if new:
+            after = add_missing_blocks(after, template, routing, new, values)
+        if after != before:
+            project_file.write_text(after, encoding="utf-8")
+        if changed:
+            report.append(f"updated {rel}: {', '.join(changed)}")
+        report.extend(f"added block {block_id} to {rel}" for block_id in new)
+        report.extend(f"removed by project: {block_id} in {rel}" for block_id in removed)
+        report.extend(f"needs migration: {block_id} in {rel} (wrap the existing section in "
+                      f"keel:begin/end {block_id} markers, then run keel upgrade)" for block_id in unmarked)
+        ledger[rel] = list(blocks(after))
+    _record_delivered(root, ledger)
+    return report
+
+
+# --------------------------------------------------------------------------- CLI
+
+
+def pascal(name: str) -> str:
+    return "".join(part.capitalize() for part in re.split(r"[-_\s]+", name) if part)
+
+
+def default_base_pkg(name: str) -> str:
+    return "com.example." + re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="keel", description="Keel project scaffolding and state")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    new = sub.add_parser("new-project", help="create a Keel project in an empty folder")
+    new.add_argument("--name", required=True, help="kebab-case app name, e.g. orders")
+    new.add_argument("--base-pkg", help="base Java package (default com.example.<name>)")
+    new.add_argument("--keel-repo", help="GitHub owner/name Keel is fetched from (default: $KEEL_REPO, else "
+                     f"{DEFAULT_KEEL_REPO})")
+    new.add_argument("--keel-ref", default=DEFAULT_KEEL_REF,
+                     help="branch, tag or full commit SHA of Keel that CI installs (default stable)")
+    new.add_argument("--root", default=".")
+    new.add_argument("--assets", default=str(DEFAULT_ASSETS))
+
+    add = sub.add_parser("add-component", help="scaffold a component from a stack plugin's assets")
+    add.add_argument("component", help="folder name, e.g. server")
+    add.add_argument("--plugin", required=True, help="plugin id to enable, e.g. keel-spring-boot@keel")
+    add.add_argument("--assets", required=True, help="the stack plugin's assets/component directory")
+    add.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
+
+    enable = sub.add_parser("enable-plugin", help="enable a plugin in .claude/settings.json")
+    enable.add_argument("plugin")
+    enable.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
+
+    up = sub.add_parser("upgrade", help="refresh Keel-owned blocks from the current templates")
+    up.add_argument("--assets", default=str(DEFAULT_ASSETS))
+    up.add_argument("--component", action="append", nargs=2, metavar=("NAME", "ASSETS"), default=[],
+                    help="also refresh a component: folder name and its plugin's assets/component directory")
+    up.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
+
+    _register_extra_commands(sub)
+    args = parser.parse_args(argv)
+    try:
+        root = Path(args.root) if args.command == "new-project" else None
+        if args.command in ("add-component", "enable-plugin", "upgrade"):
+            root = resolve_root(args.root)
+        if args.command == "new-project":
+            values = {"app_name": args.name, "AppName": pascal(args.name),
+                      "base_pkg": args.base_pkg or default_base_pkg(args.name), "keel_repo": resolve_keel_repo(args.keel_repo),
+                      "keel_ref": args.keel_ref}
+            written = new_project(root, values, Path(args.assets))
+            print(f"CREATED {len(written)} files in {root.resolve()}")
+        elif args.command == "add-component":
+            written = add_component(root, args.component, args.plugin, Path(args.assets), load_values(root))
+            print(f"ADDED {args.component}: {len(written)} files written or updated")
+        elif args.command == "enable-plugin":
+            enable_plugin(root, args.plugin)
+            print(f"ENABLED {args.plugin} — run /reload-plugins to load it")
+        elif args.command == "upgrade":
+            sources = project_sources(root, Path(args.assets))
+            for name, component_assets in args.component:
+                sources += component_sources(root, name, Path(component_assets))
+            report = upgrade(root, sources)
+            print("\n".join(report) if report else "UP TO DATE")
+        else:
+            return _run_extra_command(args)
+    except ScaffoldError as error:
+        print(f"ERROR {error}")
+        return 1
+    return 0
+
+
+# Commands contributed by other modules (state, checkpoint) register here to keep one `keel` entry point.
+_EXTRA_COMMANDS: Dict[str, "object"] = {}
+
+
+def _register_extra_commands(sub: "argparse._SubParsersAction") -> None:
+    for register, _ in _EXTRA_COMMANDS.values():
+        register(sub)
+
+
+def _run_extra_command(args: argparse.Namespace) -> int:
+    _, run = _EXTRA_COMMANDS[args.command]
+    return run(args)
+
+
+def extra_command(name: str, register, run) -> None:
+    _EXTRA_COMMANDS[name] = (register, run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

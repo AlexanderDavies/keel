@@ -1,0 +1,9 @@
+.DS_Store
+.idea/
+.vscode/
+*.log
+build/
+.gradle/
+.superpowers/
+.claude/settings.local.json
+.worktrees/

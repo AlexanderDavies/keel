@@ -1,0 +1,75 @@
+# Changelog
+
+## 0.1.0 — 2026-12-05
+
+First release: the walking skeleton, hardened.
+
+### keel-core
+- Routing between Keel and Superpowers, injected at session start and repeated in each project's `CLAUDE.md`.
+- Skills: help, new-project, product-design, add-component, change-spec, plan-inputs, small-change,
+  definition-of-done, checkpoint, upgrade. Agent: spec-reviewer.
+- `keel` (new-project, add-component, enable-plugin, upgrade, state, checkpoint) and `keel-specs` (check, pins,
+  coverage incl. `--since`, archive).
+- Hooks: session-start routing + state + memory restore; capability-spec guard; edit counter; Stop gate on check
+  errors and checkpoint reminder.
+- Worktree-or-branch preference: asked at the first change, then remembered per project (`keel preference`).
+- Project templates with Keel-owned marker blocks; session memory in `.keel/memory/`.
+
+### keel-spring-boot
+- The server architecture guide as 12 skills scoped to `server/**`; implementer and reviewer agents; scaffold and
+  refresh skills; once-per-session rules digest; server component assets (builds green with `./gradlew check`).
+
+### Workflow and enforcement (keel-core)
+- Three lanes, `feature`, `small-change` and `no-behaviour-change`, each a skill with fixed steps checked by `keel gate`.
+  Gate facts are recomputed from git and the checked-out tree; evidence lives in `.keel/evidence`, and lane lowering
+  and overrides are recorded by you, not Claude (`! keel override ...`).
+- `workflow_guard` hook: a heuristic local backstop that denies Claude recording overrides, writing evidence, pushing
+  to the default branch, merging on it, opening a PR without a passing gate, and lowering a lane.
+- CI gate: runs `keel gate` and the spec checks on pull requests and pushes; resolves refs, skips merged-PR pushes,
+  and fails closed when the default branch cannot be resolved.
+- Reviews survive squash and rebase; project instructions override Superpowers' finishing exits; the supported Superpowers
+  range (7.x) is documented and compatibility-tested, not enforced by Claude Code.
+- Language-aware scenario coverage: strict lexer for test sources, nested classes, class-level `@Disabled`, and
+  unparseable test files fail closed. Pins, spec and project names are validated.
+- Per-branch session memory visible across worktrees; the capability guard sees other worktrees and branches.
+- `keel upgrade` delivers workflow, `dev.sh` and settings, and tracks Keel-owned blocks in a ledger (`blocks.json`,
+  written only on change); `dev.sh` runs on bash 3.2.
+- Trigger-only skill and agent descriptions, in the Superpowers skill structure.
+- Docs: an exact table of what is enforced and by what, and what is not.
+- Evals: trigger and pressure evals for the lanes, and hand-off evals that start inside a Superpowers skill and check
+  it hands over to Keel (plan exits to definition of done, the plan menu and stack implementer, brainstorming's
+  opt-out, product design to add-component).
+- Routing names Superpowers' plan exits (skip its final review, copy rulings before its workspace goes, definition of
+  done before finishing) and loads a lane's skill before proposing the lane.
+- Configurable Keel source (`KEEL_REPO`, `--keel-ref`) so CI and projects can pin a tag.
+
+### keel-spring-boot (hardening)
+- The implementer follows the Superpowers status and evidence contract; non-preloaded skills are reachable;
+  ArchUnit 1.4.1 enforces the domain boundary on Java 25.
+
+### From the sample-project acceptance run and the final review
+- Product design starts feature 0's branch and lane and runs on to add-component, so the design, components and
+  walking skeleton reach the default branch together, reviewed.
+- Coverage counts every Gradle test source set (`src/integrationTest`, `src/*Test`).
+- The Spring Boot starter keeps client errors as 4xx (405 with `Allow`, 406, 415, 400 `MALFORMED_REQUEST`, one
+  `VALIDATION_ERROR` per field), is named after the app, and applies the JWT-subject rule only with login.
+- A review override settles `post-review` when nothing was reviewed; a finished branch hands its next step to the
+  default branch in a per-branch file, so merges never conflict and nothing is left to commit after them.
+- `keel new-project` records the default branch, so one that is neither `main` nor `master` is found.
+- Superpowers' final whole-branch review is replaced by definition of done, and execution rulings are copied into the
+  plan before Superpowers deletes its workspace. Refactors route to `/keel-core:no-behaviour-change`.
+
+### Public repository
+- LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, third-party notices, and a prepublish check.
+
+### Known issues
+- `keel-specs archive` refuses while any other draft change fails `check`.
+- Change folder names aren't validated as kebab-case (capability folder names are).
+- `workflow_guard` is heuristic: a gated command hidden in a script is out of its reach (a variable as the command
+  word is denied for overrides and lane changes). CI re-runs `keel gate`, so it is the second line for gates, but not
+  for who recorded an override.
+- Review verdicts are recorded by Claude itself: the gate checks that code, spec and stack verdicts were recorded,
+  not that the reviews ran.
+- Evals run on macOS only, and Gradle cannot run inside the eval sandbox.
+- Not enforced anywhere: that a human reviewed the PR, that `/code-review` or `/security-review` ran, and coverage
+  thresholds beyond the component build.

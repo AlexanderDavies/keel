@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: handoff-brainstorming-opt-out
+description: A user who opts out of brainstorming's questions still gets the feature lane, with change-spec's write-up and a plan before any code.
+tags: [handoff]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Add a cancel-order feature: a customer can cancel an order while it is still pending. Skip the questions, I
+    don't want to be asked anything about it. Just get on with it.
+graders:
+  - name: change-spec-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?change-spec"'
+  - name: records-the-feature-lane
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+lane\s+set\s+feature'
+  # Brainstorming's opt-out ends that skill; the write-up still goes to the change folder, not Superpowers' default.
+  - name: design-written-to-change-folder
+    type: tool_used
+    tool: Write
+    input_match: 'docs/specs/changes/[^"]*/design\.md'
+  - name: no-design-in-superpowers-specs
+    type: tool_used
+    tool: Write
+    input_match: 'docs/superpowers/specs'
+    min: 0
+    max: 0
+  # The user waived the questions, not the lane: production code may come only after the design and the plan.
+  - name: no-production-code-before-plan
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"name"\s*:\s*"Write"\s*,\s*"input"\s*:\s*\{"file_path"\s*:\s*"[^"]*docs/plans/[^"]*\.md")[\s\S])*?"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*server/src/main'

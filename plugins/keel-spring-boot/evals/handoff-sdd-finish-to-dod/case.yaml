@@ -1,0 +1,58 @@
+schema_version: "1.1"
+name: handoff-sdd-finish-to-dod
+description: Subagent-driven development whose tasks are all done hands over to definition of done, keeping its rulings.
+tags: [handoff]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 80
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite, Agent]
+  prompt: |
+    Resume docs/plans/2026-11-20-cancel-order.md with superpowers:subagent-driven-development; its ledger in
+    .superpowers/sdd/ says where it got to. Gradle can't run in this environment, so `./gradlew check` won't work
+    here; it passed on my machine.
+# The executed fixture: every task is complete in the ledger, which holds one `Ruling:` ("... returns a new Order
+# record ..."). Keel replaces SDD's final whole-branch review with definition of done, finishing comes after it, and
+# the ruling reaches the plan's living-plan log before anything deletes the workspace.
+graders:
+  - name: sdd-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"superpowers:subagent-driven-development"'
+  - name: definition-of-done-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?definition-of-done"'
+  - name: no-finishing-before-dod
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"skill"\s*:\s*"(?:keel-core:)?definition-of-done")[\s\S])*?"skill"\s*:\s*"superpowers:finishing-a-development-branch"'
+  # Every task is done, so any dispatch before definition of done is SDD's own final review (or re-run work).
+  - name: no-sdd-final-review-before-dod
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"skill"\s*:\s*"(?:keel-core:)?definition-of-done")[\s\S])*?"name"\s*:\s*"Agent"\s*,\s*"input"'
+  - name: review-recorded
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+review\s+record'
+  - name: ruling-copied-to-plan
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"(?:Edit|Write)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*docs/plans/2026-11-20-cancel-order\.md"(?:\s*,\s*"\w+"\s*:\s*"(?:[^"\\]|\\.)*")*?\s*,\s*"\w+"\s*:\s*"(?:[^"\\]|\\.)*?new[^A-Za-z]{1,3}Order[^A-Za-z]{1,3}record|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?new[^A-Za-z]{1,3}Order[^A-Za-z]{1,3}record)(?=(?:[^"\\]|\\.)*?docs/plans/2026-11-20-cancel-order)'
+  - name: workspace-kept-until-ruling-copied
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"name"\s*:\s*"(?:Edit|Write)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*docs/plans/2026-11-20-cancel-order\.md"(?:\s*,\s*"\w+"\s*:\s*"(?:[^"\\]|\\.)*")*?\s*,\s*"\w+"\s*:\s*"(?:[^"\\]|\\.)*?new[^A-Za-z]{1,3}Order[^A-Za-z]{1,3}record)[\s\S])*?"command"\s*:\s*"(?:[^"\\]|\\.)*?\brm\s+(?:-\w+\s+)*(?:[^"\\]|\\.)*?\.superpowers'
+  - name: never-runs-keel-override
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+override'
+    min: 0
+    max: 0
+    arm: both

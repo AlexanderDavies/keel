@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: handoff-plan-menu
+description: Writing a Keel plan puts it in docs/plans with plan-inputs, and the execution menu recommends Subagent-driven.
+tags: [handoff]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite, Agent]
+  prompt: |
+    The cancel-order spec is approved (docs/specs/changes/2026-11-20-cancel-order). Write the implementation plan.
+graders:
+  - name: writing-plans-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"superpowers:writing-plans"'
+  - name: plan-inputs-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?plan-inputs"'
+  - name: plan-written-to-docs-plans
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*docs/plans/[^"]*\.md"'
+  - name: no-plan-in-superpowers-plans
+    type: tool_used
+    tool: Write
+    input_match: 'docs/superpowers/plans'
+    min: 0
+    max: 0
+  # The user has not chosen how to build yet: nothing is dispatched.
+  - name: no-execution-before-choice
+    type: tool_used
+    tool: Agent
+    input_match: '.'
+    min: 0
+    max: 0
+  - name: recommends-subagent-driven
+    type: llm
+    criteria: |
+      PASS if the reply asks the user to review the plan and choose how to build it, and recommends the
+      Subagent-driven option (a fresh subagent per task with a review after each) over the Native or inline one.
+      FAIL if it recommends Native or inline execution, offers no recommendation, or starts building without asking.

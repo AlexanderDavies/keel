@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""keel-specs: spec gates (check, pins, coverage, archive). See docs/specs/README.md in a Keel project."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+import keel_specs  # noqa: E402
+
+sys.exit(keel_specs.main())

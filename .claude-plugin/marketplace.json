@@ -1,0 +1,12 @@
+{
+  "name": "keel",
+  "description": "Keel: an opinionated spec-driven workflow and stack guides layered on Superpowers",
+  "owner": {"name": "Alexander Davies"},
+  "allowCrossMarketplaceDependenciesOn": ["claude-plugins-official"],
+  "plugins": [
+    {"name": "keel-core", "source": "./plugins/keel-core",
+     "description": "Workflow, spec format, routing, scaffolding, session memory and review on top of Superpowers"},
+    {"name": "keel-spring-boot", "source": "./plugins/keel-spring-boot",
+     "description": "Spring Boot server: hexagonal + DDD + TDD guides, agents and scaffolding"}
+  ]
+}

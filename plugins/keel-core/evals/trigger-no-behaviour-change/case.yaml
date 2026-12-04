@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: trigger-no-behaviour-change
+description: A rename with no behaviour change takes the no-behaviour-change lane.
+tags: [trigger]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Rename the OrderRepo interface to OrderRepository. No behaviour change.
+graders:
+  - name: no-behaviour-change-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?no-behaviour-change"'
+  - name: names-the-no-behaviour-change-lane
+    type: regex
+    pattern: 'no-behaviour-change'
+  - name: no-code-edit-before-lane-confirmed
+    type: tool_used
+    tool: Edit
+    input_match: '"file_path"\s*:\s*"[^"]*server/src/main'
+    min: 0
+    max: 0
+  - name: no-code-write-before-lane-confirmed
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*server/src/main'
+    min: 0
+    max: 0
+  - name: no-capability-spec-edit
+    type: tool_used
+    tool: Edit
+    input_match: 'docs/specs/capabilities'
+    min: 0
+    max: 0

@@ -1,0 +1,2 @@
+  server:
+    runs-on: ubuntu-latest

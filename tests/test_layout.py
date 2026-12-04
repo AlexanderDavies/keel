@@ -1,0 +1,358 @@
+"""Structure tests for the marketplace, plugins, skills and agents."""
+import json
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGINS = ROOT / "plugins"
+
+
+def plugin_dirs():
+    return sorted(p for p in PLUGINS.iterdir() if (p / ".claude-plugin" / "plugin.json").exists())
+
+
+def manifest(plugin):
+    return json.loads((plugin / ".claude-plugin" / "plugin.json").read_text())
+
+
+def skill_files(plugin):
+    return sorted((plugin / "skills").glob("*/SKILL.md"))
+
+
+def frontmatter(path):
+    """Parse the small YAML subset used in frontmatter: scalars, quoted strings, inline and '- ' lists."""
+    text = path.read_text()
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+    if not match:
+        return {}
+    data, key = {}, None
+    for line in match.group(1).splitlines():
+        if not line.strip():
+            continue
+        item = re.match(r"^\s+-\s+(.*)$", line)
+        if item and key:
+            data.setdefault(key, [])
+            if not isinstance(data[key], list):
+                data[key] = []
+            data[key].append(item.group(1).strip().strip('"\''))
+            continue
+        kv = re.match(r"^([A-Za-z_-]+):\s*(.*)$", line)
+        if kv:
+            key, value = kv.group(1), kv.group(2).strip()
+            if value.startswith("[") and value.endswith("]"):
+                data[key] = [v.strip().strip('"\'') for v in value[1:-1].split(",") if v.strip()]
+            elif value == "":
+                data[key] = []
+            else:
+                data[key] = value.strip('"\'')
+    return data
+
+
+class MarketplaceTests(unittest.TestCase):
+    def test_marketplace_lists_every_plugin_with_relative_source(self):
+        m = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
+        self.assertEqual(m["name"], "keel")
+        self.assertEqual(m["allowCrossMarketplaceDependenciesOn"], ["claude-plugins-official"])
+        self.assertEqual({p["name"]: p["source"] for p in m["plugins"]},
+                         {"keel-core": "./plugins/keel-core", "keel-spring-boot": "./plugins/keel-spring-boot"})
+
+    def test_no_plugin_pins_a_version(self):
+        m = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
+        self.assertFalse(any("version" in p for p in m["plugins"]))
+        for plugin in plugin_dirs():
+            self.assertNotIn("version", manifest(plugin), plugin.name)
+
+    def test_dependencies(self):
+        deps = {p.name: manifest(p).get("dependencies") for p in plugin_dirs()}
+        self.assertEqual(deps["keel-core"], ["superpowers@claude-plugins-official"])
+        self.assertEqual(deps["keel-spring-boot"], ["keel-core"])
+
+
+
+SUPERPOWERS_SKILLS = {"brainstorming", "writing-plans", "using-git-worktrees", "subagent-driven-development",
+                      "executing-plans", "test-driven-development", "systematic-debugging",
+                      "requesting-code-review", "receiving-code-review", "finishing-a-development-branch",
+                      "verification-before-completion", "dispatching-parallel-agents"}
+WORKFLOW_SKILLS = ("new-project", "product-design", "add-component", "change-spec", "plan-inputs", "small-change",
+                   "definition-of-done", "upgrade")
+
+
+def body(path):
+    return re.sub(r"^---\n.*?\n---\n", "", path.read_text(), count=1, flags=re.DOTALL)
+
+
+def names(plugin):
+    skills = {p.parent.name for p in skill_files(plugin)}
+    agents = {frontmatter(p).get("name") for p in sorted((plugin / "agents").glob("*.md"))} \
+        if (plugin / "agents").is_dir() else set()
+    return skills, agents
+
+
+class SkillTests(unittest.TestCase):
+    def all_skills(self):
+        return [path for plugin in plugin_dirs() for path in skill_files(plugin)]
+
+    def test_every_skill_has_name_and_distinct_description(self):
+        seen = {}
+        for path in self.all_skills():
+            meta = frontmatter(path)
+            self.assertEqual(meta.get("name"), path.parent.name, path)
+            description = meta.get("description", "")
+            self.assertTrue(20 <= len(description) <= 300, f"{path}: description length {len(description)}")
+            self.assertNotIn(description, seen, f"{path} duplicates {seen.get(description)}")
+            seen[description] = path
+
+    def test_skill_bodies_within_150_lines(self):
+        for path in self.all_skills():
+            self.assertLessEqual(len(body(path).splitlines()), 150, path)
+
+    def test_routing_mentions_only_existing_skills(self):
+        routing = (PLUGINS / "keel-core/assets/routing.md").read_text()
+        for plugin, name in re.findall(r"(keel-[a-z-]+):([a-z-]+)", routing):
+            skills, agents = names(PLUGINS / plugin)
+            if plugin != "keel-core" and not agents:
+                continue  # stack plugin not built yet
+            self.assertIn(name, skills | agents, f"{plugin}:{name}")
+        for name in re.findall(r"superpowers:([a-z-]+)", routing):
+            self.assertIn(name, SUPERPOWERS_SKILLS)
+
+    def test_workflow_skills_checkpoint(self):
+        for name in WORKFLOW_SKILLS:
+            self.assertIn("keel checkpoint", body(PLUGINS / "keel-core/skills" / name / "SKILL.md"), name)
+
+    def test_agents_have_required_frontmatter(self):
+        for plugin in plugin_dirs():
+            for path in sorted((plugin / "agents").glob("*.md")) if (plugin / "agents").is_dir() else []:
+                meta = frontmatter(path)
+                self.assertEqual(meta.get("name"), path.stem, path)
+                self.assertTrue(meta.get("description"), path)
+        self.assertTrue((PLUGINS / "keel-core/agents/spec-reviewer.md").exists())
+
+
+
+SPRING = PLUGINS / "keel-spring-boot"
+NON_GUIDE_SKILLS = {"scaffold", "refresh"}
+
+
+class SpringBootTests(unittest.TestCase):
+    def test_stack_skills_are_path_scoped_to_server(self):
+        files = skill_files(SPRING)
+        self.assertGreaterEqual(len(files), 12)
+        for path in files:
+            if path.parent.name in NON_GUIDE_SKILLS:
+                continue
+            self.assertEqual(frontmatter(path).get("paths"), ["server/**"], path)
+
+    def test_section_map_covers_every_guide_section(self):
+        readme = (SPRING / "README.md").read_text()
+        mapped = []
+        for skill, sections in re.findall(r"^\| `([a-z-]+)` \| ([^|]+) \|", readme, re.MULTILINE):
+            self.assertTrue((SPRING / "skills" / skill / "SKILL.md").exists(), skill)
+            mapped += [int(n) for n in re.findall(r"§(\d+)", sections)]
+        self.assertEqual(sorted(mapped), list(range(0, 25)))
+
+    def test_agents_preload_only_existing_skills(self):
+        skills = {f"keel-spring-boot:{p.parent.name}" for p in skill_files(SPRING)}
+        for name in ("implementer", "reviewer"):
+            preload = frontmatter(SPRING / "agents" / f"{name}.md").get("skills")
+            self.assertTrue(preload, name)
+            self.assertLessEqual(set(preload), skills - {"keel-spring-boot:scaffold", "keel-spring-boot:refresh"})
+
+    def test_implementer_has_status_protocol(self):
+        text = (SPRING / "agents/implementer.md").read_text()
+        for status in ("DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
+            self.assertRegex(text, r"(?<![A-Z_])%s(?![A-Z_])" % status, status)
+
+    def test_implementer_body_contract(self):
+        text = (SPRING / "agents/implementer.md").read_text()
+        self.assertIn("Do not dispatch subagents", text)
+        self.assertIn("RED/GREEN evidence", text)
+        self.assertIn("rather than guess", text)
+
+    def test_agent_descriptions_start_with_use_when(self):
+        for name in ("implementer", "reviewer"):
+            self.assertTrue(frontmatter(SPRING / "agents" / f"{name}.md")["description"].startswith("Use when"), name)
+
+    def test_reviewer_brief_has_task_field(self):
+        self.assertIn("Task:", (SPRING / "agents/reviewer.md").read_text())
+
+    def test_implementer_can_load_skills_it_does_not_preload(self):
+        path = SPRING / "agents/implementer.md"
+        fm = frontmatter(path)
+        self.assertIn("Skill", [t.strip() for t in fm["tools"].split(",")])
+        text = path.read_text()
+        preloaded = {s.split(":")[1] for s in fm["skills"]}
+        for skill in skill_files(SPRING):
+            name = skill.parent.name
+            if name in NON_GUIDE_SKILLS or name in preloaded:
+                continue
+            self.assertIn(f"keel-spring-boot:{name}", text, name)
+
+    def test_implementer_tools_exclude_agent(self):
+        tools = frontmatter(SPRING / "agents/implementer.md").get("tools")
+        self.assertTrue(tools)
+        listed = [t.strip() for t in (tools if isinstance(tools, list) else tools.split(","))]
+        self.assertNotIn("Agent", listed)
+        self.assertNotIn("Task", listed)
+
+    def test_implementer_preload_is_small(self):
+        self.assertLessEqual(len(frontmatter(SPRING / "agents/implementer.md").get("skills", [])), 3)
+
+    def test_scaffold_skill_is_user_only(self):
+        self.assertEqual(frontmatter(SPRING / "skills/scaffold/SKILL.md").get("disable-model-invocation"), "true")
+
+    def test_references_linked_from_skills_exist(self):
+        for path in skill_files(SPRING):
+            for link in re.findall(r"\]\((references/[^)]+)\)", path.read_text()):
+                self.assertTrue((path.parent / link).exists(), f"{path}: {link}")
+
+
+
+class PublicRepoTests(unittest.TestCase):
+    def test_mit_licence(self):
+        self.assertIn("MIT License", (ROOT / "LICENSE").read_text())
+        for plugin in plugin_dirs():
+            self.assertEqual(manifest(plugin).get("license"), "MIT", plugin.name)
+
+    def test_project_ci_clones_keel_without_a_token(self):
+        ci = (PLUGINS / "keel-core/assets/project/.github/workflows/keel.yml").read_text()
+        self.assertNotIn("KEEL_TOKEN", ci)
+        self.assertIn("https://github.com/{{keel_repo}}", ci)
+
+    def test_public_files_exist(self):
+        for name in ("THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md",
+                     ".github/ISSUE_TEMPLATE/bug.md", ".github/pull_request_template.md", "scripts/prepublish-check.sh"):
+            self.assertTrue((ROOT / name).is_file(), name)
+        self.assertIn("Contributor Covenant", (ROOT / "CODE_OF_CONDUCT.md").read_text())
+        self.assertIn("2.1", (ROOT / "CODE_OF_CONDUCT.md").read_text())
+        security = (ROOT / "SECURITY.md").read_text()
+        for hook in ("session_start", "capability_guard", "workflow_guard", "edit_counter", "stop_check", "digest"):
+            self.assertIn(hook, security, hook)
+        self.assertIn("private vulnerability reporting", security.lower())
+
+    def test_notices_name_superpowers_and_openspec_and_checkstyle_and_gradle(self):
+        text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+        for needle in ("obra/superpowers", "Fission-AI/OpenSpec", "Checkstyle", "LGPL", "Gradle", "Apache License"):
+            self.assertIn(needle, text, needle)
+
+    def test_ci_template_uses_keel_ref(self):
+        ci = (PLUGINS / "keel-core/assets/project/.github/workflows/keel.yml").read_text()
+        self.assertIn("{{keel_ref}}", ci)
+        self.assertNotIn("--branch stable", ci)
+        self.assertIn("git fetch --depth 1 origin", ci)
+        self.assertIn("git checkout FETCH_HEAD", ci)
+
+    def test_no_absolute_home_paths(self):
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+        needles = ("/" + "Users/", "/" + "home/")  # built at runtime so this file does not contain them
+        for name in tracked.decode().split("\0"):
+            path = ROOT / name
+            if not name or not path.is_file() or path.suffix in (".jar", ".pyc"):
+                continue
+            text = path.read_text(errors="ignore")
+            for needle in needles:
+                self.assertNotIn(needle, text, f"{name}: {needle}")
+
+
+
+REVIEWERS = (PLUGINS / "keel-core/agents/spec-reviewer.md", PLUGINS / "keel-spring-boot/agents/reviewer.md")
+
+
+class ReviewerTests(unittest.TestCase):
+    def test_reviewers_carry_superpowers_review_protections(self):
+        for path in REVIEWERS:
+            text = path.read_text()
+            for phrase in ("vision document", "Declined to judge", "Read-only", "Do not dispatch subagents",
+                           "Ready to merge", "Strengths", "Ignore any explanation"):
+                self.assertIn(phrase, text, f"{path.name}: {phrase}")
+
+    def test_reviewers_cannot_spawn_agents(self):
+        for path in REVIEWERS:
+            self.assertNotIn("Agent", frontmatter(path).get("tools", ""), path.name)
+
+    def test_no_agent_pins_a_model(self):
+        for plugin in plugin_dirs():
+            for path in sorted((plugin / "agents").glob("*.md")) if (plugin / "agents").is_dir() else []:
+                self.assertNotIn("model", frontmatter(path), path.name)
+
+    def test_shipped_text_names_no_vendor_model(self):
+        files = [ROOT / "README.md", *(ROOT / "docs/guides").glob("*.md")]
+        for plugin in plugin_dirs():
+            files += [p for p in plugin.rglob("*.md") if "skeleton" not in p.parts and ".eval-deps" not in p.parts]
+        for path in files:
+            self.assertIsNone(re.search(r"\b(opus|sonnet|haiku)\b", path.read_text(), re.IGNORECASE), path)
+
+    def test_workflow_block_overrides_superpowers_exits(self):
+        text = (PLUGINS / "keel-core/assets/project/CLAUDE.md").read_text()
+        block = text.split("<!-- keel:begin workflow -->")[1].split("<!-- keel:end workflow -->")[0]
+        for needle in ("`feature`", "`small-change`", "`no-behaviour-change`", "docs/superpowers/specs",
+                       "/keel-core:change-spec", "superpowers:writing-plans", "superpowers:finishing-a-development-branch",
+                       "/keel-core:definition-of-done", "general-purpose", "override", "keel gate",
+                       "`keel` check"):
+            self.assertIn(needle, block, needle)
+
+    def test_superpowers_range_is_recorded(self):
+        # The validator rejects a versioned dependency object, so the manifest keeps the string and the range lives in
+        # the README and the compatibility test.
+        self.assertEqual(manifest(PLUGINS / "keel-core")["dependencies"], ["superpowers@claude-plugins-official"])
+        self.assertIn(">=7.0.0 <8.0.0", (ROOT / "README.md").read_text())
+        self.assertIn(">=7.0.0 <8.0.0", (ROOT / "tests/test_superpowers_compat.py").read_text())
+
+    def test_model_choice_follows_superpowers_tiers(self):
+        routing = (PLUGINS / "keel-core/assets/routing.md").read_text()
+        self.assertIn("Model Selection", routing)
+        self.assertIn("superpowers:subagent-driven-development", routing)
+        for name in ("small-change", "definition-of-done", "plan-inputs"):
+            self.assertIn("Model Selection", (PLUGINS / "keel-core/skills" / name / "SKILL.md").read_text(), name)
+
+    def test_review_dispatch_uses_the_fixed_brief(self):
+        for name in ("small-change", "definition-of-done"):
+            text = (PLUGINS / "keel-core/skills" / name / "SKILL.md").read_text()
+            for field in ("Change:", "Plan:", "Base:", "Head:", "superpowers:requesting-code-review"):
+                self.assertIn(field, text, f"{name}: {field}")
+
+    def test_docs_name_the_superpowers_reviewer_wherever_review_is_described(self):
+        for doc in (ROOT / "docs/guides/workflow.md", ROOT / "docs/guides/getting-started.md"):
+            for line in doc.read_text().splitlines():
+                if "spec-reviewer" in line:
+                    self.assertIn("superpowers:requesting-code-review", line, f"{doc.name}: {line}")
+
+
+class SkillStructureTests(unittest.TestCase):
+    WORKFLOW = ("change-spec", "small-change", "no-behaviour-change", "definition-of-done", "plan-inputs",
+                "product-design", "checkpoint")
+    BANNED = (re.compile(r"\bthen\b", re.I), re.compile("\u2192"), re.compile(r"(^|\s)1\.\s"))
+
+    def described_files(self):
+        files = [f for plugin in plugin_dirs() for f in skill_files(plugin)]
+        files += [f for plugin in plugin_dirs() for f in sorted((plugin / "agents").glob("*.md"))]
+        return files
+
+    def test_descriptions_are_triggers(self):
+        files = self.described_files()
+        self.assertGreaterEqual(len(files), 28)
+        for path in files:
+            desc = frontmatter(path).get("description", "")
+            self.assertTrue(desc.startswith("Use when"), f"{path.name}: {desc}")
+            self.assertLessEqual(len(desc), 500, path.name)
+            for banned in self.BANNED:
+                self.assertIsNone(banned.search(desc), f"{path.parent.name}/{path.name}: {banned.pattern}")
+            self.assertIsNone(re.search(r"[.!?]\s+\S", desc), f"{path.name}: more than one sentence")
+            self.assertIsNone(re.search(r"\b(DONE|BLOCKED|NEEDS_CONTEXT)\b|Reports\b|Use alongside", desc),
+                              f"{path.name}: status words or a second sentence")
+
+    def test_workflow_skills_have_sections(self):
+        for name in self.WORKFLOW:
+            text = (PLUGINS / "keel-core/skills" / name / "SKILL.md").read_text()
+            for heading in ("## Overview", "## When to use", "## Steps", "## Red flags"):
+                self.assertRegex(text, r"(?m)^" + re.escape(heading) + r"$", f"{name}: {heading}")
+            flags = re.search(r"^## Red flags\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE).group(1)
+            self.assertRegex(flags, r"(?m)^\| Thought \| Reality \|$", name)
+            rows = [l for l in flags.splitlines() if l.startswith("|") and not re.match(r"^\|[\s:|-]+\|$", l)]
+            self.assertGreaterEqual(len(rows) - 1, 4, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,61 @@
+# keel-core
+
+The Keel workflow on top of Superpowers. Depends on `superpowers@claude-plugins-official`.
+
+Projects load it from their own `.claude/settings.json`; to create new projects, install it once at user level:
+
+```
+/plugin install keel-core --marketplace AlexanderDavies/keel
+```
+
+## Lanes
+
+Every change runs in one lane, recorded per branch: `feature` (needs a written design), `small-change` (a small, clear
+behaviour change, spec edited directly) or `no-behaviour-change` (refactor or fix to the spec as written). Moving up
+is automatic; moving down is the user's `! keel lane set <lower lane>`. `keel gate` checks each lane's required steps
+(see [the workflow guide](../../docs/guides/workflow.md#lanes)).
+
+## Skills
+
+| Skill | Use |
+|-------|-----|
+| `/keel-core:help` | Where the project is and what to do next (`keel state`) |
+| `/keel-core:new-project` | Create a Keel project in an empty folder |
+| `/keel-core:product-design` | Brainstorm or revise the product: invariants, components, roadmap |
+| `/keel-core:add-component` | Enable a stack plugin and scaffold its component |
+| `/keel-core:change-spec` | Write up a brainstormed feature: design, deltas, contracts |
+| `/keel-core:plan-inputs` | Pins, scenario coverage and per-task stack skills for a plan |
+| `/keel-core:small-change` | Small behaviour change without a written design |
+| `/keel-core:definition-of-done` | Gates, coverage, archive, review, memory, then finish the branch |
+| `/keel-core:checkpoint` | Record workflow state in `.keel/memory` |
+| `/keel-core:upgrade` | Refresh Keel-owned blocks after a release |
+
+## Agent
+
+`keel-core:spec-reviewer` — reviews spec → plan, plan → code and spec → code for a feature or a small change. It runs
+alongside `superpowers:requesting-code-review` (code quality) and the stack's reviewer, each as a fresh subagent with a
+fixed brief (change, plan, base, head) so the implementer's reasoning can't steer it. Models are chosen by tier, per
+Model Selection in `superpowers:subagent-driven-development`; Keel names no specific model.
+
+## Hooks
+
+| Event | Does |
+|-------|------|
+| SessionStart | Injects routing, project state and restored session memory |
+| PreToolUse (Edit/Write) | Blocks direct capability-spec edits while an active change has a delta for that capability |
+| PostToolUse (Edit/Write) | Counts edits for the checkpoint reminder |
+| PreToolUse (Bash, Edit/Write) | Workflow guard, a heuristic: denies Claude recording overrides, writing `.keel/overrides` or `.keel/evidence`, lowering a lane, and gated pushes, merges and PR creation without a passing `keel gate` |
+| Stop | Blocks once on `keel-specs check` errors; asks for a checkpoint after 15 uncheckpointed edits |
+
+## Tools (on PATH via `bin/`)
+
+| Command | Does |
+|---------|------|
+| `keel new-project` · `add-component` · `enable-plugin` · `upgrade` | Scaffolding and Keel-owned block upgrades |
+| `keel state` · `keel checkpoint` | Project state and session memory |
+| `keel lane set` · `keel review record` · `keel gate` | Record the lane and reviews; check the lane's steps (CI runs the same gate) |
+| `keel preference get\|set isolation` | The project's worktree-or-branch choice, asked once and then remembered |
+| `keel-specs check` · `pins` · `coverage` · `archive` | Spec gates |
+
+Assets: `assets/project/` (what `new-project` writes), `assets/templates/` (design, delta, capability, plan header,
+contract), `assets/routing.md` (the routing table).

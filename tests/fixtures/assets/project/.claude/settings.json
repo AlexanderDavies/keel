@@ -1,0 +1,2 @@
+{"extraKnownMarketplaces": {"keel": {"source": {"source": "github", "repo": "{{keel_repo}}", "ref": "stable"}, "autoUpdate": true}},
+ "enabledPlugins": {"keel-core@keel": true}}

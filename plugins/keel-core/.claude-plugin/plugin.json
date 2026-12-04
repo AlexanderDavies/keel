@@ -1,0 +1,11 @@
+{
+  "name": "keel-core",
+  "description": "Keel workflow on top of Superpowers: product design, features, small changes, spec gates, scaffolding, session memory and spec review",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "superpowers@claude-plugins-official"
+  ],
+  "license": "MIT"
+}

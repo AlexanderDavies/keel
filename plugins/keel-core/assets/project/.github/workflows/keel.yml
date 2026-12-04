@@ -1,0 +1,110 @@
+# Spec gates and component builds. keel-specs comes from the public Keel repository at the ref chosen in .keel/project.json (default stable).
+name: keel
+on: [push, pull_request]
+jobs:
+# keel:begin specs-job
+  specs:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install keel-specs
+        run: |
+          ref='{{keel_ref}}'
+          url="https://github.com/{{keel_repo}}"
+          if printf '%s' "$ref" | grep -Eq '^[0-9a-f]{40}$'; then
+            # A commit SHA cannot be cloned with --branch: fetch just that commit.
+            git init -q "$RUNNER_TEMP/keel"
+            cd "$RUNNER_TEMP/keel"
+            git remote add origin "$url"
+            git fetch --depth 1 origin "$ref"
+            git checkout FETCH_HEAD
+            cd "$GITHUB_WORKSPACE"
+          else
+            git clone --depth 1 --branch "$ref" "$url" "$RUNNER_TEMP/keel"
+          fi
+          echo "$RUNNER_TEMP/keel/plugins/keel-core/bin" >> "$GITHUB_PATH"
+      - name: Resolve the comparison base
+        id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="$PR_BASE"
+          elif [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
+            base="$PUSH_BEFORE"
+            case "$base" in
+              *[!0]*)
+                if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+                  echo "::warning::push 'before' commit $base is unknown (force-push to $DEFAULT_BRANCH): spec gates run full coverage of active changes; keel gate fails"
+                  base=unknown
+                elif [ -n "$GITHUB_TOKEN" ]; then
+                  # A push that is a merged PR's merge commit was gated when the PR was checked. Any failure: gate it.
+                  pulls="$(curl -fsS --max-time 20 -H "Accept: application/vnd.github+json" \
+                    -H "Authorization: Bearer $GITHUB_TOKEN" \
+                    "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")" || pulls=""
+                  merged_pr="$(printf '%s' "$pulls" | python3 -c 'import json, sys
+          try:
+              pulls = json.load(sys.stdin)
+          except ValueError:
+              pulls = []
+          for pr in pulls if isinstance(pulls, list) else []:
+              base = pr.get("base") if isinstance(pr, dict) else None
+              if (isinstance(pr, dict) and pr.get("merged_at") and pr.get("merge_commit_sha") == sys.argv[1]
+                      and isinstance(base, dict) and base.get("ref") == sys.argv[2]):
+                  print(int(pr["number"]))
+                  break' "$GITHUB_SHA" "$DEFAULT_BRANCH" 2>/dev/null)" || merged_pr=""
+                  if [ -n "$merged_pr" ]; then echo "merged_pr=$merged_pr" >> "$GITHUB_OUTPUT"; fi
+                fi ;;
+              *) base=none ;;
+            esac
+          else
+            if ! git rev-parse --verify --quiet "origin/$DEFAULT_BRANCH^{commit}" >/dev/null; then
+              echo "::error::origin/$DEFAULT_BRANCH not found; checkout needs fetch-depth: 0 and a real default branch"
+              exit 1
+            fi
+            base="$(git merge-base HEAD "origin/$DEFAULT_BRANCH")" || {
+              echo "::error::no merge-base between HEAD and origin/$DEFAULT_BRANCH"; exit 1; }
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Spec gates (check, pins, coverage)
+        id: specs
+        env:
+          BASE: ${{ steps.refs.outputs.base }}
+        run: |
+          case "$BASE" in unknown) BASE=none ;; esac
+          keel-specs ci --base "$BASE" --head "$GITHUB_SHA"
+      # Lane steps, reviews and overrides. post-review compares against the default tip the change lands on: the PR
+      # base, or a push's `before` (never the pushed head). A push to the default branch takes its evidence from the
+      # .keel/evidence files changed in the pushed range. A first push to the default branch (base=none) skips the gate;
+      # a force-push to the default branch (base=unknown) fails it. Feature branches are gated against their merge-base.
+      - name: Keel gate (lane steps, reviews, overrides)
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ steps.refs.outputs.base }}
+          MERGED_PR: ${{ steps.refs.outputs.merged_pr }}
+        run: |
+          if [ "$BASE" = none ]; then
+            echo "::warning::first push — keel gate starts with the next change"
+          elif [ -n "$MERGED_PR" ]; then
+            echo "::notice::merged via PR #$MERGED_PR; its PR check is the gate"
+          elif [ "$EVENT" = pull_request ]; then
+            keel gate --ci --base "$BASE" --default-tip "$BASE" --head "$GITHUB_SHA" --author "$PR_AUTHOR"
+          elif [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
+            keel gate --ci --base "$BASE" --default-tip "$BASE" --head "$GITHUB_SHA"
+          else
+            keel gate --ci --base "$BASE" --default-tip "origin/$DEFAULT_BRANCH" --head "$GITHUB_SHA"
+          fi
+# keel:end specs-job
+# keel:begin components
+# keel:end components

@@ -1,0 +1,4 @@
+# keel:begin memory
+# Daily memory logs are append-only: merge both sides. Snapshots are one file per branch (.keel/memory/current/), so they never conflict and are not listed.
+.keel/memory/[0-9]*.md merge=union
+# keel:end memory
