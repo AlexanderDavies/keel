@@ -25,23 +25,31 @@ management:
   otlp:
     metrics:
       export:
-        url: ${OTLP_HTTP_URL:http://localhost:4318}/v1/metrics
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/metrics
         step: 10s
+        base-time-unit: seconds   # Prometheus names then end _seconds, as the obs dashboards expect
   opentelemetry:
     resource-attributes:
-      service.name: ${spring.application.name}
+      # The env var must be read here: Boot applies these properties after OTEL_RESOURCE_ATTRIBUTES
+      service.name: ${OTEL_SERVICE_NAME:{{component}}}
+      service.namespace: {{app_name}}
     tracing:
       export:
         otlp:
-          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/traces
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/traces
     logging:
       export:
         otlp:
-          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/logs
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/logs
   tracing:
     sampling:
       probability: 1.0          # sample everything locally; tune per environment
   metrics:
     distribution:
-      percentiles-histogram:
-        http.server.requests: true
+      # Explicit buckets (OTel semconv advisory boundaries); the obs latency alerts need le="0.5".
+      # Timer SLOs default to milliseconds, so every value carries a unit. http.server.requests is the
+      # meter until wire-otel's convention renames it http.server.request.duration. Percentile
+      # histograms stay off: they would add Micrometer's own many buckets on top.
+      slo:
+        http.server.requests: 5ms,10ms,25ms,50ms,75ms,100ms,250ms,500ms,750ms,1s,2500ms,5s,7500ms,10s
+        http.server.request.duration: 5ms,10ms,25ms,50ms,75ms,100ms,250ms,500ms,750ms,1s,2500ms,5s,7500ms,10s
