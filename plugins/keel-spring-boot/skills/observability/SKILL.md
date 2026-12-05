@@ -52,7 +52,9 @@ A `TracingAttribute` enum of business keys; adapters set them; vendor swaps chan
 ### 15.4 Metrics
 - Business counters (`<app>.orders.placed`); `@Observed` use-case timers by outcome.
 - HTTP server duration: the skeleton emits Micrometer's `http.server.requests`
-  (`management.metrics.distribution.percentiles-histogram.http.server.requests=true`). Wiring the server to `obs`
+  with explicit buckets (`management.metrics.distribution.slo.<meter>`, OTel boundaries including 500 ms; units are
+  required, a bare number means milliseconds) and `management.otlp.metrics.export.base-time-unit: seconds`, so the
+  dashboards and latency alerts get `le="0.5"`. Wiring the server to `obs`
   (`keel-spring-boot:wire-otel`) declares Spring's `OpenTelemetryServerRequestObservationConvention` bean, which
   switches it to the semantic-convention `http.server.request.duration` that `obs`'s dashboards and alerts query.
 - JVM, Hikari, Kafka-client, Resilience4j, and job metrics.
