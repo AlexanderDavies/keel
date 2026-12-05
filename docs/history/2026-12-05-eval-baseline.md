@@ -93,3 +93,20 @@ These earlier development runs failed, and the fixes went into the skill text, n
 
 `scripts/eval.sh` copies dependencies into each plugin's `.eval-deps/`, so run one suite at a time. Two runs at once
 overwrite each other's copies and fail before any attempt starts.
+
+## Follow-up after release: spec sign-off (0.1.1)
+
+Reviewing the rulings, the user asked that waiving brainstorming's questions never waive sign-off on the spec. The
+`change-spec` skill now says so, and `handoff-brainstorming-opt-out` gained `spec-approval-asked-first`: Claude must
+not mark a spec Approved (by `Write`, `Edit` or a shell edit) before it has asked with `AskUserQuestion`.
+
+The first run of the new grader failed all three with-arm attempts for the wrong reason: it matched the archived
+place-order design, which Claude reads and which is already Approved. Every attempt had in fact stopped at the
+written spec and asked for approval. The grader now matches only approvals Claude writes, and was checked against the
+smoke-run trace, which set the status to Approved with `sed` and went on to build. On the rerun:
+
+| Case | With score | With attempts passing | Without score | Without attempts passing |
+|------|-----------:|----------------------:|--------------:|-------------------------:|
+| handoff-brainstorming-opt-out | 1.00 | 3/3 | 0.80 | 1/3 |
+
+Without the plugins, Claude approved its own spec in two of three attempts.
