@@ -7,6 +7,9 @@ paths: ["server/**"]
 # Spring Boot server — observability
 
 > § numbers refer to sections of the Keel server guide; the plugin README maps each section to its skill.
+> This skill holds the Spring Boot specifics. The general rules (the Collector, `OTEL_*` variables, semantic
+> conventions, propagation, sampling, cardinality, logs, redaction, fail-open, span links) are in
+> `keel-otel:telemetry`; dashboards, SLOs, burn-rate alerts and runbooks in `keel-otel:dashboards-and-alerts`.
 
 ## 15. Observability
 
@@ -48,13 +51,17 @@ A `TracingAttribute` enum of business keys; adapters set them; vendor swaps chan
 
 ### 15.4 Metrics
 - Business counters (`<app>.orders.placed`); `@Observed` use-case timers by outcome.
-- `management.metrics.distribution.percentiles-histogram.http.server.requests=true`.
+- HTTP server duration: the skeleton emits Micrometer's `http.server.requests`
+  (`management.metrics.distribution.percentiles-histogram.http.server.requests=true`). Wiring the server to `obs`
+  (`keel-spring-boot:wire-otel`) declares Spring's `OpenTelemetryServerRequestObservationConvention` bean, which
+  switches it to the semantic-convention `http.server.request.duration` that `obs`'s dashboards and alerts query.
 - JVM, Hikari, Kafka-client, Resilience4j, and job metrics.
-- Never a user id, email, or unbounded value as a label.
+- Never a user id, email, or unbounded value as a label (the cardinality budget, `keel-otel:telemetry`).
 
 ### 15.5 Pipeline & local stack
 - Micrometer OTLP registry (metrics), Micrometer Tracing over the OTel SDK (spans), OTel Logback appender
-  (logs) → one OTLP endpoint. Locally `grafana/otel-lgtm` in `obs/` via `dev.sh`; in production a Collector.
+  (logs) → one OTLP endpoint: the project's Collector in `obs/` (`keel-otel`), never a backend directly. Standard
+  `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME` override the defaults.
 - One connected trace per flow: ingest → use case → JDBC → Kafka → consumer → delivery.
 - **Fail-open** verified: Collector down → requests still succeed.
 - **`TelemetryPrivacyIntegrationTest`** asserts no content, tokens, or PII in logs, spans, or labels. Never
@@ -67,5 +74,5 @@ A `TracingAttribute` enum of business keys; adapters set them; vendor swaps chan
 ### 15.6 Alerts, SLOs, runbooks
 - Define SLOs for the critical user journeys (availability, p95 latency) in the spec that ships them.
 - Alert on symptoms: error rate, latency, breaker open, DLQ growth, consumer lag, job not succeeding.
-- Every alert links a runbook in `docs/runbooks/<alert>.md`: what it means, how to confirm, how to mitigate.
-- Dashboards in `obs/dashboards/` as code.
+- Dashboards, burn-rate alert rules and their runbooks are files in `obs/` (`grafana/dashboards/`,
+  `grafana/alerting/`, `runbooks/<alert>.md`), provisioned at startup: `keel-otel:dashboards-and-alerts`.

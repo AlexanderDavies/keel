@@ -256,5 +256,59 @@ class OtelComponentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+OTEL = ROOT / "plugins" / "keel-otel"
+SPRING_SKILLS = ROOT / "plugins" / "keel-spring-boot" / "skills"
+
+
+def split_frontmatter(path):
+    """(frontmatter text, body) of a skill or agent file."""
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", path.read_text(), re.DOTALL)
+    return match.group(1), match.group(2)
+
+
+class OtelSkillsTests(unittest.TestCase):
+    def skill(self, name):
+        return split_frontmatter(OTEL / "skills" / name / "SKILL.md")
+
+    def test_otel_skills_and_reviewer(self):
+        for name in ("telemetry", "dashboards-and-alerts", "scaffold", "refresh"):
+            meta, text = self.skill(name)
+            self.assertRegex(meta, r"(?m)^name: " + name + "$", name)
+            self.assertRegex(meta, r"(?m)^description: Use when ", name)
+            self.assertLessEqual(len(text.splitlines()), 150, name)
+        telemetry = self.skill("telemetry")[1]
+        for needle in ("memory_limiter", "traceparent", "semantic convention", "cardinality", "span link",
+                       "otlp_http", "OTEL_EXPORTER_OTLP_ENDPOINT", "http.server.request.duration", "trace_id",
+                       "fail-open", "parent-based", "tail_sampling", "redaction", "keel-otel:dashboards-and-alerts"):
+            self.assertIn(needle, telemetry, needle)
+        dashboards = self.skill("dashboards-and-alerts")[1]
+        for needle in ("burn rate", "runbook", "RED", "USE", "service_name", METRIC, 'le="0.5"', "14.4", "runbook_url"):
+            self.assertIn(needle, dashboards, needle)
+
+        meta, scaffold = self.skill("scaffold")
+        self.assertRegex(meta, r"(?m)^disable-model-invocation: true$")
+        for needle in ("$ARGUMENTS", "--plugin keel-otel@keel", '"${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "docker compose config -q", "keel-specs check", "git commit", "keel checkpoint",
+                       "keel wiring candidates <folder>", "Wire all components", "Choose components",
+                       "Just the component", "--all", "--none"):
+            self.assertIn(needle, scaffold, needle)
+        refresh = self.skill("refresh")[1]
+        self.assertIn("keel-otel@keel", refresh)
+        self.assertIn('keel upgrade --component <folder> "${CLAUDE_PLUGIN_ROOT}/assets/component"', refresh)
+
+        meta, reviewer = split_frontmatter(OTEL / "agents/reviewer.md")
+        self.assertRegex(meta, r"(?m)^name: reviewer$")
+        self.assertRegex(meta, r"(?m)^description: Use when ")
+        self.assertEqual(re.findall(r"(?m)^  - (keel-otel:[\w-]+)$", meta),
+                         ["keel-otel:telemetry", "keel-otel:dashboards-and-alerts"])
+        rows = re.findall(r"(?m)^\| (\d+) \|", reviewer)
+        self.assertEqual(rows, [str(n) for n in range(1, 21)])
+
+        observability = (SPRING_SKILLS / "observability/SKILL.md").read_text()
+        self.assertIn("keel-otel:telemetry", observability)
+        self.assertIn("http.server.request.duration", observability)
+        self.assertIn("traceparent", (SPRING_SKILLS / "events-and-messaging/SKILL.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
