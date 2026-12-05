@@ -411,6 +411,42 @@ def component_values(project: dict, component: str) -> Dict[str, str]:
     return values
 
 
+def shared_values(root: Path, project: dict, component: str, assets: Path) -> Dict[str, str]:
+    """A shared component's generated values, from its recorded clients that exist and have a receiver template.
+
+    `shared_receivers`: each client's receiver template rendered with its values, indented under `receivers:`;
+    `shared_pipeline`: a `metrics/infra` pipeline reading those receivers, or "" when there are none."""
+    templates = stack_facts(assets).get("receivers")
+    templates = templates if isinstance(templates, dict) else {}
+    recorded, stacks = project.get("shared"), project.get("stacks")
+    clients = recorded.get(component) if isinstance(recorded, dict) else None
+    stacks = stacks if isinstance(stacks, dict) else {}
+    lines: List[str] = []
+    ids: List[str] = []
+    for client in clients if isinstance(clients, list) else []:
+        facts = stacks.get(client) if isinstance(client, str) else None
+        if not isinstance(facts, dict) or isinstance(facts.get("wires"), dict) or not (Path(root) / client).is_dir():
+            continue
+        template = templates.get(facts.get("kind"))
+        if not isinstance(template, str):
+            continue
+        roles = facts.get("roles") if isinstance(facts.get("roles"), dict) else {}
+        values = dict(component_values(project, client), client_database=str(facts.get("database", "")),
+                      client_monitor_role=str(roles.get("monitor", "")))
+        try:
+            text = render((Path(assets) / template).read_text(encoding="utf-8"), values)
+        except OSError as error:
+            raise ScaffoldError(f"cannot read the receiver template {template} ({error})") from None
+        rendered = [line.rstrip() for line in text.splitlines()]
+        ids += [line[:-1] for line in rendered if line.endswith(":") and not line[:1].isspace()]
+        lines += [f"  {line}" if line else "" for line in rendered]
+    pipeline = ""
+    if ids:
+        pipeline = "\n".join(["    metrics/infra:", "      receivers:"] + [f"        - {i}" for i in ids]
+                             + ["      processors: [memory_limiter, batch]", "      exporters: [otlp_http]"])
+    return {"shared_receivers": "\n".join(lines), "shared_pipeline": pipeline}
+
+
 def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
     """What project.json's `stacks` keeps for a component: its stack.json facts, rendered, minus what lives elsewhere."""
     return _render_deep({k: v for k, v in facts.items() if k not in ("component", "source_dir", "ports")}, values)
@@ -544,6 +580,8 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     wanted = facts.get("ports")
     ports[component] = allocate_ports({"ports": ports}, wanted if isinstance(wanted, dict) else {})
     values = component_values(dict(values, ports=ports), component)
+    if facts.get("role") == "shared":
+        values.update(shared_values(root, project or {}, component, assets))
     component_dir = root / component
     planned = []
     if (assets / "skeleton").is_dir():
@@ -693,12 +731,23 @@ def _backfill_components(project: dict, skip: str) -> dict:
 def component_sources(root: Path, component: str, assets: Path, persist: bool = True) -> List[Source]:
     """A component's block files with its own values. `persist=False` (state checks) leaves project.json alone."""
     root, assets = Path(root), Path(assets)
-    values = component_values(_backfill_component(root, component, assets, persist), component)
+    project = _backfill_component(root, component, assets, persist)
+    values = component_values(project, component)
+    try:
+        facts = stack_facts(assets)
+    except ScaffoldError:
+        facts = {}
+    if facts.get("role") == "shared":
+        values.update(shared_values(root, project, component, assets))
     sources = []
     if (assets / "CLAUDE.md").exists():
         sources.append(Source(root / component / "CLAUDE.md", assets / "CLAUDE.md", "", values))
     for template in sorted((assets / "rules").glob("*.md")) if (assets / "rules").is_dir() else []:
         sources.append(Source(root / ".claude" / "rules" / component / template.name, template, "", values))
+    block_files = facts.get("block_files")
+    for name in block_files if isinstance(block_files, list) else []:
+        if isinstance(name, str):
+            sources.append(Source(root / component / name, assets / "skeleton" / name, "", values))
     return sources
 
 
