@@ -10,13 +10,17 @@ rules and the skills that carry them.
 | Re-apply migrations | `docker compose run --rm flyway` |
 | Reset (drops all data) | `docker compose down -v` |
 
-Postgres listens on `localhost:{{port_postgres}}`, database `{{app_name_sql}}`. Two roles, local-only passwords:
+Postgres listens on `localhost:{{port_postgres}}`, database `{{app_name_sql}}`. Local-only passwords:
 
 | Role | Password | Used by |
 |------|----------|---------|
 | `postgres` | `local-only-postgres` | Bootstrap superuser: runs `initdb/` once; not used by the app or Flyway |
 | `{{app_name_sql}}_owner` | `local-only-owner` | Flyway; owns the database and `public`; not a superuser |
 | `{{app_name_sql}}_app` | `local-only-app` | The server; DML only, no DDL, no access to `flyway_schema_history` |
+| `{{app_name_sql}}_monitor` | `local-only-monitor` | The telemetry Collector; member of `pg_monitor` only, no other grants |
+
+The roles are created once per volume. A development volume made before the monitor role existed is recreated:
+`../dev.sh down`, then remove the volume (`docker compose down -v` here).
 
 The Flyway container exits once migrations are applied; that is expected. The idle `migrated` service starts only
 after Flyway succeeds, so `../dev.sh up` waits for the migrations and fails when one fails: its exit 0 is the signal
