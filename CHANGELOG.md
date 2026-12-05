@@ -29,6 +29,7 @@
 - `dev.sh up` waits for the migrations (the idle `migrated` service).
 
 ### Repository
+- Eval `trigger-change-spec` no longer requires brainstorming when the prompt settles the design up front.
 - Evals: new cases for Postgres, wiring and renamed folders, and a new baseline,
   `docs/history/2026-12-06-eval-baseline.md`. Unattended runs pass `--trust-plugin`.
 - Roadmap: getting Keel's own CI running on GitHub added under Later.
