@@ -1,0 +1,94 @@
+# Burn-rate alerts for the availability SLO, provisioned at Grafana's start. Alerts are code: change them here, then
+# restart the stack. SLO: 99.5% of requests (http.server.request.duration) per service answer without a 5xx, over
+# 30 days, so the error budget is 0.005. Each rule fires only when both its long and short windows burn too fast
+# (multi-window: the long window proves it matters, the short one that it is still happening).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: slo-availability
+    folder: {{app_name}}
+    interval: 1m
+    rules:
+      - uid: availability-fast-burn
+        title: Availability SLO fast burn
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Error ratio over the long window AND the short window above 14.4x the budget rate.
+              expr: |
+                (
+                  sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}", http_response_status_code=~"5.."}[1h]))
+                  / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}"}[1h]))
+                ) / 0.005 > 14.4
+                and
+                (
+                  sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}", http_response_status_code=~"5.."}[5m]))
+                  / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}"}[5m]))
+                ) / 0.005 > 14.4
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "A service is spending its error budget fast: 5xx responses are high now."
+          description: >-
+            The 5xx ratio is burning the 99.5% availability SLO's 30-day error budget at over 14.4x
+            (about 2% of the budget in 1h), over both the 1h and 5m windows.
+          runbook_url: {{component}}/README.md#availability-fast-burn
+      - uid: availability-slow-burn
+        title: Availability SLO slow burn
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 21600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Error ratio over the long window AND the short window above 6x the budget rate.
+              expr: |
+                (
+                  sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}", http_response_status_code=~"5.."}[6h]))
+                  / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}"}[6h]))
+                ) / 0.005 > 6
+                and
+                (
+                  sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}", http_response_status_code=~"5.."}[30m]))
+                  / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="{{app_name}}"}[30m]))
+                ) / 0.005 > 6
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severity: ticket
+          slo: availability
+        annotations:
+          summary: "A service is steadily spending its error budget on 5xx responses."
+          description: >-
+            The 5xx ratio is burning the 99.5% availability SLO's 30-day error budget at over 6x
+            (about 5% of the budget in 6h), over both the 6h and 30m windows.
+          runbook_url: {{component}}/README.md#availability-slow-burn

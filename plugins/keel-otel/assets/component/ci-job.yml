@@ -1,0 +1,8 @@
+  {{component}}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate the Collector config
+        run: |
+          docker run --rm -v "$PWD/{{component}}/collector.yaml:/etc/otelcol-contrib/collector.yaml:ro" \
+            otel/opentelemetry-collector-contrib:0.166.0 validate --config=/etc/otelcol-contrib/collector.yaml

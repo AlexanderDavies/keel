@@ -1,0 +1,1 @@
+{"component": "obs", "kind": "otel", "role": "shared", "source_dir": "obs", "ports": {"otlp_grpc": 4317, "otlp_http": 4318, "grafana": 3000}, "collector_image": "otel/opentelemetry-collector-contrib:0.166.0", "backend_image": "grafana/otel-lgtm:0.42.0", "receivers": {"postgres": "receivers/postgresql.yaml"}, "block_files": ["collector.yaml"], "client_label": "telemetry to"}

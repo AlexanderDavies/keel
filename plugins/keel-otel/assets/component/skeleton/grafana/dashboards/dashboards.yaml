@@ -1,0 +1,13 @@
+# Provisions every dashboard JSON in this folder at Grafana's start. Dashboards are code: change the JSON here (or
+# export from Grafana and save it here), then restart the stack.
+apiVersion: 1
+
+providers:
+  - name: {{app_name}}
+    folder: {{app_name}}
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/keel-dashboards
+      foldersFromFilesStructure: false

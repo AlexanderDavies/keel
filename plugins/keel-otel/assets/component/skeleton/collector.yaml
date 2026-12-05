@@ -1,0 +1,81 @@
+# The {{app_name}} OpenTelemetry Collector. Apps send OTLP here, never to the backend: swapping the backend is a change
+# to `exporters` only. Edit freely outside the `keel:` blocks; Keel regenerates what is between them.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  # One receiver per infrastructure client, from `.keel/project.json` `shared` (`keel wiring record`).
+  # keel:begin otel-receivers
+{{shared_receivers}}
+  # keel:end otel-receivers
+
+processors:
+  # First in every pipeline: refuses data before the Collector runs out of memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Fills resource attributes the app did not set from OTEL_RESOURCE_ATTRIBUTES (deployment.environment.name=local).
+  resource_detection:
+    detectors: [env]
+    override: false
+  # The backstop behind the app's own redaction: masks secrets by key and emails, bearer tokens and card numbers by
+  # value, in attributes and log bodies.
+  redaction:
+    allow_all_keys: true
+    blocked_key_patterns:
+      - '(?i)^(authorization|cookie|set-cookie|password|passwd|secret|token|api[._-]?key)$'
+    blocked_values:
+      - '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+      - '(?i)bearer\s+[A-Za-z0-9._~+/=-]+'
+      - '\b(?:\d[ -]?){12,18}\d\b'
+    summary: info
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: http://lgtm:4318
+    timeout: 10s
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  # The Collector's own metrics, for the Collector dashboard.
+  telemetry:
+    resource:
+      attributes:
+        - name: service.name
+          value: collector
+        - name: service.namespace
+          value: {{app_name}}
+    metrics:
+      level: normal
+      readers:
+        - periodic:
+            interval: 15000
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://lgtm:4318/v1/metrics
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, redaction, batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, redaction, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, redaction, batch]
+      exporters: [otlp_http]
+    # keel:begin otel-pipelines
+{{shared_pipeline}}
+    # keel:end otel-pipelines
