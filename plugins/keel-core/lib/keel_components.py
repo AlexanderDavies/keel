@@ -212,11 +212,13 @@ def _check_shared(root: Path, comps: Dict[str, str], known: Dict[str, dict], nam
         raise keel_scaffold.ScaffoldError(f"`{name}` is not a shared component")
 
 
-def record_shared(root: Path, shared_folder: str, clients: List[str], assets: Optional[Path] = None) -> List[str]:
-    """Append clients to a shared folder's list ([] = just the component); returns the clients added.
+def record_shared(root: Path, shared_folder: str, clients: List[str],
+                  assets: Optional[Path] = None) -> Tuple[List[str], List[str]]:
+    """Append clients to a shared folder's list ([] = just the component); returns (clients added, render report).
 
-    Then re-renders the shared folder's Keel-owned blocks from the record (files only, no Docker). `assets` is the
-    shared stack's assets/component; by default it is looked up from the component's plugin."""
+    Then re-renders the blocks of the shared stack's `block_files` from the record (files only, no Docker; its
+    CLAUDE.md and rules wait for `keel upgrade`). `assets` is the shared stack's assets/component; by default it is
+    looked up from the component's plugin, and recording is refused when it cannot be found."""
     root = Path(root)
     values = keel_scaffold.load_values(root)
     comps, known = components(root), stacks(root)
@@ -224,8 +226,15 @@ def record_shared(root: Path, shared_folder: str, clients: List[str], assets: Op
     mine = known[shared_folder]
     for client in clients:
         _check_folder(root, comps, client)
-        if client_skill(mine, known.get(client, {})) is None:
+        skill = client_skill(mine, known.get(client, {}))
+        if skill is None:
             raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
+        if skill == "(receiver)" and keel_scaffold.receiver_facts(known[client]) is None:
+            raise keel_scaffold.ScaffoldError(keel_scaffold.receiver_gap_message(client))
+    plugin_id = comps[shared_folder]
+    assets = Path(assets) if assets else keel_scaffold.stack_assets(keel_scaffold.CORE_ROOT, plugin_id)
+    if assets is None:
+        raise keel_scaffold.ScaffoldError(f"cannot find the assets of {plugin_id}: is the plugin installed and reloaded?")
     recorded = shared(root)
     current = recorded.setdefault(shared_folder, [])
     if not clients and current:
@@ -233,11 +242,12 @@ def record_shared(root: Path, shared_folder: str, clients: List[str], assets: Op
     added = [folder for folder in comps if folder in clients and folder not in current]
     current.extend(added)
     values["shared"] = recorded
+    keel_scaffold.shared_values(root, values, shared_folder, assets)  # a client that cannot render refuses the record
     (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    assets = assets or keel_scaffold.stack_assets(keel_scaffold.CORE_ROOT, comps[shared_folder])
-    if assets is not None:
-        keel_scaffold.upgrade(root, keel_scaffold.component_sources(root, shared_folder, Path(assets)))
-    return added
+    skeleton = assets / "skeleton"
+    sources = [source for source in keel_scaffold.component_sources(root, shared_folder, assets)
+               if skeleton in source.template_file.parents]
+    return added, keel_scaffold.upgrade(root, sources)
 
 
 def _register(sub: "argparse._SubParsersAction") -> None:
@@ -285,7 +295,7 @@ def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) ->
     elif args.partner:
         folder, client = (folder, args.partner) if is_shared(known.get(folder, {})) else (args.partner, folder)
         clients = [client]
-    added = record_shared(root, folder, clients)
+    added, report = record_shared(root, folder, clients)
     for client in added:
         print(f"CLIENT {client} \u2192 {folder}")
     if args.all and not clients:
@@ -294,6 +304,8 @@ def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) ->
         print(f"`{clients[0]}` is already a client of `{folder}`")
     elif not clients:
         print(f"RECORDED {folder}: just the component")
+    for line in report:
+        print(line)
     return 0
 
 

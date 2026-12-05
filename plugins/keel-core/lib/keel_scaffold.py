@@ -411,6 +411,20 @@ def component_values(project: dict, component: str) -> Dict[str, str]:
     return values
 
 
+def receiver_facts(facts: dict) -> Optional[Tuple[str, str]]:
+    """(database, monitor role) a client's receiver connects with, or None when its record lacks either."""
+    roles = facts.get("roles") if isinstance(facts.get("roles"), dict) else {}
+    database, monitor = facts.get("database"), roles.get("monitor")
+    if isinstance(database, str) and database and isinstance(monitor, str) and monitor:
+        return database, monitor
+    return None
+
+
+def receiver_gap_message(client: str) -> str:
+    return (f"`{client}` was added before Keel recorded a monitor role for it (`database` or `roles.monitor` is "
+            f"missing from `stacks.{client}` in {PROJECT_FILE.as_posix()}): re-add it, or add both facts by hand")
+
+
 def shared_values(root: Path, project: dict, component: str, assets: Path) -> Dict[str, str]:
     """A shared component's generated values, from its recorded clients that exist and have a receiver template.
 
@@ -430,9 +444,11 @@ def shared_values(root: Path, project: dict, component: str, assets: Path) -> Di
         template = templates.get(facts.get("kind"))
         if not isinstance(template, str):
             continue
-        roles = facts.get("roles") if isinstance(facts.get("roles"), dict) else {}
-        values = dict(component_values(project, client), client_database=str(facts.get("database", "")),
-                      client_monitor_role=str(roles.get("monitor", "")))
+        connect = receiver_facts(facts)
+        if connect is None:
+            lines.append(f"  # skipped: {receiver_gap_message(client)}")
+            continue
+        values = dict(component_values(project, client), client_database=connect[0], client_monitor_role=connect[1])
         try:
             text = render((Path(assets) / template).read_text(encoding="utf-8"), values)
         except OSError as error:

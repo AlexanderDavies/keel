@@ -1,14 +1,29 @@
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugins" / "keel-core" / "lib"))
 
 import keel_components as kc  # noqa: E402
+
+OTEL_ASSETS = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
+
+
+def plugin_layout(where: Path) -> Path:
+    """A plugins folder with a copy of keel-core and the shared-otel fixture as keel-otel; returns keel-core."""
+    core = where / "plugins" / "keel-core"
+    for part in ("bin", "lib"):
+        shutil.copytree(ROOT / "plugins" / "keel-core" / part, core / part,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    (where / "plugins" / "keel-otel" / "assets").mkdir(parents=True)
+    (where / "plugins" / "keel-otel" / "assets" / "component").symlink_to(OTEL_ASSETS)
+    return core
 
 
 class ComponentsTests(unittest.TestCase):
@@ -190,10 +205,18 @@ class SharedWiringTests(unittest.TestCase):
     OTEL = "keel-spring-boot:wire-otel"
     PG = "keel-spring-boot:wire-postgres"
     ALL = ["api", "worker", "orders-db", "billing-db", "obs"]
+    PG_FACTS = {"kind": "postgres", "database": "demo", "roles": {"monitor": "demo_monitor"}}
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
+        self._plugins = tempfile.TemporaryDirectory()
+        self.core = plugin_layout(Path(self._plugins.name))
+        self.keel = str(self.core / "bin" / "keel")
+        patcher = mock.patch.object(kc.keel_scaffold, "CORE_ROOT", self.core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._plugins.cleanup)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -208,13 +231,18 @@ class SharedWiringTests(unittest.TestCase):
                                "receivers": {"postgres": "receivers/postgresql.yaml"},
                                "client_label": "telemetry to"},
                        "api": dict(server), "worker": dict(server),
-                       "orders-db": {"kind": "postgres"}, "billing-db": {"kind": "postgres"},
+                       "orders-db": dict(self.PG_FACTS), "billing-db": dict(self.PG_FACTS),
                        "web": {"kind": "web"}},
+            "ports": {"orders-db": {"postgres": 5432}, "billing-db": {"postgres": 5433}},
         }
         base.update(values)
         (self.root / ".keel" / "project.json").write_text(json.dumps(base))
         for folder in folders:
             (self.root / folder).mkdir(exist_ok=True)
+        if "obs" in folders:  # the fixture's collector.yaml as added with no clients
+            text = (OTEL_ASSETS / "skeleton" / "collector.yaml").read_text()
+            text = text.replace("{{shared_receivers}}", "").replace("{{shared_pipeline}}", "")
+            (self.root / "obs" / "collector.yaml").write_text(text)
 
     def saved(self):
         return json.loads((self.root / ".keel" / "project.json").read_text())
@@ -257,10 +285,11 @@ class SharedWiringTests(unittest.TestCase):
 
     def test_record_shared_all_none_and_refusals(self):
         self.project(self.ALL, app_name="demo")
-        self.assertEqual(kc.record_shared(self.root, "obs", []), [])
+        self.assertEqual(kc.record_shared(self.root, "obs", []), ([], []))
         self.assertEqual(self.saved()["shared"], {"obs": []})
-        self.assertEqual(kc.record_shared(self.root, "obs", ["orders-db", "api"]), ["api", "orders-db"])
-        self.assertEqual(kc.record_shared(self.root, "obs", ["api", "worker", "worker"]), ["worker"])
+        self.assertEqual(kc.record_shared(self.root, "obs", ["orders-db", "api"]),
+                         (["api", "orders-db"], ["updated obs/collector.yaml: otel-receivers, otel-pipelines"]))
+        self.assertEqual(kc.record_shared(self.root, "obs", ["api", "worker", "worker"]), (["worker"], []))
         saved = self.saved()
         self.assertEqual(saved["shared"], {"obs": ["api", "orders-db", "worker"]})
         self.assertEqual(saved["app_name"], "demo")
@@ -317,7 +346,7 @@ class SharedWiringTests(unittest.TestCase):
         self.assertEqual(kc.candidates(self.root, "obs"), [("orders-db", "(receiver)")])
         comps = {"obs": "keel-otel@keel", "billing-db": "keel-postgres@keel"}
         self.project(["billing-db"], components=comps)
-        (self.root / "obs").rmdir()
+        shutil.rmtree(self.root / "obs")
         self.assertEqual(kc.candidates(self.root, "billing-db"), [])
 
     def test_shared_lists_drop_non_strings(self):
@@ -333,7 +362,7 @@ class SharedWiringTests(unittest.TestCase):
 
     def test_cli_shared(self):
         self.project(self.ALL)
-        keel = str(ROOT / "plugins" / "keel-core" / "bin" / "keel")
+        keel = self.keel
 
         def run(*args):
             return subprocess.run([sys.executable, keel, *args, "--root", str(self.root)],
@@ -346,7 +375,8 @@ class SharedWiringTests(unittest.TestCase):
         one = run("wiring", "record", "api", "--to", "obs")
         self.assertEqual((one.returncode, one.stdout), (0, "CLIENT api \u2192 obs\n"), one.stderr)
         other = run("wiring", "record", "obs", "--to", "orders-db")
-        self.assertEqual(other.stdout, "CLIENT orders-db \u2192 obs\n", other.stderr)
+        self.assertEqual(other.stdout, "CLIENT orders-db \u2192 obs\n"
+                         "updated obs/collector.yaml: otel-receivers, otel-pipelines\n", other.stderr)
         rest = run("wiring", "record", "obs", "--all")
         self.assertEqual(rest.stdout, "CLIENT worker \u2192 obs\n", rest.stderr)
         self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db", "worker"]})
@@ -364,8 +394,7 @@ class SharedWiringTests(unittest.TestCase):
 
     def test_cli_shared_all_without_candidates(self):
         self.project(["obs"], components={"obs": "keel-otel@keel"})
-        keel = str(ROOT / "plugins" / "keel-core" / "bin" / "keel")
-        done = subprocess.run([sys.executable, keel, "wiring", "record", "obs", "--all", "--root", str(self.root)],
+        done = subprocess.run([sys.executable, self.keel, "wiring", "record", "obs", "--all", "--root", str(self.root)],
                               capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout),
                          (0, "RECORDED obs: just the component (no components to wire)\n"), done.stderr)

@@ -59,7 +59,13 @@ class SharedBlocksTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def record(self, clients):
-        return kc.record_shared(self.root, "obs", clients, assets=OTEL_ASSETS)
+        return kc.record_shared(self.root, "obs", clients, assets=OTEL_ASSETS)[0]
+
+    def edit_project(self, change):
+        path = self.root / ".keel/project.json"
+        project = json.loads(path.read_text())
+        change(project)
+        path.write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
 
     def refresh(self):
         return sc.upgrade(self.root, sc.component_sources(self.root, "obs", OTEL_ASSETS))
@@ -151,6 +157,74 @@ class SharedBlocksTests(unittest.TestCase):
         self.assertEqual(self.refresh(), ["updated obs/collector.yaml: otel-receivers, otel-pipelines"])
         self.assertEqual(self.blocks()["otel-receivers"], self.receiver("orders-db"))
         self.assertEqual(self.blocks()["otel-pipelines"], PIPELINE.format(ids="        - postgresql/orders-db\n"))
+
+    def test_old_style_client_skipped_and_refused(self):
+        def drop_monitor(project):
+            del project["stacks"]["billing-db"]["roles"]["monitor"]
+            del project["stacks"]["orders-db"]["database"]
+        self.edit_project(drop_monitor)
+        before = (self.root / ".keel/project.json").read_bytes()
+        for client in ("billing-db", "orders-db"):
+            with self.assertRaises(sc.ScaffoldError) as caught:
+                self.record([client])
+            self.assertIn(f"`{client}` was added before Keel recorded a monitor role", str(caught.exception))
+            self.assertIn("re-add it", str(caught.exception))
+        self.assertEqual((self.root / ".keel/project.json").read_bytes(), before)
+
+        self.edit_project(lambda project: project.update(shared={"obs": ["billing-db", "orders-db"]}))
+        self.refresh()
+        receivers = self.blocks()["otel-receivers"]
+        self.assertNotIn("postgresql/", receivers)
+        self.assertIn("# skipped: `billing-db` was added before Keel recorded a monitor role", receivers)
+        self.assertIn("# skipped: `orders-db` was added before", receivers)
+        self.assertEqual(self.blocks()["otel-pipelines"], "\n")
+        self.assertNotRegex(self.collector.read_text(), r"username: *\n|databases: \[\]")
+        check_indentation(self, self.collector.read_text())
+
+    def test_missing_assets_refuses_without_recording(self):
+        before = (self.root / ".keel/project.json").read_bytes()
+        empty = self.root / "no-plugins" / "keel-core"
+        empty.mkdir(parents=True)
+        with mock.patch.object(sc, "CORE_ROOT", empty):
+            with self.assertRaises(sc.ScaffoldError) as caught:
+                kc.record_shared(self.root, "obs", ["orders-db"])
+        self.assertEqual(str(caught.exception),
+                         "cannot find the assets of keel-otel@keel: is the plugin installed and reloaded?")
+        self.assertEqual((self.root / ".keel/project.json").read_bytes(), before)
+
+    def test_deleted_collector_reported(self):
+        self.collector.unlink()
+        plugins = self.root / "plugins-layout"
+        (plugins / "keel-core").mkdir(parents=True)
+        (plugins / "keel-otel" / "assets").mkdir(parents=True)
+        (plugins / "keel-otel" / "assets" / "component").symlink_to(OTEL_ASSETS)
+        buffer = io.StringIO()
+        with mock.patch.object(sc, "CORE_ROOT", plugins / "keel-core"), contextlib.redirect_stdout(buffer):
+            code = sc.main(["wiring", "record", "obs", "--to", "orders-db", "--root", str(self.root)])
+        self.assertEqual((code, buffer.getvalue()),
+                         (0, "CLIENT orders-db \u2192 obs\nmissing file obs/collector.yaml\n"))
+
+    def test_record_leaves_claude_md_and_rules(self):
+        assets = self.root / "otel-assets"
+        shutil.copytree(OTEL_ASSETS, assets)
+        (assets / "CLAUDE.md").write_text("# obs\n<!-- keel:begin otel -->\nold {{component}}\n<!-- keel:end otel -->\n")
+        (assets / "rules").mkdir()
+        (assets / "rules" / "otel.md").write_text("<!-- keel:begin otel-rules -->\nold rules\n<!-- keel:end otel-rules -->\n")
+        shutil.rmtree(self.root / "obs")
+        shutil.rmtree(self.root / ".claude" / "rules" / "obs", ignore_errors=True)
+        self.edit_project(lambda project: [project[key].pop("obs") for key in ("components", "stacks", "ports")])
+        sc.add_component(self.root, "obs", "keel-otel@keel", assets, dict(VALUES))
+        (assets / "CLAUDE.md").write_text("# obs\n<!-- keel:begin otel -->\nnew {{component}}\n<!-- keel:end otel -->\n")
+        (assets / "rules" / "otel.md").write_text("<!-- keel:begin otel-rules -->\nnew rules\n<!-- keel:end otel-rules -->\n")
+        claude, rules = self.root / "obs" / "CLAUDE.md", self.root / ".claude" / "rules" / "obs" / "otel.md"
+        before = (claude.read_bytes(), rules.read_bytes())
+        _, report = kc.record_shared(self.root, "obs", ["orders-db"], assets=assets)
+        self.assertEqual(report, ["updated obs/collector.yaml: otel-receivers, otel-pipelines"])
+        self.assertEqual((claude.read_bytes(), rules.read_bytes()), before)
+        self.assertIn("old obs", claude.read_text())
+        sc.upgrade(self.root, sc.component_sources(self.root, "obs", assets))  # refresh still renders everything
+        self.assertIn("new obs", claude.read_text())
+        self.assertIn("new rules", rules.read_text())
 
 
 if __name__ == "__main__":
