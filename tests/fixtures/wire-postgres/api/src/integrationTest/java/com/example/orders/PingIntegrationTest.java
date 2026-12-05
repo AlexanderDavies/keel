@@ -7,10 +7,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
-/** OTLP points at a closed port, so every test also proves that telemetry fails open. */
+/**
+ * OTLP points at a closed port, so every test also proves that telemetry fails open. Both variables
+ * are set: a test property outranks one exported in the shell.
+ */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "OTLP_HTTP_URL=http://localhost:1")
+    properties = {
+      "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:1",
+      "OTLP_HTTP_URL=http://localhost:1"
+    })
 class PingIntegrationTest extends IntegrationTestBase {
 
   private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";

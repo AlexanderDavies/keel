@@ -285,7 +285,7 @@ class SpringBootTests(unittest.TestCase):
         self.assertLessEqual(len(text.splitlines()), 150)
         files = sorted(p.name for p in OTEL_FIXTURE.rglob("*") if p.is_file())
         for name in ("build.gradle", "application.yml", "CLAUDE.md", "ObservabilityConfig.java",
-                     "TelemetryWiringIntegrationTest.java"):
+                     "TelemetryWiringIntegrationTest.java", "PingIntegrationTest.java"):
             self.assertIn(name, files)
         for name in files:
             self.assertIn(name, text, name)
@@ -312,6 +312,8 @@ class SpringBootTests(unittest.TestCase):
         config = next(OTEL_FIXTURE.rglob("ObservabilityConfig.java")).read_text()
         self.assertIn("new OpenTelemetryServerRequestObservationConvention()", config)
         self.assertIn("../obs", (OTEL_FIXTURE / "api/CLAUDE.md").read_text())
+        ping = next(OTEL_FIXTURE.rglob("PingIntegrationTest.java")).read_text()
+        self.assertIn('"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:1"', ping)
 
     def test_references_linked_from_skills_exist(self):
         for path in [f for plugin in plugin_dirs() for f in skill_files(plugin)]:
