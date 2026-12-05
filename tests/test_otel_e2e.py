@@ -47,14 +47,38 @@ EMAIL = "alice@example.com"
 AUTHORIZATION = "Basic dXNlcjpsb2NhbC1vbmx5"
 
 
+def kill_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def run(args, cwd=None, timeout=120):
+    """Runs `args` in its own session with a hard timeout. On timeout or interrupt the whole process group is killed
+    (Gradle's single-use daemon and forked JVMs included) and the error propagates."""
+    process = subprocess.Popen(list(args), cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               start_new_session=True)
+    try:
+        out, err = process.communicate(timeout=timeout)
+    except BaseException:
+        kill_group(process)
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(process.args, process.returncode, out, err)
+
+
 def keel(*args):
-    return subprocess.run(["python3", str(KEEL), *args], check=True, capture_output=True, text=True)
+    result = run(["python3", str(KEEL), *args], timeout=60)
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result
 
 
 def java_is_25():
     try:
-        out = subprocess.run(["java", "-version"], capture_output=True, text=True).stderr
-    except OSError:
+        out = run(["java", "-version"], timeout=60).stderr
+    except (OSError, subprocess.TimeoutExpired):
         return False
     return re.search(r'version "25[."]', out) is not None
 
@@ -63,10 +87,13 @@ def docker_missing():
     """Names the missing Docker prerequisite, or returns None when Docker is usable."""
     if shutil.which("docker") is None:
         return "requires the docker CLI on PATH"
-    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        return "requires a running Docker daemon (docker info failed)"
-    if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode != 0:
-        return "requires the docker compose plugin"
+    try:
+        if run(["docker", "info"], timeout=60).returncode != 0:
+            return "requires a running Docker daemon (docker info failed)"
+        if run(["docker", "compose", "version"], timeout=60).returncode != 0:
+            return "requires the docker compose plugin"
+    except subprocess.TimeoutExpired as e:
+        return "requires a responsive Docker (%s)" % e
     return None
 
 
@@ -77,8 +104,7 @@ def leftovers():
         label = "label=com.docker.compose.project=%s" % project
         for kind, cmd in (("container", ["docker", "ps", "-a"]), ("volume", ["docker", "volume", "ls"]),
                           ("network", ["docker", "network", "ls"])):
-            out = subprocess.run(cmd + ["--filter", label, "--format", "{{.Name}}"],
-                                 capture_output=True, text=True).stdout
+            out = run(cmd + ["--filter", label, "--format", "{{.Name}}"], timeout=60).stdout
             found += ["%s %s" % (kind, name) for name in out.split()]
     return found
 
@@ -124,16 +150,21 @@ class OtelE2ETest(unittest.TestCase):
 
     # --- helpers -------------------------------------------------------------------------------------------------
 
-    def run_in(self, cwd, *args, **kwargs):
-        return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, **kwargs)
+    def run_in(self, cwd, *args, timeout=120):
+        return run(args, cwd=cwd, timeout=timeout)
 
     def compose(self, folder, *args):
         return self.run_in(self.root, "docker", "compose", "-f", str(self.root / folder / "docker-compose.yml"), *args)
 
     def tear_down_containers(self):
-        self.run_in(self.root, "./dev.sh", "down")
-        for project in ("obs", "orders-db"):
-            self.compose(project, "down", "-v", "--remove-orphans")
+        """Every step runs even when an earlier one times out; the leftover check reports what survived."""
+        steps = [lambda: self.run_in(self.root, "./dev.sh", "down")]
+        steps += [lambda p=p: self.compose(p, "down", "-v", "--remove-orphans") for p in ("obs", "orders-db")]
+        for step in steps:
+            try:
+                step()
+            except subprocess.TimeoutExpired:
+                pass
 
     def assert_nothing_left(self):
         self.assertEqual(leftovers(), [], "containers, volumes or networks left behind")
@@ -254,10 +285,7 @@ class OtelE2ETest(unittest.TestCase):
                 break
             except subprocess.TimeoutExpired:
                 continue
-        try:  # the group outlives its leader when a child ignored SIGTERM
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(process)  # the group outlives its leader when a child ignored SIGTERM
         log.close()
 
     def server_log(self, server):
@@ -322,7 +350,7 @@ class OtelE2ETest(unittest.TestCase):
                       (self.root / "worker/src/main/resources/application.yml").read_text())
         self.phase("project")
 
-        up = self.run_in(self.root, "./dev.sh", "up")
+        up = self.run_in(self.root, "./dev.sh", "up", timeout=300)
         self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
         # The Collector's health port is not published: ask from inside its compose network, once, straight away.
         health = self.compose("obs", "exec", "-T", "lgtm", "curl", "-sf", "http://collector:13133/")
@@ -356,7 +384,7 @@ class OtelE2ETest(unittest.TestCase):
         self.phase("redaction probe and monitor role")
 
         for server in SERVERS:
-            check = self.run_in(self.root / server, "./gradlew", "check", "--no-daemon", "--console=plain")
+            check = self.run_in(self.root / server, "./gradlew", "check", "--no-daemon", "--console=plain", timeout=600)
             self.assertEqual(check.returncode, 0, server + "\n" + check.stdout[-6000:] + check.stderr[-4000:])
             reports = self.root / server / "build/test-results/integrationTest"
             tests = ["TelemetryWiringIntegrationTest", "PingIntegrationTest"]
@@ -410,11 +438,11 @@ class OtelE2ETest(unittest.TestCase):
         checks["Loki log line for api with trace_id %s" % trace_ids["api"]] = loki_trace("api")
         checks["Loki redacted log line from %s" % PROBE] = lambda deadline: self.redaction_probe(ports, deadline)
         self.await_all(checks)
-        # Separate services: neither search returns the other's request.
-        api_traces = self.tempo_traces(ports, "api", time.time() + 5)
-        worker_traces = self.tempo_traces(ports, "worker", time.time() + 5)
-        self.assertNotIn(trace_ids["worker"], api_traces)
-        self.assertNotIn(trace_ids["api"], worker_traces)
+        # Separate services: each search holds its own request (so it answered) and not the other's.
+        found = {server: self.tempo_traces(ports, server, time.time() + 5) for server in SERVERS}
+        for server, other in (("api", "worker"), ("worker", "api")):
+            self.assertIn(trace_ids[server], found[server], server)
+            self.assertNotIn(trace_ids[other], found[server], server)
         self.phase("telemetry in LGTM")
 
 
