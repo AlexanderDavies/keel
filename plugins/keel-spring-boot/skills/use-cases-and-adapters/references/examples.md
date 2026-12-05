@@ -80,11 +80,13 @@ public interface OrderRepositoryPort {
     Order getOrder(OrderId id);                              // throws OrderNotFound
     Optional<Order> find(OrderId id);                        // empty for not-found
     void save(Order order);                                  // insert/update from new/dirty flag
-    List<ExpiredOrderProjection> findExpired(long limit);    // always bounded
+    List<OrderId> findExpiredIds(Instant now, int limit);    // ids of roots to load and change; always bounded
 }
 ```
 
-Domain-meaningful names; domain types only; `Stream<T>` only for large lazy reads (closed by the caller).
+Domain-meaningful names. Repository ports take and return domain types only; query ports return projections
+(`keel-spring-boot:architecture` §2.1, `keel-spring-boot:persistence` §9.3). `Stream<T>` only for large lazy reads
+(closed by the caller).
 
 ### 7.2 Adapter responsibilities
 - Translate domain ↔ infrastructure; map concurrency errors to `OptimisticLockingFailure` (§9.2).

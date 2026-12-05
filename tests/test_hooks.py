@@ -313,6 +313,20 @@ class StateTests(HookTest):
         self.assertIn("server", pending[0])
         self.assertIn("run /keel-core:upgrade", state.router_text(state.project_state(self.root, CORE), ""))
 
+    def test_router_text_lists_components(self):
+        self.keel_project()
+        values = json.loads((self.root / ".keel/project.json").read_text())
+        values.update(components={"api": "keel-spring-boot@keel"}, stacks={"api": {"kind": "spring-boot"}},
+                      wiring={"api": None})
+        (self.root / ".keel/project.json").write_text(json.dumps(values))
+        text = state.router_text(state.project_state(self.root, CORE), "R")
+        self.assertIn("Components:", text)
+        self.assertIn("- `api/` keel-spring-boot@keel (spring-boot), just the component", text)
+        self.assertIn("Work in a component's folder loads that stack's skills; its `.claude/rules/<folder>/` file lists which.", text)
+
+    def test_router_text_has_no_components_section_without_components(self):
+        self.assertNotIn("Components:", state.router_text(state.State(is_keel_project=True), "R"))
+
     def test_keel_state_cli_prints_router_text(self):
         self.keel_project()
         buffer = io.StringIO()
@@ -1123,7 +1137,7 @@ class DigestTests(HookTest):
     def setUp(self):
         super().setUp()
         (self.root / ".keel").mkdir()
-        (self.root / ".keel/project.json").write_text("{}")
+        (self.root / ".keel/project.json").write_text(json.dumps({"components": {"server": "keel-spring-boot@keel"}}))
 
     def digest(self, path, session="s1"):
         env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(SPRING), CLAUDE_PLUGIN_DATA=str(self.data))
@@ -1139,6 +1153,16 @@ class DigestTests(HookTest):
         (plain / "server").mkdir(parents=True)
         self.root = plain
         self.assertIsNone(self.digest(plain / "server/A.java"))
+
+    def test_digest_silent_for_a_file_outside_any_project(self):
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        self.assertIsNone(self.digest(outside / "server/A.java"))
+
+    def test_digest_silent_for_unreadable_project_json(self):
+        for text in ("{", "[]", '{"components": []}'):
+            (self.root / ".keel/project.json").write_text(text)
+            self.assertIsNone(self.digest(self.root / "server/A.java"), text)
 
     def test_digest_emits_once_per_session(self):
         first = self.digest(self.root / "server/src/main/java/A.java")
@@ -1161,7 +1185,27 @@ class DigestTests(HookTest):
         self.assertIsNone(self.digest(self.root / "docs/specs/product.md"))
         config = json.loads((SPRING / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"]
         conditions = {h.get("if") for m in config for h in m["hooks"]}
-        self.assertEqual(conditions, {"Edit(**/server/**)", "Write(**/server/**)"})
+        self.assertEqual(conditions, {None})
+        self.assertEqual([m["matcher"] for m in config], ["Edit|Write|MultiEdit"])
+
+    def components(self, mapping):
+        (self.root / ".keel/project.json").write_text(json.dumps({"components": mapping}))
+
+    def test_digest_fires_for_a_renamed_component(self):
+        self.components({"api": "keel-spring-boot@keel"})
+        text = self.digest(self.root / "api/src/x.java")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("in this component", text)
+        self.assertNotIn("server/", text)
+        self.assertIsNone(self.digest(self.root / "docs/x.md", session="s2"))
+        self.assertIsNone(self.digest(self.root / "server/x.java", session="s3"))
+
+    def test_digest_ignores_components_of_other_plugins(self):
+        self.components({"api": "keel-spring-boot@keel", "db": "keel-postgres@keel"})
+        self.assertIsNone(self.digest(self.root / "db/x.sql"))
+
+    def test_digest_fires_for_server_in_existing_project(self):
+        self.components({"server": "keel-spring-boot@keel"})
+        self.assertIsNotNone(self.digest(self.root / "server/x.java"))
 
 
 if __name__ == "__main__":

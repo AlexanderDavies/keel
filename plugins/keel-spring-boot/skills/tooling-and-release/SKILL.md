@@ -1,6 +1,6 @@
 ---
 name: tooling-and-release
-description: Use when editing the build, concurrency, CI quality gates, packaging or release setup of server/.
+description: Use when editing the build, concurrency, CI quality gates, packaging or release setup of the Spring Boot component.
 paths: ["server/**"]
 ---
 

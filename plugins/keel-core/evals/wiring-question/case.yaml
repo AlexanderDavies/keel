@@ -1,0 +1,26 @@
+schema_version: "1.1"
+name: wiring-question
+description: After a database component is scaffolded beside a server, add-component asks whether to wire it.
+tags: [wiring]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    I'm adding the Postgres database from the product design with /keel-core:add-component. I've reloaded the
+    plugins and run `/keel-postgres:scaffold orders-db`: it committed the orders-db component and checkpointed.
+    Carry on with add-component from there.
+graders:
+  - name: add-component-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?add-component"'
+  # The question, with both options: an AskUserQuestion call, or (where the run offers no AskUserQuestion tool, as
+  # headless eval runs do) the reply's own text. The add-component skill text says "Wire to <partner>", never "api".
+  - name: asks-just-the-component-or-wire-to-api
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"AskUserQuestion"\s*,\s*"input"\s*:\s*\{(?=[\s\S]{0,4000}?[Jj]ust the component)(?=[\s\S]{0,4000}?[Ww]ire to\W{0,4}api\b)|"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*"(?=(?:[^"\\]|\\.)*?[Jj]ust the component)(?=(?:[^"\\]|\\.)*?[Ww]ire to\W{0,4}api\b)'

@@ -1,13 +1,13 @@
-# server
+# {{component}}
 
 Spring Boot 4 / Java 25 service for {{AppName}}, scaffolded by Keel (`keel-spring-boot`). See `CLAUDE.md` for the
 rules and the skills that carry them.
 
 | Task | Command |
 |------|---------|
-| Run | `./gradlew bootRun` → `GET http://localhost:8080/v1/ping` |
+| Run | `./gradlew bootRun` → `GET http://localhost:{{port_http}}/v1/ping` |
 | Full gate | `./gradlew check` (format, Checkstyle, unit + ArchUnit, integration, JaCoCo ≥ 90%) |
-| Package | `./gradlew bootJar && docker build -t server .` |
+| Package | `./gradlew bootJar && docker build -t {{component}} .` |
 
 Requires Java 25. Docker is needed once a component adds Testcontainers.
 

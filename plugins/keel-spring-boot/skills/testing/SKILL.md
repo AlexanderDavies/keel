@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Use when writing or changing any test in server/, including integration, contract and BDD tests.
+description: Use when writing or changing any test in the Spring Boot component, including integration, contract and BDD tests.
 paths: ["server/**"]
 ---
 

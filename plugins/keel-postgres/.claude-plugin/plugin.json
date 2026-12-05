@@ -1,0 +1,11 @@
+{
+  "name": "keel-postgres",
+  "description": "Keel stack plugin for a local Postgres 18 with Flyway migrations as the schema's single source of truth",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}

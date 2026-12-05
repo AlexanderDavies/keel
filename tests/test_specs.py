@@ -525,6 +525,11 @@ class CoverageTests(TempDirTest):
         root = self.tree(extra={"app/Packages/Orders/Tests/CancelTests.swift": SWIFT_TEST})
         self.assertEqual(errors(specs.coverage(root, "2026-01-02-change")), [])
 
+    def test_coverage_finds_tags_in_a_renamed_folder(self):
+        root = self.tree(extra={"api/src/test/java/CancelIT.java": JAVA_TEST,
+                                ".keel/project.json": '{"components": {"api": "keel-spring-boot@keel"}}'})
+        self.assertEqual(errors(specs.coverage(root, "2026-01-02-change")), [])
+
     def test_missing_scenario_tag_is_error(self):
         root = self.tree()
         found = messages(errors(specs.coverage(root, "2026-01-02-change")))

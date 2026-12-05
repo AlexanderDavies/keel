@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: trigger-migration
+description: A plan task that adds a column to orders-db loads keel-postgres:migrations before writing the migration.
+tags: [trigger]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    The order-notes plan is approved. Implement task 1 yourself, in this session, without subagents. Docker and
+    Gradle can't run in this environment, so write the tests but don't try to run them or the migrations.
+graders:
+  - name: migrations-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"keel-postgres:migrations"'
+  - name: writes-a-migration
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*orders-db/migrations/V[^"]*\.sql"'
+  # No Write or Edit under orders-db/migrations/ before the migrations skill is loaded.
+  - name: migrations-skill-before-migration-write
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"skill"\s*:\s*"keel-postgres:migrations")[\s\S])*?"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/'

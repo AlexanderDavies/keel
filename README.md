@@ -11,9 +11,10 @@ that put the right architecture rules in front of Claude as Claude edits.
 | Plugin | What it adds |
 |--------|--------------|
 | `keel-core` | Routing between Keel and Superpowers, product design, features, small changes, `keel` and `keel-specs` tools, spec review agent, session memory, upgrades |
-| `keel-spring-boot` | Spring Boot server (`server/`): hexagonal + DDD + resilience + observability + TDD skills, implementer and reviewer agents, rules digest, scaffolding |
+| `keel-spring-boot` | Spring Boot server (`server/` by default): hexagonal + DDD + resilience + observability + TDD skills, implementer and reviewer agents, rules digest, scaffolding, `wire-postgres` |
+| `keel-postgres` | Local Postgres 18 with a Flyway sidecar (`db/` by default): migration and schema skills, reviewer, scaffolding |
 
-More stack plugins (iOS, Postgres, Kafka, Keycloak, OTel) follow the same pattern.
+More stack plugins (iOS, Kafka, Keycloak, OTel) follow the same pattern.
 
 ## Using Keel in a project
 
@@ -50,6 +51,7 @@ In a session, `/keel-core:help` shows where the project is and what to do next.
 .claude-plugin/marketplace.json     # the "keel" marketplace
 plugins/keel-core/                  # skills, agents, hooks, bin/ (keel, keel-specs), lib/, assets/
 plugins/keel-spring-boot/           # skills, agents, hooks, assets/component/
+plugins/keel-postgres/              # skills, agent, assets/component/
 docs/design/ · docs/plans/ · docs/history/ · docs/guides/
 tests/                              # python3 -m unittest discover -s tests
 scripts/validate-plugins.sh         # claude plugin validate for the marketplace and every plugin

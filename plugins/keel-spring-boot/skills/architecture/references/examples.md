@@ -47,7 +47,8 @@ server/
 │   │   │   ├── adapter/
 │   │   │   │   ├── input/         # rest/, websocket/, messaging/, scheduled/
 │   │   │   │   └── output/        # database/, externalapi/, kafka/
-│   │   │   ├── usecase/           # Application services
+│   │   │   ├── usecase/           # Application services (commands)
+│   │   │   │   └── query/         # Query use cases + projection records
 │   │   │   ├── domain/event/      # Event orchestrator + processors (infra-aware)
 │   │   │   └── common/            # config/, exception/, observability/
 │   │   ├── avro/                  # .avsc schemas (registered by CI)
@@ -58,7 +59,8 @@ server/
 └── README.md
 ```
 
-Migrations live in repo-level `db/migrations/` and are consumed by the server's Flyway — never copied (§9.1).
+Migrations live in the wired Postgres component's `migrations/` and are consumed by the server's Flyway — never
+copied (§9.1).
 
 ### 2.2 Packages
 
@@ -68,7 +70,8 @@ Migrations live in repo-level `db/migrations/` and are consumed by the server's 
 ├── port.output      # Output ports
 ├── adapter.input    # Driving adapters
 ├── adapter.output   # Driven adapters
-├── usecase          # Application services
+├── usecase          # Application services (commands)
+├── usecase.query    # Query use cases, projection records
 ├── domain.event     # Event orchestration (uses Spring)
 └── common           # Config, exceptions, observability
 ```
@@ -78,7 +81,8 @@ Migrations live in repo-level `db/migrations/` and are consumed by the server's 
 | Type | Suffix | Example |
 |------|--------|---------|
 | Output port | `Port` | `OrderRepositoryPort` |
-| Adapter | `Adapter` | `PostgresOrderRepositoryAdapter` |
+| Query port | `QueryPort` | `OrderQueryPort` |
+| Adapter | `Adapter` | `PostgresOrderRepositoryAdapter`, `PostgresOrderQueryAdapter` |
 | Outbound HTTP client | `Client` | `PaymentsClient` |
 | Use case | `UseCase` | `PlaceOrderUseCase` |
 | REST controller | `Controller` | `PlaceOrderController` |

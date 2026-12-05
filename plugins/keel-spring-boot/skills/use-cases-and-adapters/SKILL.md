@@ -1,6 +1,6 @@
 ---
 name: use-cases-and-adapters
-description: Use when editing use cases, handlers, mappers, ports, controllers or outbound HTTP and WebSocket adapters in server/.
+description: Use when editing use cases, handlers, mappers, ports, controllers or outbound HTTP and WebSocket adapters in the Spring Boot component.
 paths: ["server/**"]
 ---
 
@@ -27,7 +27,9 @@ REST DTO → command; aggregate → row; event → outbound payload. External mo
 
 ### 7.1 Output ports
 
-Domain-meaningful names; domain types only; `Stream<T>` only for large lazy reads (closed by the caller).
+Domain-meaningful names. Repository ports take and return domain types only; query ports return projections
+(`keel-spring-boot:architecture` §2.1, `keel-spring-boot:persistence` §9.3). `Stream<T>` only for large lazy reads
+(closed by the caller).
 
 ### 7.2 Adapter responsibilities
 - Translate domain ↔ infrastructure; map concurrency errors to `OptimisticLockingFailure` (§9.2).

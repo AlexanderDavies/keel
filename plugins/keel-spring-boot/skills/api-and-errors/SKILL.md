@@ -1,6 +1,6 @@
 ---
 name: api-and-errors
-description: Use when editing endpoints, controllers or error handling in server/, or adding versioning, pagination or idempotency to the REST API.
+description: Use when editing endpoints, controllers or error handling in the Spring Boot component, or adding versioning, pagination or idempotency to the REST API.
 paths: ["server/**"]
 ---
 

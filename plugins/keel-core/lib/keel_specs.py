@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 from xml.etree import ElementTree
 
+import keel_components
 import keel_scaffold
 
 REQUIREMENT_PREFIX = "### Requirement:"
@@ -733,7 +734,6 @@ def pins(root: Path, plan: Path) -> List[Issue]:
 
 # --------------------------------------------------------------------------- coverage
 
-DEFAULT_SOURCE_DIRS = ("server", "app")
 SKIPPED_DIRS = {"build", ".build", "DerivedData", "Pods", "node_modules", ".git", ".gradle"}
 TEST_EXTENSIONS = {".java", ".kt", ".kts", ".swift"}
 TAG_PATTERNS = (
@@ -1105,7 +1105,7 @@ def coverage(root: Path, change: Optional[str], src_dirs: Optional[List[str]] = 
     results = _junit_results(junit, out) if junit is not None else None
     if junit is not None and results is None:
         return out.issues
-    tags = tag_locations(root, list(src_dirs or DEFAULT_SOURCE_DIRS))
+    tags = tag_locations(root, list(src_dirs or keel_components.source_dirs(root)))
     for capability, path, req, scen in targets:
         reason = _uncovered(f"{capability}/{slug(scen.name)}", tags, results)
         if reason:
@@ -1201,7 +1201,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     coverage_cmd.add_argument("change", nargs="?", help="change folder name (omit with --since)")
     coverage_cmd.add_argument("--since", help="small-change lane: cover scenarios added or changed since this git ref")
     coverage_cmd.add_argument("--junit", help="JUnit XML results dir: a scenario is covered only by a passing run")
-    coverage_cmd.add_argument("--src", action="append", help="source dir to scan (repeatable; default: server, app)")
+    coverage_cmd.add_argument("--src", action="append", help="source dir to scan (repeatable; default: the project's component folders)")
     ci_cmd = sub.add_parser("ci", help="run every CI spec gate for the pushed range base..head")
     ci_cmd.add_argument("--base", required=True, help="commit to compare against, or 'none' on a first push")
     ci_cmd.add_argument("--head", required=True, help="commit being checked (usually $GITHUB_SHA)")

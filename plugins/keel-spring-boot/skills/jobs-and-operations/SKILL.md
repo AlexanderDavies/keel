@@ -1,6 +1,6 @@
 ---
 name: jobs-and-operations
-description: Use when editing scheduled jobs, health checks, shutdown, rate limiting or multi-instance behaviour in server/.
+description: Use when editing scheduled jobs, health checks, shutdown, rate limiting or multi-instance behaviour in the Spring Boot component.
 paths: ["server/**"]
 ---
 

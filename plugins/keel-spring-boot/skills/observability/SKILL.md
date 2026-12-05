@@ -1,6 +1,6 @@
 ---
 name: observability
-description: Use when editing logs, metrics, traces, alerts or telemetry in server/.
+description: Use when editing logs, metrics, traces, alerts or telemetry in the Spring Boot component.
 paths: ["server/**"]
 ---
 

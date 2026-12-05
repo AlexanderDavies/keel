@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Use when editing the structure of server/, such as package layout, naming, layer boundaries, ArchUnit rules or dependency injection.
+description: Use when editing the structure of the Spring Boot component, such as package layout, naming, layer boundaries, ArchUnit rules or dependency injection.
 paths: ["server/**"]
 ---
 
@@ -43,7 +43,24 @@ feature.
 
 ### 2.1 Layout
 
-Migrations live in repo-level `db/migrations/` and are consumed by the server's Flyway — never copied (§9.1).
+Migrations live in the wired Postgres component's `migrations/` and are consumed by the server's Flyway — never
+copied (§9.1).
+
+**The read side** (CQRS in its light form: same database, same tables, no read store; §9.3). Aggregates are
+consistency boundaries for change, not shapes for display, so a read that changes nothing has its own path:
+
+| Piece | Lives in | Example |
+|-------|----------|---------|
+| Query use case | `usecase/query/` | `ListCustomerOrdersUseCase` |
+| Projection: a `record`, no behaviour | `usecase/query/` | `OrderSummary` |
+| Query port, returning projections | `port/output/` | `OrderQueryPort` |
+| Query adapter | `adapter/output/database/` | `PostgresOrderQueryAdapter` |
+
+- Projections never live in `domain/` and are never returned by a repository port.
+- `OrderRepositoryPort` loads and saves aggregates only — no list, search or count methods.
+- A command use case never uses a query port; a query use case never uses a repository port.
+- `port.output` depends on `usecase.query` (the query port returns its projections); a later package-cycle rule
+  must allow that edge, or the projections move beside the port.
 
 ### 2.2 Packages
 
@@ -52,9 +69,10 @@ Migrations live in repo-level `db/migrations/` and are consumed by the server's 
 | Type | Suffix | Example |
 |------|--------|---------|
 | Output port | `Port` | `OrderRepositoryPort` |
-| Adapter | `Adapter` | `PostgresOrderRepositoryAdapter` |
+| Query port | `QueryPort` | `OrderQueryPort` |
+| Adapter | `Adapter` | `PostgresOrderRepositoryAdapter`, `PostgresOrderQueryAdapter` |
 | Outbound HTTP client | `Client` | `PaymentsClient` |
-| Use case | `UseCase` | `PlaceOrderUseCase` |
+| Use case | `UseCase` | `PlaceOrderUseCase`, `ListCustomerOrdersUseCase` |
 | REST controller | `Controller` | `PlaceOrderController` |
 | WebSocket handler | `WebSocketHandler` | `OrderUpdatesWebSocketHandler` |
 | Scheduled job | `Job` | `ExpireOrdersJob` |
@@ -75,6 +93,22 @@ Name fields after their role: `placeOrderUseCase`, not `useCase`.
 
 `ArchitectureBoundaryTest` (in `./gradlew test`) fails when a domain class depends on Spring, Jakarta, Jackson or
 Hibernate. ArchUnit reads compiled classes, so an unused import is invisible to it; Spotless removes those instead.
+
+With the first query port, add to `ArchitectureBoundaryTest`:
+
+```java
+@ArchTest
+static final ArchRule queriesDoNotUseRepositories =
+    noClasses().that().resideInAPackage("..usecase.query..")
+        .should().dependOnClassesThat().haveSimpleNameEndingWith("RepositoryPort")
+        .allowEmptyShould(true).because("reads go through a query port");
+
+@ArchTest
+static final ArchRule commandsDoNotUseQueryPorts =
+    noClasses().that().resideInAPackage("..usecase..").and().resideOutsideOfPackage("..usecase.query..")
+        .should().dependOnClassesThat().haveSimpleNameEndingWith("QueryPort")
+        .allowEmptyShould(true).because("a change loads the aggregate through its repository");
+```
 
 ## 4. Dependency injection & composition
 

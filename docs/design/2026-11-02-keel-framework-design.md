@@ -281,7 +281,7 @@ an Amendment (slice) or a spec edit (quick lane); the router reports the current
 | 0 Spike | Throwaway plugin + sample repo; `InstructionsLoaded` logging | Report: do path skills load in subagents; does the SDD controller use a named agent when told; hook digest visible in subagents |
 | 1 Walking skeleton | `~/Workspace/keel` git repo + marketplace; README + getting-started, workflow, adding-a-component, releasing-and-upgrading guides + `help` skill; `keel-core` (router, new-project, add-component, change-spec, plan-inputs, quick-change, spec-review, definition-of-done, `keel-specs`, guard + Stop hooks; session memory: `keel checkpoint`, restore, edit counter, `checkpoint` skill); `keel-spring-boot` (guide → skills, agents, digest hook, component assets); sample project | On the sample project: product design → add server → one slice end to end and one quick change, each with guidance verified by logs and gates green; a fresh session following only `getting-started.md` reproduces the setup; a session ended mid-slice resumes from `.keel/memory` in a new session |
 | 2 iOS | `keel-ios` | Sample project adds `app/`; one slice + one quick change |
-| 3 Data & infra | `keel-postgres`, `keel-kafka`, `keel-keycloak`, `keel-otel` | Each scaffolds its folder and guides edits in it |
+| 3 Data & infra | `keel-postgres`, `keel-kafka`, `keel-keycloak`, `keel-otel` (part 1 done: component foundation and `keel-postgres`; Kafka, Keycloak and OTel remain) | Each scaffolds its folder and guides edits in it |
 | 4 Authoring | `adding-a-stack.md` + template plugin + trigger-eval harness | A new stack plugin built from the guide passes validate + evals |
 | 5 Retire Templates | Templates README points to Keel | — |
 
@@ -309,6 +309,9 @@ listed in the changelog.
 | Keel's own CI on GitHub | `.github/workflows/ci.yml` runs on every push and PR, as the release guide assumes | The workflow is active, but GitHub has started no run since the repo went public (0.1.0, 0.1.1); check the repo's Actions tab and the account's Actions settings first |
 | Command-aware hook | The local hook judges a shell command by what it runs, not by pattern-matching its text, so chained, quoted and variable-built commands that name a gated step or `.keel/overrides` are caught | `plugins/keel-core/hooks/workflow_guard.py` matches patterns today and says so; `keel gate` in CI is the second line for gates, but not for who recorded an override |
 | Leaner stack reviewer | The stack reviewer loads only the stack skills a change touches, not all of them | `keel-spring-boot:reviewer` preloads all 12 stack skills; measure its context cost on a real change first |
+| Postgres row-level security | Tenant isolation enforced by the database (`ENABLE ROW LEVEL SECURITY` and a policy on the tenant column, with the tenant set per transaction) | Only when a product has tenants; builds on keel-postgres's two roles (Slice 3 design) |
+| Flyway lock timeout after a Flyway bump | Migrations keep running with `lock_timeout` 5s after Flyway 13 deprecates `FLYWAY_INIT_SQL`/`init-sqls` | Before any Flyway bump, add an e2e assertion that migrations run with `lock_timeout` 5s (a migration storing `current_setting('lock_timeout')`), or move the setting to an `afterConnect` callback |
+| Postgres vacuum and fill-factor tuning | Per-table autovacuum settings and `fillfactor` for very busy, update-heavy tables | Only when measured; `pg_stat_statements` and `pg_stat_user_tables` from the Slice 3 local Postgres show where |
 
 ## Open risks
 

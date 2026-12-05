@@ -6,7 +6,7 @@ Root `CLAUDE.md` owns the invariants, workflow, Definition of Done and shared pr
 
 ## Rules — loaded as skills
 
-The `keel-spring-boot` skills load automatically when working on files in `server/`. Tasks touching `server/` are
+The `keel-spring-boot` skills load automatically when working on files in `{{component}}/`. Tasks touching `{{component}}/` are
 dispatched to the `keel-spring-boot:implementer` agent, which preloads them all.
 
 | Need | Skill |

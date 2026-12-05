@@ -1,6 +1,6 @@
 ---
 name: security-and-config
-description: Use when editing authentication, token validation, secrets, configuration properties, feature flags or profiles in server/.
+description: Use when editing authentication, token validation, secrets, configuration properties, feature flags or profiles in the Spring Boot component.
 paths: ["server/**"]
 ---
 

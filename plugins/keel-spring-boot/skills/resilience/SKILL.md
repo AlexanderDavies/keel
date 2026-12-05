@@ -1,6 +1,6 @@
 ---
 name: resilience
-description: Use when editing outbound calls, retries, timeouts, transactions or failure handling in server/.
+description: Use when editing outbound calls, retries, timeouts, transactions or failure handling in the Spring Boot component.
 paths: ["server/**"]
 ---
 

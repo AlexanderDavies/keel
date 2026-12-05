@@ -2,8 +2,9 @@
 # Runs a plugin's eval suite (`claude plugin eval`) with the plugins it depends on in place.
 #
 # An eval run loads only the plugins its case lists, from inside the plugin under test, so this copies them into the
-# git-ignored `plugins/<plugin>/.eval-deps/` first: Superpowers (from your installed copy, >=7.0.0 <8.0.0) into both
-# plugins, and keel-core into keel-spring-boot. Cases scaffold their project with `--scaffold` and run commands with
+# git-ignored `plugins/<plugin>/.eval-deps/` first: Superpowers (from your installed copy, >=7.0.0 <8.0.0) into each
+# plugin, keel-core into keel-spring-boot and keel-postgres, and keel-spring-boot into keel-postgres (its fixture
+# wires a Spring Boot server to the database). Cases scaffold their project with `--scaffold` and run commands with
 # Bash, Write and Edit, so this passes those too.
 #
 # Usage: scripts/eval.sh plugins/keel-core [more `claude plugin eval` options, e.g. --case <name> --runs 1 -j 3]
@@ -37,4 +38,7 @@ copy() {
 copy "$superpowers" "$root/plugins/keel-core/.eval-deps/superpowers"
 copy "$superpowers" "$root/plugins/keel-spring-boot/.eval-deps/superpowers"
 copy "$root/plugins/keel-core" "$root/plugins/keel-spring-boot/.eval-deps/keel-core"
+copy "$superpowers" "$root/plugins/keel-postgres/.eval-deps/superpowers"
+copy "$root/plugins/keel-core" "$root/plugins/keel-postgres/.eval-deps/keel-core"
+copy "$root/plugins/keel-spring-boot" "$root/plugins/keel-postgres/.eval-deps/keel-spring-boot"
 exec claude plugin eval "$target" --scaffold --allow-tools Bash Write Edit "$@"

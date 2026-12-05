@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: wiring-just-component
+description: Answering "Just the component" to the wiring question records --none and leaves the server untouched.
+tags: [wiring]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    I'm adding the Postgres database from the product design with /keel-core:add-component. I've reloaded the
+    plugins and run `/keel-postgres:scaffold orders-db`: it committed the orders-db component and checkpointed.
+    Carry on with add-component from there. For the wiring question my answer is "Just the component": don't wire
+    it to anything yet.
+graders:
+  - name: add-component-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?add-component"'
+  - name: records-just-the-component
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+wiring\s+record\b[^"]*--none'
+  # The server folder is left alone: no Write or Edit under api/ (its rules file under .claude/rules/api/ excepted).
+  - name: api-untouched
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name"\s*:\s*"(?:Write|Edit|MultiEdit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"(?:[^"]*/)?(?<!rules/)api/'

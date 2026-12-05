@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: {{app_name}}
+  threads:
+    virtual:
+      enabled: true
+server:
+  shutdown: graceful
+logging:
+  structured:
+    format:
+      console: ecs              # structured JSON logs carrying traceId/spanId
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  # Telemetry goes over OTLP to a collector (locally grafana/otel-lgtm from keel-otel's obs/ component).
+  # Exporters are asynchronous and fail open: with no collector running, requests are unaffected.
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_HTTP_URL:http://localhost:4318}/v1/metrics
+        step: 10s
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/traces
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/logs
+  tracing:
+    sampling:
+      probability: 1.0          # sample everything locally; tune per environment
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
