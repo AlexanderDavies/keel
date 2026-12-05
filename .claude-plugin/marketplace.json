@@ -9,6 +9,8 @@
     {"name": "keel-spring-boot", "source": "./plugins/keel-spring-boot",
      "description": "Spring Boot server: hexagonal + DDD + TDD guides, agents and scaffolding"},
     {"name": "keel-postgres", "source": "./plugins/keel-postgres",
-     "description": "Postgres 18 database: local Docker setup with Flyway migrations, schema and migration guides"}
+     "description": "Postgres 18 database: local Docker setup with Flyway migrations, schema and migration guides"},
+    {"name": "keel-otel", "source": "./plugins/keel-otel",
+     "description": "OpenTelemetry: a local Collector in front of Grafana LGTM, with dashboards and burn-rate alerts as code"}
   ]
 }

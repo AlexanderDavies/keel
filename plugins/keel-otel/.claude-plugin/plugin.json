@@ -1,0 +1,11 @@
+{
+  "name": "keel-otel",
+  "description": "Keel stack plugin for local OpenTelemetry: a project-owned Collector in front of Grafana LGTM, with dashboards and alerts as code",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}
