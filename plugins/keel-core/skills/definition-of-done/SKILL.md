@@ -67,7 +67,11 @@ are `finish`. The small-change lane has no plan pins, ledger or archive.
    ```
    - `superpowers:requesting-code-review` (code), with the spec and plan paths as its DESCRIPTION and no summary of the work;
    - `keel-core:spec-reviewer` (spec);
-   - the stack reviewer per touched component (`server/` -> `keel-spring-boot:reviewer`).
+   - the stack reviewer of each component the change touches (folder -> plugin in `.keel/project.json`, e.g.
+     `keel-spring-boot:reviewer`, `keel-postgres:reviewer`), one subagent each. Record one combined `stack` verdict:
+     `approve` only when every dispatched stack reviewer approved, otherwise the first non-approve verdict.
+     With no stack reviewer to dispatch (no component touched, or its plugin has no reviewer), record `stack` as `approve`
+     and name any reviewer-less component in the code reviewer's brief so that review covers it.
    Set each model by tier, per Model Selection in `superpowers:subagent-driven-development`. Record every verdict (it
    records the reviewed tree too, so a later squash or rebase keeps the review valid):
    ```bash

@@ -1,6 +1,6 @@
 ---
 name: events-and-messaging
-description: Use when editing code in server/ that publishes or consumes domain events, uses the outbox or touches Kafka and Avro.
+description: Use when editing code in the Spring Boot component that publishes or consumes domain events, uses the outbox or touches Kafka and Avro.
 paths: ["server/**"]
 ---
 

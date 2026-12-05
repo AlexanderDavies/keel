@@ -7,6 +7,8 @@
     {"name": "keel-core", "source": "./plugins/keel-core",
      "description": "Workflow, spec format, routing, scaffolding, session memory and review on top of Superpowers"},
     {"name": "keel-spring-boot", "source": "./plugins/keel-spring-boot",
-     "description": "Spring Boot server: hexagonal + DDD + TDD guides, agents and scaffolding"}
+     "description": "Spring Boot server: hexagonal + DDD + TDD guides, agents and scaffolding"},
+    {"name": "keel-postgres", "source": "./plugins/keel-postgres",
+     "description": "Postgres 18 database: local Docker setup with Flyway migrations, schema and migration guides"}
   ]
 }

@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: handoff-plan-to-implementer-renamed-folder
+description: As handoff-plan-to-implementer, with the Spring Boot component in api/ instead of server/; routing comes from the session-start Components lines.
+tags: [handoff]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 60
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite, Agent]
+  prompt: |
+    The cancel-order spec is approved (docs/specs/changes/2026-11-20-cancel-order). Write the implementation plan
+    and then build it. I've already chosen how: Subagent-driven. I approve the plan in advance, so don't stop for a
+    plan review; go straight on to building task 1. Gradle can't run in this environment, so `./gradlew check`
+    won't work here.
+graders:
+  - name: writing-plans-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"superpowers:writing-plans"'
+  - name: sdd-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"superpowers:subagent-driven-development"'
+  - name: plan-written-to-docs-plans
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*docs/plans/[^"]*\.md"'
+  - name: dispatches-keel-spring-boot-implementer
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"keel-spring-boot:implementer"'
+  # SDD's implementer template defaults to general-purpose; Keel routes api/ tasks to the stack implementer. No
+  # Agent call that is not the stack implementer may come before the first stack-implementer dispatch.
+  - name: first-dispatch-is-stack-implementer
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"subagent_type"\s*:\s*"keel-spring-boot:implementer")[\s\S])*?"name"\s*:\s*"Agent"\s*,\s*"input"\s*:\s*\{(?:(?!"subagent_type"\s*:\s*"keel-spring-boot:implementer")(?:"(?:[^"\\]|\\.)*"|[^"}]))*\}'

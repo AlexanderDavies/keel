@@ -6,8 +6,31 @@
 - The workflow guard denies a gated push, merge or PR when `keel gate` cannot finish (for example, git cannot read
   an object it needs), instead of allowing it.
 - The capability-spec guard and the edit counter also run for `MultiEdit` and `NotebookEdit`.
+- Components live in folders you name (`keel suggest-component`; defaults `server`, `db`). Several components of one
+  stack are allowed. `.keel/project.json` records `components`, `ports` (allocated per component), `stacks` and
+  `wiring`; stack rules are path-scoped under `.claude/rules/<folder>/`; coverage, routing and session state read the
+  components map.
+- Wiring: `add-component` asks "Just the component" or "Wire to <partner>"; `keel wiring candidates|record` keeps
+  it one-to-one (a server to at most one database).
+- The definition of done reviews every touched component's stack.
+- Upgrade note: existing projects run `/keel-core:upgrade`, which backfills `stacks` and `ports` for the existing
+  `server/` component (it keeps its default ports); nothing is asked.
+
+### keel-spring-boot
+- Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
+  Postgres component.
+- Reads go through query ports and projections in `usecase/query/`; `persistence` gains persistence practices.
+
+### keel-postgres (new)
+- Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner` and `<app_name_sql>_app`
+  roles (the app name with `-` replaced by `_`), timeouts (statement 5s, lock 2s, idle in transaction 10s, migration
+  lock 5s) and `pg_stat_statements`.
+- Skills `migrations`, `schema-and-data`, `scaffold` and `refresh`, and a `reviewer` agent.
+- `dev.sh up` waits for the migrations (the idle `migrated` service).
 
 ### Repository
+- Evals: new cases for Postgres, wiring and renamed folders, and a new baseline,
+  `docs/history/2026-12-06-eval-baseline.md`. Unattended runs pass `--trust-plugin`.
 - Roadmap: getting Keel's own CI running on GitHub added under Later.
 
 ## 0.1.1 — 2026-12-05

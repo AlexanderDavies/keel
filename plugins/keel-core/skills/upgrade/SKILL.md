@@ -8,9 +8,10 @@ description: Use when Keel reports that its blocks in this project are out of da
 1. `git status` must be clean; create `chore/keel-upgrade`.
 2. Run `keel upgrade` from the project root (refreshes root `CLAUDE.md`, docs READMEs, `.gitattributes`, the CI `specs` job and `dev.sh` logic, and merges
    Keel's keys into `.claude/settings.json`).
-   Then, for each component in `docs/specs/product.md`'s component table, run its stack's refresh skill
-   (`server` → `/keel-spring-boot:refresh`), which refreshes that component's `CLAUDE.md` and `.claude/rules/` blocks
-   from the stack plugin's own assets.
+   Then, for each stack plugin that has components (see the Components section of `keel state`, or `.keel/project.json`),
+   run its refresh skill once (Spring Boot → `/keel-spring-boot:refresh`, Postgres → `/keel-postgres:refresh`). It
+   passes one `--component <folder> <assets>` per component of that plugin, whatever the folder is called, and
+   refreshes each one's `CLAUDE.md` and `.claude/rules/` blocks from the stack plugin's own assets.
 3. Show the report. Lines mean:
    - `updated <file>: <ids>`: those Keel blocks were refreshed from the current templates.
    - `added block <id> to <file>`: a block new in this Keel release was inserted; mention it to the user.

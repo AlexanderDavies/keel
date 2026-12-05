@@ -55,10 +55,14 @@ design, the components and the walking skeleton reach `main` together, reviewed,
 Claude runs `/keel-core:add-component` for the server. It enables `keel-spring-boot@keel` and asks you to:
 
 1. run `/reload-plugins`;
-2. run `/keel-spring-boot:scaffold`.
+2. choose the folder: `server` is offered as the recommended answer, or type another name (e.g. `api`);
+3. run `/keel-spring-boot:scaffold <folder>`;
+4. answer the wiring question when there is a database to wire to (a first component has none, so it is just the
+   component).
 
 Expected: `server/` with a Gradle build, `server/CLAUDE.md`, `.claude/rules/server/server.md`, a CI job, and
-`./gradlew check` → `BUILD SUCCESSFUL`.
+`./gradlew check` → `BUILD SUCCESSFUL`. Add a database the same way (`keel-postgres@keel`, folder `db`) and wire it to
+the server; see [Adding a component](adding-a-component.md).
 
 ## 5. Build the first feature
 

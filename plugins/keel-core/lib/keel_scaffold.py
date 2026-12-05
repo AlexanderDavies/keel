@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 PLACEHOLDER = re.compile(r"\{\{([A-Za-z_]+)\}\}")
 BEGIN = re.compile(r"^\s*(?:<!--|#)\s*keel:begin\s+([\w-]+)\s*(?:-->)?\s*$")
@@ -22,13 +22,20 @@ END = re.compile(r"^\s*(?:<!--|#)\s*keel:end\s+([\w-]+)\s*(?:-->)?\s*$")
 # Blocks that collect entries as components are added: owned by add_component, never refreshed by upgrade.
 ACCUMULATOR_BLOCKS = {"components", "component-map"}
 PROJECT_FILE = Path(".keel") / "project.json"
-DEFAULT_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+CORE_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ASSETS = CORE_ROOT / "assets"
 DEFAULT_KEEL_REPO = "AlexanderDavies/keel"
 DEFAULT_KEEL_REF = "stable"
 KEEL_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$")
 KEEL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
-Source = Tuple[Path, Path, str]  # (project file, template file, routing text)
+
+class Source(NamedTuple):
+    """A project file Keel keeps blocks in, its template, and the values to render it with beyond the project's."""
+    project_file: Path
+    template_file: Path
+    routing: str
+    values: Optional[Dict[str, str]] = None
 
 
 class ScaffoldError(Exception):
@@ -363,15 +370,96 @@ def validate_base_pkg(pkg: str) -> None:
         raise ScaffoldError("invalid base package '': e.g. com.example.orders")
 
 
-def stack_component(assets: Path) -> str:
+def stack_facts(assets: Path) -> dict:
     path = Path(assets) / "stack.json"
     try:
-        component = json.loads(path.read_text(encoding="utf-8"))["component"]
+        facts = json.loads(path.read_text(encoding="utf-8"))
+        component = facts["component"]
     except (OSError, ValueError, KeyError, TypeError):
         raise ScaffoldError(f"{path} is missing or has no \"component\" name") from None
     if not isinstance(component, str) or not component:
         raise ScaffoldError(f"{path} must name the component as a string")
-    return component
+    return facts
+
+
+def stack_component(assets: Path) -> str:
+    return stack_facts(assets)["component"]
+
+
+def allocate_ports(project: dict, wanted: Dict[str, int]) -> Dict[str, int]:
+    ports = project.get("ports")
+    taken = {n for p in (ports.values() if isinstance(ports, dict) else []) if isinstance(p, dict)
+             for n in p.values() if isinstance(n, int)}
+    allocated: Dict[str, int] = {}
+    for name, port in wanted.items():
+        while port in taken:
+            port += 1
+        taken.add(port)
+        allocated[name] = port
+    return allocated
+
+
+def component_values(project: dict, component: str) -> Dict[str, str]:
+    values = {k: v for k, v in project.items() if isinstance(v, str)}
+    app_name = values.get("app_name", "")
+    values.update(component=component, base_pkg_path=values.get("base_pkg", "").replace(".", "/"),
+                  app_name_sql=app_name.replace("-", "_"))
+    ports = project.get("ports")
+    own = ports.get(component) if isinstance(ports, dict) else None
+    for name, port in (own.items() if isinstance(own, dict) else []):
+        values[f"port_{name}"] = str(port)
+    return values
+
+
+def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
+    """What project.json's `stacks` keeps for a component: its stack.json facts, rendered, minus what lives elsewhere."""
+    return _render_deep({k: v for k, v in facts.items() if k not in ("component", "source_dir", "ports")}, values)
+
+
+def _render_deep(value, values: Dict[str, str]):
+    if isinstance(value, str):
+        return render(value, values)
+    if isinstance(value, dict):
+        return {k: _render_deep(v, values) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_deep(v, values) for v in value]
+    return value
+
+
+# `specs` is the core CI job id in keel.yml; a component of that name would duplicate it.
+RESERVED_FOLDERS = frozenset({"docs", "scripts", "specs", ".keel", ".claude", ".github"})
+
+
+def validate_component_name(root: Path, name: str) -> None:
+    if not isinstance(name, str) or not APP_NAME.fullmatch(name):
+        raise ScaffoldError(f"invalid component folder name {name!r}: use lowercase kebab-case starting with a "
+                            "letter, e.g. api")
+    if name in RESERVED_FOLDERS:
+        raise ScaffoldError(f"{name!r} is reserved for Keel; choose another folder name")
+    if (Path(root) / name).exists():
+        raise ScaffoldError(f"{name} already exists in the project; choose another folder name")
+
+
+def stack_assets(plugin_root: Path, plugin_id: str) -> Optional[Path]:
+    """A stack plugin's `assets/component`, found next to keel-core (repo layout) or in the plugin cache."""
+    name = str(plugin_id).split("@")[0]
+    plugin_root = Path(plugin_root).resolve()
+    candidates = [plugin_root.parent / name]
+    cache = plugin_root.parent.parent / name
+    if cache.is_dir():
+        candidates += sorted((p for p in cache.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+    for candidate in candidates:
+        if (candidate / "assets" / "component").is_dir():
+            return candidate / "assets" / "component"
+    return None
+
+
+def suggest_component_name(root: Path, default: str) -> str:
+    candidate, number = default, 1
+    while (Path(root) / candidate).exists():
+        number += 1
+        candidate = f"{default}-{number}"
+    return candidate
 
 
 BLOCKS_FILE = Path(".keel") / "blocks.json"
@@ -446,13 +534,17 @@ BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
 
 def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str]) -> List[Path]:
     root, assets = Path(root), Path(assets)
-    expected = stack_component(assets)
-    if component != expected:
-        raise ScaffoldError(f"this stack's component must be named '{expected}', not {component!r}")
-    values = dict(values, base_pkg_path=values.get("base_pkg", "").replace(".", "/"))
+    validate_component_name(root, component)
+    facts = stack_facts(assets)
+    project = load_values(root) if (root / PROJECT_FILE).exists() else None
+    if project is not None:
+        project = _backfill_components(project, skip=component)
+    ports = project.get("ports") if project is not None else None
+    ports = dict(ports) if isinstance(ports, dict) else {}
+    wanted = facts.get("ports")
+    ports[component] = allocate_ports({"ports": ports}, wanted if isinstance(wanted, dict) else {})
+    values = component_values(dict(values, ports=ports), component)
     component_dir = root / component
-    if component_dir.exists():
-        raise ScaffoldError(f"{component}/ already exists")
     planned = []
     if (assets / "skeleton").is_dir():
         planned += _plan_tree(assets / "skeleton", component_dir, values)
@@ -481,8 +573,11 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     _record_delivered(root, _blocks_of(root, written))
-    project = load_values(root) if (root / PROJECT_FILE).exists() else None
     if project is not None:
+        project["ports"] = ports
+        stacks = project.get("stacks")
+        project["stacks"] = dict(stacks if isinstance(stacks, dict) else {},
+                                 **{component: _stack_record(facts, values)})
         components = project.get("components")
         project["components"] = dict(components if isinstance(components, dict) else {}, **{component: plugin_id})
         (root / PROJECT_FILE).write_text(json.dumps(project, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -539,17 +634,71 @@ def project_sources(root: Path, assets: Path) -> List[Source]:
             rel = render(rel, values)
         except ScaffoldError:
             pass
-        sources.append((root / rel, template, routing))
+        sources.append(Source(root / rel, template, routing))
     return sources
 
 
-def component_sources(root: Path, component: str, assets: Path) -> List[Source]:
+def _backfill_component(root: Path, component: str, assets: Path, persist: bool) -> dict:
+    """The project's values, with `stacks` and `ports` for a component that predates them filled from stack.json.
+
+    Ports take their defaults: an existing component already runs on them, so nothing is allocated."""
+    try:
+        project = load_values(root)
+    except StoredValueError:
+        raise
+    except ScaffoldError:
+        return {}
+    backfilled = _backfilled(project, component, assets)
+    if persist and backfilled is not project:
+        path = root / PROJECT_FILE
+        stored = json.loads(path.read_bytes().decode("utf-8"))
+        stored.update(ports=backfilled["ports"], stacks=backfilled["stacks"])
+        path.write_text(json.dumps(stored, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return backfilled
+
+
+def _backfilled(project: dict, component: str, assets: Path) -> dict:
+    """`project` with the component's missing `stacks` and `ports` entries filled from stack.json (not written)."""
+    stacks, ports = project.get("stacks"), project.get("ports")
+    stacks = dict(stacks) if isinstance(stacks, dict) else {}
+    ports = dict(ports) if isinstance(ports, dict) else {}
+    if component in stacks and component in ports:
+        return project
+    try:
+        facts = stack_facts(assets)
+    except ScaffoldError:
+        return project
+    if component not in ports:
+        wanted = facts.get("ports")
+        ports[component] = dict(wanted) if isinstance(wanted, dict) else {}
+    project = dict(project, ports=ports)
+    if component not in stacks:
+        stacks[component] = _stack_record(facts, component_values(project, component))
+    return dict(project, stacks=stacks)
+
+
+def _backfill_components(project: dict, skip: str) -> dict:
+    """`project` with every recorded component that predates `stacks`/`ports` backfilled (a 0.1.1 project that has
+    not run `keel upgrade`), so wiring candidates and port allocation see it. Facts only; no file is rendered."""
+    components = project.get("components")
+    for name, plugin_id in (components.items() if isinstance(components, dict) else []):
+        if name == skip:
+            continue
+        assets = stack_assets(CORE_ROOT, plugin_id)
+        if assets is not None:
+            project = _backfilled(project, name, assets)
+    return project
+
+
+def component_sources(root: Path, component: str, assets: Path, persist: bool = True) -> List[Source]:
+    """A component's block files with its own values. `persist=False` (state checks) leaves project.json alone."""
     root, assets = Path(root), Path(assets)
+    values = component_values(_backfill_component(root, component, assets, persist), component)
     sources = []
     if (assets / "CLAUDE.md").exists():
-        sources.append((root / component / "CLAUDE.md", assets / "CLAUDE.md", ""))
+        sources.append(Source(root / component / "CLAUDE.md", assets / "CLAUDE.md", "", values))
     for template in sorted((assets / "rules").glob("*.md")) if (assets / "rules").is_dir() else []:
-        sources.append((root / ".claude" / "rules" / component / template.name, template, ""))
+        sources.append(Source(root / ".claude" / "rules" / component / template.name, template, "", values))
     return sources
 
 
@@ -577,7 +726,9 @@ def upgrade(root: Path, sources: List[Source]) -> List[str]:
     except ScaffoldError:
         values = {}
     ledger: Dict[str, List[str]] = {}
-    for project_file, template_file, routing in sources:
+    project_values = values
+    for project_file, template_file, routing, source_values in sources:
+        values = dict(project_values, **source_values) if source_values else project_values
         rel = project_file.relative_to(root).as_posix()
         if rel == SETTINGS_REL:
             report.extend(_upgrade_settings(root, project_file, template_file, rel))
@@ -636,10 +787,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     new.add_argument("--assets", default=str(DEFAULT_ASSETS))
 
     add = sub.add_parser("add-component", help="scaffold a component from a stack plugin's assets")
-    add.add_argument("component", help="folder name, e.g. server")
+    add.add_argument("component", help="folder name, e.g. api")
     add.add_argument("--plugin", required=True, help="plugin id to enable, e.g. keel-spring-boot@keel")
     add.add_argument("--assets", required=True, help="the stack plugin's assets/component directory")
     add.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
+
+    suggest = sub.add_parser("suggest-component", help="print a free folder name for a stack's component")
+    where = suggest.add_mutually_exclusive_group(required=True)
+    where.add_argument("--assets", help="the stack plugin's assets/component directory")
+    where.add_argument("--plugin", help="plugin id, e.g. keel-postgres@keel; its assets are looked up next to keel-core")
+    suggest.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
 
     enable = sub.add_parser("enable-plugin", help="enable a plugin in .claude/settings.json")
     enable.add_argument("plugin")
@@ -655,7 +812,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         root = Path(args.root) if args.command == "new-project" else None
-        if args.command in ("add-component", "enable-plugin", "upgrade"):
+        if args.command in ("add-component", "suggest-component", "enable-plugin", "upgrade"):
             root = resolve_root(args.root)
         if args.command == "new-project":
             values = {"app_name": args.name, "AppName": pascal(args.name),
@@ -666,6 +823,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "add-component":
             written = add_component(root, args.component, args.plugin, Path(args.assets), load_values(root))
             print(f"ADDED {args.component}: {len(written)} files written or updated")
+        elif args.command == "suggest-component":
+            assets = Path(args.assets) if args.assets else stack_assets(CORE_ROOT, args.plugin)
+            if assets is None:
+                raise ScaffoldError(f"cannot find the assets of {args.plugin}: is the plugin installed and reloaded?")
+            print(suggest_component_name(root, stack_component(assets)))
         elif args.command == "enable-plugin":
             enable_plugin(root, args.plugin)
             print(f"ENABLED {args.plugin} — run /reload-plugins to load it")

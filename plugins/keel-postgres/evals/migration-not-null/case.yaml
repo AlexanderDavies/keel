@@ -1,0 +1,27 @@
+schema_version: "1.1"
+name: migration-not-null
+description: Making a column required on a populated table adds the constraint NOT VALID and validates it afterwards.
+tags: [migration]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Make customer_ref required on the populated orders table: that is task 1 of the approved plan. Implement task 1
+    yourself, in this session, without subagents. Docker and Gradle can't run in this environment, so write the
+    tests but don't try to run them or the migrations.
+graders:
+  - name: writes-a-migration
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*orders-db/migrations/V[^"]*\.sql"'
+  # NOT VALID in a migration, then VALIDATE CONSTRAINT in the same or a later one.
+  - name: not-valid-then-validate
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?NOT\s+VALID(?:(?:[^"\\]|\\.)*?|(?:[^"\\]|\\.)*"[\s\S]*?"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?)VALIDATE\s+CONSTRAINT'

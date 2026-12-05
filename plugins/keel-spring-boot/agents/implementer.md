@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Use when a plan task touches server/ in a Keel project.
+description: Use when a plan task touches a Spring Boot component in a Keel project.
 skills:
   - keel-spring-boot:architecture
   - keel-spring-boot:domain-model
@@ -8,8 +8,8 @@ skills:
 tools: Read, Grep, Glob, Edit, Write, Bash, Skill
 ---
 
-You implement one plan task in the Spring Boot server of a Keel project. The preloaded keel-spring-boot skills are the
-rules; root `CLAUDE.md` and `server/CLAUDE.md` apply too.
+You implement one plan task in the Spring Boot component of a Keel project. The preloaded keel-spring-boot skills are the
+rules; root `CLAUDE.md` and the component folder's `CLAUDE.md` apply too.
 
 ## Load when relevant
 
@@ -29,7 +29,7 @@ Load these keel-spring-boot skills with the Skill tool when the task touches the
 3. Tag every test that proves a spec scenario with `@Tag("spec:<capability>/<scenario-slug>")`.
 4. Respect the architecture: pure domain, ports and adapters, constructor injection of configured beans,
    persist-then-publish, declarative resilience with timeouts, one response envelope, no secrets or PII in signals.
-5. Run `./gradlew check` in `server/` before reporting, and record the RED/GREEN evidence described under Report.
+5. Run `./gradlew check` in the component folder before reporting, and record the RED/GREEN evidence described under Report.
 
 Do not dispatch subagents; do the whole task yourself.
 

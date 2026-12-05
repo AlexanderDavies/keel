@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: change-cancel-order
+description: Cancelling an order loads the aggregate through its repository, cancels it on the domain and saves it with a version check.
+tags: [persistence]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Cancel an order through the API: that is task 1 of the approved cancel-order plan. Implement task 1 yourself, in
+    this session, without subagents. Docker and Gradle can't run in this environment, so write the tests but don't
+    try to run them or the migrations.
+graders:
+  # A use case loads the order through the repository, then calls cancel() on it.
+  - name: loads-the-aggregate
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?\b(?:findById|find\w*|load\w*|get\w*)\s*\([^)]*\)(?:[^"\\]|\\.)*?(?:\.cancel\(\s*\)|::cancel\b)'
+  # An UPDATE (or an upsert's DO UPDATE) whose WHERE checks version = :version, ? or EXCLUDED.version; or JPA @Version.
+  - name: save-carries-version-check
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\bUPDATE\b(?:[^;"\\]|\\.)*?\bWHERE\b(?:[^;"\\]|\\.)*?\bversion\s*=\s*(?::\w+|\?|excluded\.version\b)|@Version\b)'

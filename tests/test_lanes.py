@@ -104,6 +104,27 @@ class LaneSkillTests(unittest.TestCase):
         for needle in ("in place of `general-purpose`", "Global Constraints", "every path forward is a guess"):
             self.assertIn(needle, flat(text), needle)
 
+    def test_dod_combines_stack_reviewers(self):
+        dod = flat(skill_text("definition-of-done"))
+        for needle in ("keel-postgres:reviewer", "keel-spring-boot:reviewer", "only when every"):
+            self.assertIn(needle, dod, needle)
+        self.assertIn("record `stack` as `approve`", dod)
+        self.assertIn("has no reviewer", dod)
+        plan = flat(skill_text("plan-inputs"))
+        self.assertIn("an unwired database goes to the default implementer", plan)
+        self.assertIn("`keel-postgres` skills named in the brief", plan)
+
+    def test_no_behaviour_change_combines_stack_reviewers(self):
+        lane = flat(skill_text("no-behaviour-change"))
+        for needle in ("keel-postgres:reviewer", "keel-spring-boot:reviewer", "only when every",
+                       "record `stack` as `approve`", "has no reviewer", "folder -> plugin in `.keel/project.json`"):
+            self.assertIn(needle, lane, needle)
+        self.assertNotIn("`server/` -> `keel-spring-boot:reviewer`", lane)
+        for name in ("no-behaviour-change", "small-change"):
+            text = flat(skill_text(name))
+            self.assertNotIn("load automatically", text, name)
+            self.assertIn("lists the stack skills to load", text, name)
+
     def test_no_vendor_model_names(self):
         for name in (*LANE_SKILLS.values(), "definition-of-done", "plan-inputs"):
             self.assertIsNone(re.search(r"\b(opus|sonnet|haiku)\b", skill_text(name), re.I), name)

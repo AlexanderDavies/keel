@@ -56,7 +56,8 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(m["name"], "keel")
         self.assertEqual(m["allowCrossMarketplaceDependenciesOn"], ["claude-plugins-official"])
         self.assertEqual({p["name"]: p["source"] for p in m["plugins"]},
-                         {"keel-core": "./plugins/keel-core", "keel-spring-boot": "./plugins/keel-spring-boot"})
+                         {"keel-core": "./plugins/keel-core", "keel-spring-boot": "./plugins/keel-spring-boot",
+                          "keel-postgres": "./plugins/keel-postgres"})
 
     def test_no_plugin_pins_a_version(self):
         m = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
@@ -133,7 +134,8 @@ class SkillTests(unittest.TestCase):
 
 
 SPRING = PLUGINS / "keel-spring-boot"
-NON_GUIDE_SKILLS = {"scaffold", "refresh"}
+NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres"}
+WIRE_FIXTURE = ROOT / "tests" / "fixtures" / "wire-postgres"
 
 
 class SpringBootTests(unittest.TestCase):
@@ -144,6 +146,15 @@ class SpringBootTests(unittest.TestCase):
             if path.parent.name in NON_GUIDE_SKILLS:
                 continue
             self.assertEqual(frontmatter(path).get("paths"), ["server/**"], path)
+        for path in files + sorted((SPRING / "agents").glob("*.md")):
+            self.assertNotIn("server/", frontmatter(path).get("description", ""), path)
+
+    def test_rules_file_lists_every_guide_skill(self):
+        rules = (SPRING / "assets" / "component" / "rules" / "server.md").read_text()
+        self.assertIn("Load before editing", rules)
+        for path in skill_files(SPRING):
+            if path.parent.name not in NON_GUIDE_SKILLS:
+                self.assertIn(f"keel-spring-boot:{path.parent.name}", rules)
 
     def test_section_map_covers_every_guide_section(self):
         readme = (SPRING / "README.md").read_text()
@@ -200,13 +211,170 @@ class SpringBootTests(unittest.TestCase):
     def test_implementer_preload_is_small(self):
         self.assertLessEqual(len(frontmatter(SPRING / "agents/implementer.md").get("skills", [])), 3)
 
+    def test_add_component_skill_asks_folder_and_wiring(self):
+        text = (PLUGINS / "keel-core/skills/add-component/SKILL.md").read_text()
+        for needle in ("keel suggest-component", "keel wiring candidates", "keel wiring record",
+                       "Just the component", "AskUserQuestion", "keel-postgres@keel"):
+            self.assertIn(needle, text)
+        spring = (SPRING / "skills/scaffold/SKILL.md").read_text()
+        self.assertIn("$ARGUMENTS", spring)
+        self.assertIn("<folder>", spring)
+        self.assertIn("git commit", spring)
+        self.assertIn("keel wiring candidates <folder>", spring)
+        self.assertIn("keel suggest-component --plugin", text)
+        self.assertNotIn("--component server", (SPRING / "skills/refresh/SKILL.md").read_text())
+
     def test_scaffold_skill_is_user_only(self):
         self.assertEqual(frontmatter(SPRING / "skills/scaffold/SKILL.md").get("disable-model-invocation"), "true")
 
+    def test_read_write_split_is_taught(self):
+        skill = lambda name: (SPRING / "skills" / name / "SKILL.md").read_text()
+        architecture, persistence = skill("architecture"), skill("persistence")
+        self.assertIn("| Query port | `QueryPort` | `OrderQueryPort` |", architecture)
+        self.assertIn("PostgresOrderQueryAdapter", architecture)
+        self.assertIn("usecase/query/", architecture)
+        for needle in ("ScrollPosition.keyset()", "Window<", "JdbcClient", "ON CONFLICT", "= ANY(", "OFFSET",
+                       "keel-postgres:schema-and-data"):
+            self.assertIn(needle, persistence, needle)
+        self.assertIn("No domain rule in a query", skill("domain-model"))
+        reviewer = (SPRING / "agents/reviewer.md").read_text()
+        for guardrail in ("Projections are not domain objects", "No domain rule in a query",
+                          "Reads have their own port"):
+            self.assertIn(guardrail, reviewer, guardrail)
+
+    def test_wire_postgres_skill_matches_fixture(self):
+        skill = SPRING / "skills/wire-postgres/SKILL.md"
+        self.assertTrue(skill.exists())
+        text = skill.read_text()
+        self.assertTrue(frontmatter(skill)["description"].startswith(
+            "Use when wiring a Spring Boot component to a Postgres component"))
+        files = sorted(p.name for p in WIRE_FIXTURE.rglob("*") if p.is_file())
+        for name in ("build.gradle", "application.yml", "IntegrationTestBase.java",
+                     "PostgresWiringIntegrationTest.java", "V1__create_wiring_check.sql"):
+            self.assertIn(name, files)
+        for name in files:
+            self.assertIn(name, text, name)
+        for needle in ("SHOW statement_timeout", "init-sqls", "processResources", "transactional-lock",
+                       "withDatabaseName", "keel wiring record"):
+            self.assertIn(needle, text, needle)
+        yml = (WIRE_FIXTURE / "api/src/main/resources/application.yml").read_text()
+        for needle in ("-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s",
+                       "SET lock_timeout = '5s'", "jdbc:postgresql://localhost:5432/orders",
+                       "orders_app", "orders_owner", "transactional-lock: false"):
+            self.assertIn(needle, yml, needle)
+        self.assertNotRegex(yml, r"(?m)^\s+(table|schemas|default-schema):")
+        gradle = (WIRE_FIXTURE / "api/build.gradle").read_text()
+        self.assertIn("../orders-db/migrations", gradle)
+        fixture_lines = {line.strip() for line in gradle.splitlines()}
+        deps = re.findall(r"(?m)^\s*((?:implementation|runtimeOnly|testImplementation) .*?)\s*$", text)
+        self.assertGreaterEqual(len(deps), 5)
+        for dep in deps:
+            self.assertTrue(dep in fixture_lines, dep)
+        for needle, fixture in (("fail-on-missing-locations: true", yml),
+                                ("include '**/*.sql', '**/*.sql.conf'", gradle)):
+            self.assertIn(needle, text, needle)
+            self.assertIn(needle, fixture, needle)
+
     def test_references_linked_from_skills_exist(self):
-        for path in skill_files(SPRING):
+        for path in [f for plugin in plugin_dirs() for f in skill_files(plugin)]:
             for link in re.findall(r"\]\((references/[^)]+)\)", path.read_text()):
                 self.assertTrue((path.parent / link).exists(), f"{path}: {link}")
+
+
+POSTGRES = PLUGINS / "keel-postgres"
+POSTGRES_GUIDES = ("migrations", "schema-and-data")
+
+
+class PostgresTests(unittest.TestCase):
+    def skill(self, name):
+        return (POSTGRES / "skills" / name / "SKILL.md").read_text()
+
+    def test_guide_skills_are_path_scoped_to_db(self):
+        for name in POSTGRES_GUIDES:
+            meta = frontmatter(POSTGRES / "skills" / name / "SKILL.md")
+            self.assertEqual(meta.get("paths"), ["db/**"], name)
+            self.assertIn("a Postgres component", meta.get("description", ""), name)
+        for path in skill_files(POSTGRES) + sorted((POSTGRES / "agents").glob("*.md")):
+            self.assertNotIn("db/", frontmatter(path).get("description", ""), path)
+
+    def test_rules_file_lists_every_guide_skill(self):
+        rules = (POSTGRES / "assets/component/rules/postgres.md").read_text()
+        for name in POSTGRES_GUIDES:
+            self.assertIn(f"keel-postgres:{name}", rules)
+
+    def test_postgres_skills_teach_each_practice(self):
+        schema, migrations = self.skill("schema-and-data"), self.skill("migrations")
+        for needle in ("GENERATED ALWAYS AS IDENTITY", "uuidv7()", "jsonb", "PARTITION BY RANGE", "timestamptz",
+                       "CHECK (", "jsonb_path_ops", "INCLUDE", "BRIN", "CONCURRENTLY", "pg_stat_statements",
+                       "EXPLAIN (ANALYZE, BUFFERS)", "sub", "Retention", "keel-spring-boot:persistence"):
+            self.assertIn(needle, schema, needle)
+        for needle in ("NOT VALID", "VALIDATE CONSTRAINT", "CONCURRENTLY", "lock_timeout", "expand",
+                       "V<n>__<verb>_<thing>.sql", "executeInTransaction=false", "flyway_schema_history",
+                       "id > last_id", "indisvalid"):
+            self.assertIn(needle, migrations, needle)
+        self.assertNotRegex(migrations, r"WHERE id IN \(SELECT id FROM \w+ WHERE \w+ IS NULL")
+        refs = (POSTGRES / "skills/schema-and-data/references/examples.md").read_text()
+        for text in (schema, refs, (POSTGRES / "agents/reviewer.md").read_text()):
+            self.assertIn("SECURITY DEFINER", text)
+        self.assertIn("SET search_path = pg_catalog, public, pg_temp", refs)
+        self.assertIn("pg_catalog.pg_inherits", refs)
+        self.assertNotRegex(refs, r"FROM pg_inherits|JOIN pg_class")
+        self.assertIn("REVOKE ALL ON FUNCTION", refs)
+        self.assertIn("V<n>__<verb>_<thing>.sql", (POSTGRES / "assets/component/rules/postgres.md").read_text())
+        for name in POSTGRES_GUIDES:
+            heading = ""
+            for line in self.skill(name).splitlines():
+                if line.startswith("#"):
+                    heading = line
+                if re.search(r"(?i)CREATE TYPE\b.*\bAS ENUM", line):
+                    self.assertIn("never", heading.lower(), f"{name}: enum outside a 'never' heading")
+
+    def test_reviewer_preloads_both_guides_and_checks_every_practice(self):
+        path = POSTGRES / "agents/reviewer.md"
+        meta = frontmatter(path)
+        self.assertEqual(sorted(meta.get("skills", [])), [f"keel-postgres:{n}" for n in POSTGRES_GUIDES])
+        self.assertTrue(meta["description"].startswith("Use when"))
+        self.assertIn("a Postgres component", meta["description"])
+        text = path.read_text()
+        self.assertIn("Task:", text)
+        for practice in ("Identity", "Dynamic attributes", "Large tables", "Specialised indexes", "Writes and reads",
+                         "Timeouts", "Foreign keys", "Types", "Constraints", "No `enum` types",
+                         "Non-blocking migrations", "Short transactions", "Least privilege", "No N+1",
+                         "Query visibility", "Upserts", "Projections are not domain objects",
+                         "No domain rule in a query", "Reads have their own port"):
+            self.assertIn(practice, text, practice)
+
+    def test_scaffold_takes_the_folder_and_commits(self):
+        self.assertEqual(frontmatter(POSTGRES / "skills/scaffold/SKILL.md").get("disable-model-invocation"), "true")
+        text = self.skill("scaffold")
+        for needle in ("$ARGUMENTS", '--plugin keel-postgres@keel', '"${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "docker compose config -q", "keel-specs check", "git commit", "keel checkpoint",
+                       "keel wiring candidates <folder>"):
+            self.assertIn(needle, text, needle)
+
+    def test_refresh_runs_one_component_flag_per_folder(self):
+        text = self.skill("refresh")
+        self.assertIn("keel-postgres@keel", text)
+        self.assertIn('--component <folder> "${CLAUDE_PLUGIN_ROOT}/assets/component"', text)
+        self.assertNotIn("--component db ", text)
+        self.assertIn("/keel-postgres:refresh", (PLUGINS / "keel-core/skills/upgrade/SKILL.md").read_text())
+
+
+class EvalTests(unittest.TestCase):
+    def test_eval_script_copies_every_dependency_a_case_lists(self):
+        script = (ROOT / "scripts/eval.sh").read_text()
+        cases = sorted(PLUGINS.glob("*/evals/*/case.yaml"))
+        self.assertTrue(any(case.parts[-4] == "keel-postgres" for case in cases))
+        for case in cases:
+            plugin = case.parts[-4]
+            listed = re.search(r"^plugins:(.*)$", case.read_text(), re.MULTILINE).group(1)
+            for dep in re.findall(r"\.eval-deps/([\w-]+)", listed):
+                self.assertIn(f'"$root/plugins/{plugin}/.eval-deps/{dep}"', script, f"{case.relative_to(ROOT)}: {dep}")
+
+    def test_every_case_has_its_scaffold(self):
+        for case in sorted(PLUGINS.glob("*/evals/*/case.yaml")):
+            if "scaffold_script: scaffold.sh" in case.read_text():
+                self.assertTrue((case.parent / "scaffold.sh").is_file(), case.relative_to(ROOT))
 
 
 
@@ -257,7 +425,8 @@ class PublicRepoTests(unittest.TestCase):
 
 
 
-REVIEWERS = (PLUGINS / "keel-core/agents/spec-reviewer.md", PLUGINS / "keel-spring-boot/agents/reviewer.md")
+REVIEWERS = (PLUGINS / "keel-core/agents/spec-reviewer.md", PLUGINS / "keel-spring-boot/agents/reviewer.md",
+             PLUGINS / "keel-postgres/agents/reviewer.md")
 
 
 class ReviewerTests(unittest.TestCase):

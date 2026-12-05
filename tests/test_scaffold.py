@@ -121,6 +121,55 @@ class AddComponentTests(TempDirTest):
         self.assertEqual(snapshot(root), before)
 
 
+    def test_add_component_accepts_a_chosen_folder(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        self.assertTrue((root / "api/build.gradle").exists())
+        self.assertTrue((root / ".claude/rules/api/server.md").exists())
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["components"], {"api": "keel-spring-boot@keel"})
+
+    def test_two_components_of_one_stack(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        sc.add_component(root, "worker", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        self.assertTrue((root / "api").is_dir() and (root / "worker").is_dir())
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["components"],
+                         {"api": "keel-spring-boot@keel", "worker": "keel-spring-boot@keel"})
+
+    def test_ports_default_then_next_free(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        sc.add_component(root, "worker", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["ports"], {"api": {"http": 8080}, "worker": {"http": 8081}})
+        yml = (root / "worker/src/main/resources/application.yml").read_text()
+        self.assertIn("${SERVER_PORT:8081}", yml)
+
+    def test_ports_skip_every_recorded_port(self):
+        project = {"ports": {"x": {"a": 8080, "b": 8081}, "y": {"c": 8082}}}
+        self.assertEqual(sc.allocate_ports(project, {"http": 8080}), {"http": 8083})
+
+    def test_stack_facts_recorded(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["stacks"]["api"],
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+
+    def test_stack_facts_render_nested_strings(self):
+        root = self.project()
+        assets = self.tmp / "assets-nested"
+        assets.mkdir()
+        (assets / "stack.json").write_text(json.dumps(
+            {"component": "db", "kind": "x", "roles": {"app": "{{app_name}}_app"}, "list": ["{{component}}"]}))
+        sc.add_component(root, "db", "keel-x@keel", assets, dict(VALUES))
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["stacks"]["db"],
+                         {"kind": "x", "roles": {"app": "orders_app"}, "list": ["db"]})
+
+
 class NameValidationTests(TempDirTest):
     def test_rejects_bad_app_names(self):
         for bad in ("3d-print", "a/b", "Orders", "", "orders\n"):
@@ -136,15 +185,37 @@ class NameValidationTests(TempDirTest):
         for good in ("com.acme", "com.example.order_mgmt", "orders"):
             sc.validate_base_pkg(good)
 
-    def test_add_component_rejects_other_names(self):
+    def test_component_name_rules(self):
+        root = self.project()
+        for bad in ("Api", "api/v2", "-api", "docs", "specs", ".github", "", "api\n", "../escaped"):
+            with self.assertRaises(sc.ScaffoldError, msg=repr(bad)):
+                sc.validate_component_name(root, bad)
+        (root / "db").write_text("mine\n")
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            sc.validate_component_name(root, "db")
+        self.assertIn("db", str(ctx.exception))
+        (root / "build").mkdir()
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            sc.validate_component_name(root, "build")
+        self.assertIn("build", str(ctx.exception))
+        sc.validate_component_name(root, "api")
+
+    def test_bad_component_name_writes_nothing(self):
         root = self.project()
         before = snapshot(root)
-        for bad in ("api", "../escaped", "server\n"):
-            with self.assertRaises(sc.ScaffoldError) as ctx:
+        for bad in ("../escaped", "server\n", "docs"):
+            with self.assertRaises(sc.ScaffoldError):
                 sc.add_component(root, bad, "keel-spring-boot@keel", FIXTURES / "component", dict(VALUES))
-            self.assertIn("server", str(ctx.exception))
         self.assertEqual(snapshot(root), before)
         self.assertFalse((root.parent / "escaped").exists())
+
+    def test_suggest_component_name(self):
+        root = self.project()
+        self.assertEqual(sc.suggest_component_name(root, "db"), "db")
+        (root / "db").mkdir()
+        self.assertEqual(sc.suggest_component_name(root, "db"), "db-2")
+        (root / "db-2").mkdir()
+        self.assertEqual(sc.suggest_component_name(root, "db"), "db-3")
 
     def test_validation_happens_before_writing(self):
         for values in (dict(VALUES, app_name="Bad Name"), dict(VALUES, base_pkg="com.acme.class")):
@@ -378,6 +449,57 @@ class CliTests(TempDirTest):
         self.assertEqual(code, 0, out)
         self.assertTrue((self.tmp / "server/build.gradle").exists())
 
+    def test_cli_suggest_component(self):
+        sc.new_project(self.tmp, dict(VALUES), FIXTURES)
+        (self.tmp / "server").mkdir()
+        code, out = run_cli("suggest-component", "--assets", str(FIXTURES / "component"), "--root", str(self.tmp))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.strip(), "server-2")
+
+    def _layout(self, base, names):
+        for name in names:
+            (base / name / "assets/component").mkdir(parents=True)
+            (base / name / "assets/component/stack.json").write_text('{"component": "db"}')
+
+    def test_stack_assets_repo_layout(self):
+        core = self.tmp / "plugins/keel-core"
+        core.mkdir(parents=True)
+        self._layout(self.tmp / "plugins", ["keel-postgres"])
+        self.assertEqual(sc.stack_assets(core, "keel-postgres@keel"),
+                         (self.tmp / "plugins/keel-postgres/assets/component").resolve())
+        self.assertIsNone(sc.stack_assets(core, "keel-nothing@keel"))
+
+    def test_stack_assets_cache_layout_newest_version_wins(self):
+        import os
+        cache = self.tmp / "cache/keel"
+        core = cache / "keel-core/0.1.1"
+        core.mkdir(parents=True)
+        self._layout(cache / "keel-postgres", ["0.1.0", "0.2.0"])
+        os.utime(cache / "keel-postgres/0.1.0", (1000, 1000))
+        os.utime(cache / "keel-postgres/0.2.0", (2000, 2000))
+        self.assertEqual(sc.stack_assets(core, "keel-postgres@keel"),
+                         (cache / "keel-postgres/0.2.0/assets/component").resolve())
+
+    def test_cli_suggest_component_by_plugin_and_not_found(self):
+        sc.new_project(self.tmp, dict(VALUES), FIXTURES)
+        core = self.tmp / "plugins/keel-core"
+        core.mkdir(parents=True)
+        (self.tmp / "plugins/keel-spring-boot").mkdir()
+        (self.tmp / "plugins/keel-spring-boot/assets").mkdir()
+        shutil_copy = __import__("shutil").copytree
+        shutil_copy(FIXTURES / "component", self.tmp / "plugins/keel-spring-boot/assets/component")
+        original = sc.CORE_ROOT
+        sc.CORE_ROOT = core
+        try:
+            code, out = run_cli("suggest-component", "--plugin", "keel-spring-boot@keel", "--root", str(self.tmp))
+            self.assertEqual((code, out.strip()), (0, "server"), out)
+            code, out = run_cli("suggest-component", "--plugin", "keel-nothing@keel", "--root", str(self.tmp))
+            self.assertEqual(code, 1)
+            self.assertIn("ERROR", out)
+            self.assertIn("keel-nothing@keel", out)
+        finally:
+            sc.CORE_ROOT = original
+
     def test_cli_reports_scaffold_errors_without_traceback(self):
         (self.tmp / "dev.sh").write_text("mine\n")
         code, out = run_cli("new-project", "--name", "orders", "--root", str(self.tmp), "--assets", str(FIXTURES))
@@ -442,6 +564,7 @@ class RealCoreAssetsTests(TempDirTest):
 
 
 SPRING_ASSETS = Path(__file__).resolve().parents[1] / "plugins" / "keel-spring-boot" / "assets" / "component"
+PG_ASSETS = Path(__file__).resolve().parents[1] / "plugins" / "keel-postgres" / "assets" / "component"
 
 
 class RealServerComponentTests(TempDirTest):
@@ -488,6 +611,145 @@ class RealServerComponentTests(TempDirTest):
         sc.add_component(self.tmp, "server", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
         config = (self.tmp / "server/src/main/resources/application.yml").read_text()
         self.assertIn("  application:\n    name: orders\n", config)
+
+
+SPRING_011 = FIXTURES / "spring-0.1.1"
+FOLDER_LITERAL = re.compile(r"\bserver/|['\"]server['\"]|^\s+server:?$|^\| server ", re.MULTILINE)
+
+
+def _texts(folder):
+    for path in sorted(p for p in Path(folder).rglob("*") if p.is_file()):
+        try:
+            yield path, path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+
+
+class ComponentFolderTests(TempDirTest):
+    def add(self, *names):
+        sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
+        for name in names:
+            sc.add_component(self.tmp, name, "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        return self.tmp
+
+    def test_assets_render_the_chosen_folder(self):
+        root = self.add("api", "worker")
+        texts = {str(p.relative_to(root)): t for folder in (root / "api", root / ".claude/rules/api")
+                 for p, t in _texts(folder)}
+        dev_block = sc.blocks((root / "dev.sh").read_text())["components"]
+        ci_block = sc.blocks((root / ".github/workflows/keel.yml").read_text())["components"]
+        texts.update({"dev.sh": dev_block, "keel.yml": ci_block,
+                      "product.md": sc.blocks((root / "docs/specs/product.md").read_text())["component-map"]})
+        for rel, text in texts.items():
+            if rel.endswith("application.yml"):
+                text = "\n".join(line for line in text.splitlines()
+                                 if line != "server:" and "http.server.requests" not in line)
+            self.assertIsNone(FOLDER_LITERAL.search(text), rel)
+        self.assertTrue((root / ".claude/rules/api/server.md").read_text().startswith('---\npaths: ["api/**"]\n'))
+        self.assertEqual(dev_block.split(), ["api", "worker"])
+        self.assertEqual(re.findall(r"^  (\S+):$", ci_block, re.MULTILINE), ["api", "worker"])
+        self.assertEqual(re.findall(r"working-directory: (\S+)$", ci_block, re.MULTILINE), ["api", "worker"])
+        self.assertIn("| api |", texts["product.md"])
+
+    def test_upgrade_existing_server_project_unchanged(self):
+        root = self.tmp
+        sc.new_project(root, dict(VALUES), CORE_ASSETS)
+        sc.add_component(root, "server", "keel-spring-boot@keel", SPRING_011, dict(VALUES))
+        project_path = root / ".keel/project.json"
+        project = json.loads(project_path.read_text())
+        project.pop("stacks", None)
+        project.pop("ports", None)
+        project_path.write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
+        rules_before = (root / ".claude/rules/server/server.md").read_text()
+        claude_before = (root / "server/CLAUDE.md").read_bytes()
+
+        report = sc.upgrade(root, sc.project_sources(root, CORE_ASSETS)
+                            + sc.component_sources(root, "server", SPRING_ASSETS))
+
+        for path, text in _texts(root):
+            self.assertIsNone(sc.PLACEHOLDER.search(text), path)  # GitHub's ${{ ... }} is not a Keel placeholder
+        rules = (root / ".claude/rules/server/server.md").read_text()
+        # The server-rules block legitimately gained the "Load before editing" list; nothing else changed.
+        self.assertIn("Load before editing", rules)
+        self.assertEqual(rules.replace(sc.blocks(rules)["server-rules"], ""),
+                         rules_before.replace(sc.blocks(rules_before)["server-rules"], ""))
+        self.assertEqual(sc.blocks(rules)["server-rules"].split("Load before editing")[0].rstrip().splitlines(),
+                         sc.blocks(rules_before)["server-rules"].split("Full rules:")[0].rstrip().splitlines())
+        self.assertEqual((root / "server/CLAUDE.md").read_bytes(), claude_before)
+        self.assertEqual([line for line in report if "server/" in line],
+                         ["updated .claude/rules/server/server.md: server-rules"])
+        self.assertTrue(rules.startswith('---\npaths: ["server/**"]\n'))
+        self.assertIn("server/", sc.blocks(rules)["server-rules"])
+        project = json.loads(project_path.read_text())
+        self.assertEqual(project["stacks"]["server"],
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+        self.assertEqual(project["ports"]["server"], {"http": 8080})
+        self.assertFalse([line for line in report if "missing" in line or "needs migration" in line], report)
+
+    def _project_011(self):
+        """A 0.1.1 project: `server/` and a components map, no `stacks` or `ports`, no upgrade run."""
+        root = self.tmp
+        sc.new_project(root, dict(VALUES), CORE_ASSETS)
+        sc.add_component(root, "server", "keel-spring-boot@keel", SPRING_011, dict(VALUES))
+        project_path = root / ".keel/project.json"
+        project = json.loads(project_path.read_text())
+        project.pop("stacks", None)
+        project.pop("ports", None)
+        project_path.write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
+        return root, project_path
+
+    def test_add_database_to_011_project_offers_the_server(self):
+        import keel_components as kc
+        root, project_path = self._project_011()
+        server_before = {p: p.read_bytes() for p in (root / "server").rglob("*") if p.is_file()}
+        rules_before = (root / ".claude/rules/server/server.md").read_bytes()
+        sc.add_component(root, "db", "keel-postgres@keel", PG_ASSETS, dict(VALUES))
+        project = json.loads(project_path.read_text())
+        self.assertEqual(project["stacks"]["server"],
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+        self.assertEqual(project["ports"]["server"], {"http": 8080})
+        self.assertEqual(kc.candidates(root, "db"), [("server", "keel-spring-boot:wire-postgres")])
+        kc.record_wiring(root, "db", "server")
+        self.assertEqual(kc.wiring(root), {"db": "server"})
+        # The backfill records facts only: the existing component's files are untouched.
+        self.assertEqual({p: p.read_bytes() for p in (root / "server").rglob("*") if p.is_file()}, server_before)
+        self.assertEqual((root / ".claude/rules/server/server.md").read_bytes(), rules_before)
+
+    def test_add_second_server_to_011_project_takes_the_next_port(self):
+        root, project_path = self._project_011()
+        sc.add_component(root, "worker", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        ports = json.loads(project_path.read_text())["ports"]
+        self.assertEqual(ports, {"server": {"http": 8080}, "worker": {"http": 8081}})
+
+    def test_upgrade_renders_each_component_with_its_own_folder(self):
+        root = self.add("api", "worker")
+        for name in ("api", "worker"):
+            path = root / ".claude/rules" / name / "server.md"
+            path.write_text(sc._replace(path.read_text(), {"server-rules": "edited by hand\n"}))
+        report = sc.upgrade(root, sc.component_sources(root, "api", SPRING_ASSETS)
+                            + sc.component_sources(root, "worker", SPRING_ASSETS))
+        self.assertIn("updated .claude/rules/api/server.md: server-rules", report)
+        for name in ("api", "worker"):
+            block = sc.blocks((root / ".claude/rules" / name / "server.md").read_text())["server-rules"]
+            self.assertIn(f"(listed in {name}/CLAUDE.md)", block)
+            self.assertNotIn("edited by hand", block)
+
+    def test_state_check_does_not_write_project_json(self):
+        root = self.tmp
+        sc.new_project(root, dict(VALUES), CORE_ASSETS)
+        sc.add_component(root, "server", "keel-spring-boot@keel", SPRING_011, dict(VALUES))
+        project_path = root / ".keel/project.json"
+        project = json.loads(project_path.read_text())
+        project.pop("stacks", None)
+        project.pop("ports", None)
+        project_path.write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
+        before = project_path.read_text()
+        import keel_state
+        current = keel_state.project_state(root, CORE_ASSETS.parent, component_assets={"server": SPRING_ASSETS})
+        self.assertEqual(project_path.read_text(), before)
+        self.assertEqual(current.problems, [])
+        # Only the server-rules block is stale: it gained the "Load before editing" list since 0.1.1.
+        self.assertEqual(current.pending_upgrade, [".claude/rules/server/server.md (server-rules)"])
 
 
 if __name__ == "__main__":

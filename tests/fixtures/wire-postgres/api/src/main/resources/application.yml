@@ -1,0 +1,63 @@
+spring:
+  application:
+    name: orders
+  threads:
+    virtual:
+      enabled: true
+  # orders-db. Defaults are the local-only roles from orders-db/initdb; environments set SPRING_DATASOURCE_URL,
+  # SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD, SPRING_FLYWAY_USER and SPRING_FLYWAY_PASSWORD.
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orders
+    username: orders_app             # DML only: no DDL, no access to flyway_schema_history
+    password: local-only-app
+    hikari:
+      data-source-properties:
+        options: "-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s"
+  flyway:
+    user: orders_owner               # owns the schema; keep flyway.table and the schema at their defaults
+    password: local-only-owner
+    init-sqls: SET lock_timeout = '5s'
+    fail-on-missing-locations: true
+    postgresql:
+      transactional-lock: false      # CREATE INDEX CONCURRENTLY would wait on Flyway's own lock
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+logging:
+  structured:
+    format:
+      console: ecs              # structured JSON logs carrying traceId/spanId
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  # Telemetry goes over OTLP to a collector (locally grafana/otel-lgtm from keel-otel's obs/ component).
+  # Exporters are asynchronous and fail open: with no collector running, requests are unaffected.
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_HTTP_URL:http://localhost:4318}/v1/metrics
+        step: 10s
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/traces
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/logs
+  tracing:
+    sampling:
+      probability: 1.0          # sample everything locally; tune per environment
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

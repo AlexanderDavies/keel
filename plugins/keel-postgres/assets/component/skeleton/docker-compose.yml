@@ -1,0 +1,55 @@
+name: {{app_name}}-{{component}}
+
+services:
+  postgres:
+    image: postgres:18.7
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - log_min_duration_statement=200ms
+    environment:
+      POSTGRES_DB: {{app_name_sql}}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-only-postgres
+    ports:
+      - "{{port_postgres}}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d {{app_name_sql}}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  flyway:
+    image: flyway/flyway:13.13.0
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/{{app_name_sql}}
+      FLYWAY_USER: {{app_name_sql}}_owner
+      FLYWAY_PASSWORD: local-only-owner
+      FLYWAY_INIT_SQL: SET lock_timeout = '5s'
+      # Session-level lock: Flyway's default keeps a transaction open, and CREATE INDEX CONCURRENTLY waits on it.
+      FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK: "false"
+    volumes:
+      - ./migrations:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # `docker compose up --wait` counts a started one-shot as ready. This idle service starts only once Flyway exits 0,
+  # so `../dev.sh up` returns after the migrations are applied and fails when one fails.
+  migrated:
+    image: postgres:18.7
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

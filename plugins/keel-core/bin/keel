@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 
 import keel_scaffold  # noqa: E402
 
-for optional in ("keel_state", "keel_memory", "keel_preferences", "keel_gate"):  # these register their own subcommands
+for optional in ("keel_state", "keel_memory", "keel_preferences", "keel_gate", "keel_components"):  # these register their own subcommands
     try:
         importlib.import_module(optional)
     except ImportError:

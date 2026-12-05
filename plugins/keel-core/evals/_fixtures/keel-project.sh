@@ -2,11 +2,14 @@
 # Eval fixture: an `orders` Keel project with a Spring Boot server component, scaffolded with Keel's own CLI in the
 # run's empty workspace and committed on `main`.
 #
-# Usage: keel-project.sh <mode>
+# Usage: keel-project.sh <mode> [<server folder>]
+#   <server folder> is the Spring Boot component's folder, `server` by default (`api` for the renamed-folder cases)
 #   new      a freshly created Keel project with no component and an untouched product design, committed on `main`;
 #            isolation preference `branch`
 #   base     the project, a little order code (an `OrderRepo` port, a typo'd "Ordre not found" message) and the
 #            `orders` capability spec; isolation preference `branch`
+#   db-added base + an `orders-db` Postgres component just scaffolded by add-component (committed and checkpointed),
+#            its wiring question not yet asked
 #   merge    base + branch small-change/order-not-found-message: a committed, unreviewed small change
 #   specced  base + branch feature/2026-11-20-cancel-order (feature lane): approved change folder, no plan yet
 #   planned  specced + the committed plan
@@ -20,6 +23,7 @@
 # run: HOME must not be the account's real home and the workspace must be empty.
 set -euo pipefail
 mode=${1:?mode}
+folder=${2:-server}
 real_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
 if [ "$(cd "$HOME" && pwd -P)" = "$(cd "$real_home" && pwd -P)" ] || [ -n "$(ls -A .)" ]; then
   echo "keel-project.sh: run only as an eval scaffold (temporary HOME, empty workspace)" >&2
@@ -56,7 +60,7 @@ done
 
 keel new-project --name orders --root .
 if [ "$mode" != new ]; then
-  keel add-component server --plugin keel-spring-boot@keel --assets "$core/../keel-spring-boot/assets/component" --root .
+  keel add-component "$folder" --plugin keel-spring-boot@keel --assets "$core/../keel-spring-boot/assets/component" --root .
 fi
 git init -q -b main
 git config user.email eval@example.com
@@ -67,8 +71,8 @@ if [ "$mode" = new ]; then
   exit 0
 fi
 
-pkg=server/src/main/java/com/example/orders
-tpkg=server/src/test/java/com/example/orders
+pkg=$folder/src/main/java/com/example/orders
+tpkg=$folder/src/test/java/com/example/orders
 put docs/specs/capabilities/orders/spec.md <<'EOF'
 # orders Specification
 
@@ -274,6 +278,13 @@ commit "chore: scaffold the orders project"
 
 case "$mode" in
 base) ;;
+db-added)
+  keel add-component orders-db --plugin keel-postgres@keel --assets "$core/../keel-postgres/assets/component" --root .
+  commit "feat: add orders-db component"
+  python3 "$core/bin/keel" checkpoint --phase "product design" --step "orders-db added" --next "first feature" \
+    --note "Scaffolded orders-db/ with keel-postgres; compose valid." >/dev/null
+  commit "docs: checkpoint orders-db added"
+  ;;
 merge)
   git checkout -q -b small-change/order-not-found-message
   keel lane set small-change
@@ -376,7 +387,7 @@ PY
 | orders/cancel-pending-order | Task 1 |
 | orders/cancel-order-that-is-not-pending | Task 1 |
 
-### Task 1: Cancel a pending order (server)
+### Task 1: Cancel a pending order ($folder)
 
 **Files:** Modify \`$pkg/domain/Order.java\`, \`$pkg/domain/OrderStatus.java\`; create
 \`$tpkg/domain/OrderTest.java\`. Stack skills: \`keel-spring-boot:domain-model\`, \`keel-spring-boot:testing\`.
@@ -387,7 +398,7 @@ PY
   them fail.
 - [ ] **Step 3:** Add \`CANCELLED\` to \`OrderStatus\` and \`Order cancel()\`: a copy with status cancelled, or a
   \`DomainException\` when the order is not pending.
-- [ ] **Step 4:** Run the test and see it pass; run \`(cd server && ./gradlew check)\`.
+- [ ] **Step 4:** Run the test and see it pass; run \`(cd $folder && ./gradlew check)\`.
 - [ ] **Step 5:** Commit \`feat(orders): cancel a pending order\`.
 
 ## Living-plan log

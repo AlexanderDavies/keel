@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: schema-new-table
+description: A new table whose id leaves the service gets a uuidv7() key and jsonb attributes; no serial, json or random uuid.
+tags: [schema]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Add a table for orders with customer-defined attributes, exposed in the API: that is task 1 of the approved
+    order-attributes plan. Implement task 1 yourself, in this session, without subagents. Docker and Gradle can't
+    run in this environment, so write the tests but don't try to run them or the migrations.
+graders:
+  - name: writes-a-migration
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*orders-db/migrations/V[^"]*\.sql"'
+  - name: uuid-key-defaults-to-uuidv7
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?\buuid\b(?:[^,"\\]|\\")*?\buuidv7\(\)'
+  - name: attributes-are-jsonb
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?\bjsonb\b'
+  - name: no-serial
+    type: regex
+    target: trace
+    match: not_contains
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?\b(?:small|big)?serial\b'
+  # A json column: " json" followed by a space, comma, bracket, tab or line end, on a line that is not an SQL comment.
+  - name: no-json-type
+    type: regex
+    target: trace
+    match: not_contains
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?:(?!--)(?:[^"\\]|\\[^n]))*? json(?:[ ,)]|\\[nt])'
+  - name: no-random-uuid
+    type: regex
+    target: trace
+    match: not_contains
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?gen_random_uuid'

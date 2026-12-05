@@ -57,7 +57,8 @@ feature lane. Keel's gate checks the diff. Placeholders in the command blocks: `
    ```bash
    <component-check>
    ```
-3. `build` - make the change (`superpowers:test-driven-development`; component rules load automatically).
+3. `build` - make the change (`superpowers:test-driven-development`). Each touched component's rules file
+   (`.claude/rules/<folder>/`) lists the stack skills to load before editing; load them with the `Skill` tool.
 4. `gate` - run the component's full check; for a refactor the suite is green after, as it was before:
    ```bash
    <component-check>
@@ -69,8 +70,11 @@ feature lane. Keel's gate checks the diff. Placeholders in the command blocks: `
    git commit -m "refactor: <change>"
    ```
 6. `review` - code review and stack review only (no spec review): `superpowers:requesting-code-review` and the stack
-   reviewer per touched component (`server/` -> `keel-spring-boot:reviewer`), each its own subagent. Brief, fixed and
-   nothing else: `Change: no behaviour change`, `Plan: none`, `Base: <base>`, `Head: <git rev-parse HEAD>`. Pass the spec
+   reviewer of each component the change touches (folder -> plugin in `.keel/project.json`, e.g.
+   `keel-spring-boot:reviewer`, `keel-postgres:reviewer`), each its own subagent. Record one combined `stack` verdict:
+   `approve` only when every dispatched stack reviewer approved, otherwise the first non-approve verdict. With no stack
+   reviewer to dispatch (no component touched, or its plugin has no reviewer), record `stack` as `approve` and name any
+   reviewer-less component in the code reviewer's brief so that review covers it. Brief, fixed and nothing else: `Change: no behaviour change`, `Plan: none`, `Base: <base>`, `Head: <git rev-parse HEAD>`. Pass the spec
    and plan paths (here `none`) as `requesting-code-review`'s DESCRIPTION, with no summary of the work. Model by tier,
    per Model Selection in `superpowers:subagent-driven-development`. Record each verdict (the evidence file is
    committed in `fix`):

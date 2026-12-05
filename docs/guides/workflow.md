@@ -16,13 +16,13 @@ hook), and root `CLAUDE.md` repeats the table so subagents have it too.
 | Situation | Skill / agent |
 |-----------|---------------|
 | New product or the product's shape changes | `/keel-core:product-design` |
-| Design adds a component | `/keel-core:add-component` → `/keel-spring-boot:scaffold` |
+| Design adds a component | `/keel-core:add-component` → the stack's scaffold (`/keel-spring-boot:scaffold`, `/keel-postgres:scaffold`), then the wiring question |
 | Starting a feature | `superpowers:brainstorming` → `/keel-core:change-spec` |
 | Approved spec | `superpowers:writing-plans` + `/keel-core:plan-inputs` |
-| Implementing | `superpowers:subagent-driven-development` with `keel-spring-boot:implementer` for `server/`; its final whole-branch review is skipped, because `/keel-core:definition-of-done` reviews the whole branch |
+| Implementing | `superpowers:subagent-driven-development` with the stack implementer of each component folder (`keel-spring-boot:implementer` for a Spring Boot folder; a Postgres folder goes to its wired server's implementer); its final whole-branch review is skipped, because `/keel-core:definition-of-done` reviews the whole branch |
 | Small behaviour change | `/keel-core:small-change` |
 | No behaviour change | `/keel-core:no-behaviour-change` (TDD, then code and stack review) |
-| Review | `superpowers:requesting-code-review` (code quality) + `keel-core:spec-reviewer` (spec ↔ plan ↔ code) + `keel-spring-boot:reviewer` (server rules) — each a fresh subagent with a fixed brief |
+| Review | `superpowers:requesting-code-review` (code quality) + `keel-core:spec-reviewer` (spec ↔ plan ↔ code) + the stack reviewer of each touched component (`keel-spring-boot:reviewer`, `keel-postgres:reviewer`) — each a fresh subagent with a fixed brief |
 | Finishing | `/keel-core:definition-of-done` → `superpowers:finishing-a-development-branch` |
 | Checkpoint | `/keel-core:checkpoint` |
 | Upgrade notice | `/keel-core:upgrade` |
@@ -242,11 +242,13 @@ again. The router's state and memory make the current loop visible.
 ## Guidance while editing
 
 1. Plan tasks name the stack skills and the implementer agent.
-2. `server/CLAUDE.md` and `.claude/rules/server/` load on the first read of a server file — in subagents too.
-3. A digest hook adds the server rules once per session on the first server edit.
-4. Stack skills are scoped to `server/**` and load for matching files.
-5. The implementer agent preloads the architecture, domain-model and testing skills; the reviewer agent preloads every
-   server skill.
+2. `<folder>/CLAUDE.md` and `.claude/rules/<folder>/` load on the first read of a file in a component folder — in
+   subagents too. The rules file lists the stack skills to load before editing (Skill tool); that is how a folder
+   with any name gets its stack's guidance.
+3. A digest hook adds the Spring Boot rules once per session on the first edit in a Spring Boot folder.
+4. Stack skills are also path-scoped to the default folders (`server/**`, `db/**`) and load there on their own.
+5. The Spring Boot implementer preloads the architecture, domain-model and testing skills; the Spring Boot reviewer
+   preloads every Spring Boot skill, and the Postgres reviewer both `keel-postgres` skills.
 
 ## Session memory
 

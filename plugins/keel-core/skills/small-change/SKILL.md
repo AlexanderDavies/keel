@@ -64,7 +64,8 @@ blocks: `<branch>`, `<base>` (the merge-base), `<default-branch>`, `<component-c
    ```
 3. `test-first` - for each new or changed scenario, write the failing test tagged `spec:<capability>/<scenario-slug>` and
    watch it fail (`superpowers:test-driven-development`).
-4. `build` - implement until the tests pass. Component rules and skills load automatically.
+4. `build` - implement until the tests pass. Each touched component's rules file (`.claude/rules/<folder>/`)
+   lists the stack skills to load before editing; load them with the `Skill` tool.
 5. `gate` - run the component's full check (e.g. `(cd server && ./gradlew check)`), then coverage until OK:
    ```bash
    <component-check>

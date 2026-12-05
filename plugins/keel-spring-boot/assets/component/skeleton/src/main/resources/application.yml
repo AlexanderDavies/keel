@@ -5,6 +5,7 @@ spring:
     virtual:
       enabled: true
 server:
+  port: ${SERVER_PORT:{{port_http}}}
   shutdown: graceful
 logging:
   structured:

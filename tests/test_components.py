@@ -1,0 +1,190 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "plugins" / "keel-core" / "lib"))
+
+import keel_components as kc  # noqa: E402
+
+
+class ComponentsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def project(self, **values):
+        (self.root / ".keel").mkdir(exist_ok=True)
+        (self.root / ".keel" / "project.json").write_text(json.dumps(values))
+
+    def test_source_dirs_from_components(self):
+        self.project(components={"api": "keel-spring-boot@keel", "orders-db": "keel-postgres@keel",
+                                 "ghost": "keel-spring-boot@keel"})
+        (self.root / "api").mkdir()
+        (self.root / "orders-db").mkdir()
+        self.assertEqual(kc.source_dirs(self.root), ["api", "orders-db"])
+
+    def test_source_dirs_default_without_components(self):
+        self.project(app_name="x")
+        self.assertEqual(kc.source_dirs(self.root), ["server", "app"])
+        self.project(components="nope")
+        self.assertEqual(kc.components(self.root), {})
+        self.assertEqual(kc.source_dirs(self.root), ["server", "app"])
+
+    def test_no_project_file_is_empty(self):
+        self.assertEqual(kc.components(self.root), {})
+        self.assertEqual(kc.stacks(self.root), {})
+        self.assertEqual(kc.state_lines(self.root), [])
+
+    def test_state_lines(self):
+        self.project(components={"api": "keel-spring-boot@keel", "orders-db": "keel-postgres@keel",
+                                 "billing-db": "keel-postgres@keel", "web": "keel-other@keel"},
+                     stacks={"api": {"kind": "spring-boot"}, "orders-db": {"kind": "postgres"},
+                             "billing-db": {"kind": "postgres"}},
+                     wiring={"orders-db": "api", "billing-db": None})
+        self.assertEqual(kc.state_lines(self.root), [
+            "`api/` keel-spring-boot@keel (spring-boot), wired to `orders-db/`",
+            "`orders-db/` keel-postgres@keel (postgres), wired to `api/`",
+            "`billing-db/` keel-postgres@keel (postgres), just the component",
+            "`web/` keel-other@keel",
+        ])
+
+    def test_state_lines_server_key_with_null(self):
+        self.project(components={"api": "keel-spring-boot@keel"}, wiring={"api": None})
+        self.assertEqual(kc.state_lines(self.root), ["`api/` keel-spring-boot@keel, just the component"])
+
+    def test_state_lines_database_key_with_null_server(self):
+        self.project(components={"orders-db": "keel-postgres@keel", "api": "keel-spring-boot@keel"},
+                     wiring={"orders-db": "api", "api": None})
+        self.assertEqual(kc.state_lines(self.root), [
+            "`orders-db/` keel-postgres@keel, wired to `api/`",
+            "`api/` keel-spring-boot@keel, wired to `orders-db/`",
+        ])
+
+
+class WiringTests(unittest.TestCase):
+    SKILL = "keel-spring-boot:wire-postgres"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def project(self, folders, **values):
+        (self.root / ".keel").mkdir(exist_ok=True)
+        base = {
+            "components": {"api": "keel-spring-boot@keel", "worker": "keel-spring-boot@keel",
+                           "orders-db": "keel-postgres@keel", "billing-db": "keel-postgres@keel",
+                           "audit-db": "keel-postgres@keel"},
+            "stacks": {"api": {"kind": "spring-boot", "wires": {"postgres": self.SKILL}},
+                       "worker": {"kind": "spring-boot", "wires": {"postgres": self.SKILL}},
+                       "orders-db": {"kind": "postgres"}, "billing-db": {"kind": "postgres"},
+                       "audit-db": {"kind": "postgres"}},
+        }
+        base.update(values)
+        (self.root / ".keel" / "project.json").write_text(json.dumps(base))
+        for folder in folders:
+            (self.root / folder).mkdir(exist_ok=True)
+
+    ALL = ["api", "worker", "orders-db", "billing-db", "audit-db"]
+
+    def test_candidates_for_new_database(self):
+        self.project(self.ALL, wiring={"orders-db": "api"})
+        self.assertEqual(kc.candidates(self.root, "billing-db"), [("worker", self.SKILL)])
+
+    def test_candidates_for_new_server(self):
+        self.project(self.ALL, wiring={"billing-db": None, "audit-db": "api"})
+        self.assertEqual(kc.candidates(self.root, "worker"),
+                         [("orders-db", self.SKILL), ("billing-db", self.SKILL)])
+
+    def test_candidates_skip_missing_folders(self):
+        self.project(["api", "orders-db"])
+        self.assertEqual(kc.candidates(self.root, "orders-db"), [("api", self.SKILL)])
+        self.assertEqual(kc.candidates(self.root, "api"), [("orders-db", self.SKILL)])
+
+    def test_record_refuses(self):
+        self.project(self.ALL, wiring={"orders-db": "api"})
+        for folder, partner, reason in [("ghost", "api", "not a component"),
+                                        ("orders-db", "ghost", "not a component"),
+                                        ("worker", "orders-db", "already wired to `api`"),
+                                        ("billing-db", "api", "already wired to `orders-db`"),
+                                        ("api", "worker", "cannot be wired")]:
+            with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+                kc.record_wiring(self.root, folder, partner)
+            self.assertIn(reason, str(caught.exception))
+
+    def test_record_refuses_missing_folders(self):
+        self.project(["api", "orders-db"])
+        for folder, partner in [("api", "worker"), ("worker", "orders-db"), ("billing-db", "api")]:
+            with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+                kc.record_wiring(self.root, folder, partner)
+            self.assertIn("folder is missing", str(caught.exception))
+        self.assertNotIn("wiring", json.loads((self.root / ".keel" / "project.json").read_text()))
+
+    def test_wired_database_has_no_candidates(self):
+        self.project(self.ALL, wiring={"orders-db": "api"})
+        self.assertEqual(kc.candidates(self.root, "orders-db"), [])
+        self.assertEqual(kc.candidates(self.root, "api"), [])
+
+    def test_record_none_refused_when_wired(self):
+        self.project(self.ALL, wiring={"orders-db": "api"})
+        for folder in ("orders-db", "api"):
+            with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+                kc.record_wiring(self.root, folder, None)
+            self.assertIn("already wired", str(caught.exception))
+
+    def test_record_refuses_self_pairing(self):
+        self.project(self.ALL)
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_wiring(self.root, "api", "api")
+
+    def test_server_none_then_wired_drops_stale_null(self):
+        self.project(self.ALL)
+        kc.record_wiring(self.root, "api", None)
+        saved = json.loads((self.root / ".keel" / "project.json").read_text())
+        self.assertEqual(saved["wiring"], {"api": None})
+        kc.record_wiring(self.root, "orders-db", "api")
+        saved = json.loads((self.root / ".keel" / "project.json").read_text())
+        self.assertEqual(saved["wiring"], {"orders-db": "api"})
+
+    def test_record_refuses_kind_without_wire(self):
+        self.project(self.ALL, wiring={}, stacks={
+            "api": {"kind": "spring-boot", "wires": {"redis": "x:y"}}, "orders-db": {"kind": "postgres"}})
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_wiring(self.root, "orders-db", "api")
+
+    def test_record_stores_under_database_and_keeps_other_keys(self):
+        self.project(self.ALL, app_name="demo", wiring={"api": None})
+        kc.record_wiring(self.root, "api", "orders-db")
+        kc.record_wiring(self.root, "billing-db", None)
+        saved = json.loads((self.root / ".keel" / "project.json").read_text())
+        self.assertEqual(saved["wiring"], {"orders-db": "api", "billing-db": None})
+        self.assertEqual(saved["app_name"], "demo")
+
+    def test_record_and_cli_roundtrip(self):
+        self.project(self.ALL)
+        keel = str(ROOT / "plugins" / "keel-core" / "bin" / "keel")
+
+        def run(*args):
+            return subprocess.run([sys.executable, keel, *args, "--root", str(self.root)],
+                                  capture_output=True, text=True)
+
+        done = run("wiring", "record", "orders-db", "--to", "api")
+        self.assertEqual((done.returncode, done.stdout), (0, "WIRED orders-db \u2192 api\n"), done.stderr)
+        listed = run("wiring", "candidates", "worker")
+        self.assertEqual(listed.stdout, f"audit-db {self.SKILL}\nbilling-db {self.SKILL}\n")  # project.json is saved key-sorted
+        none = run("wiring", "record", "billing-db", "--none")
+        self.assertEqual(none.stdout, "RECORDED billing-db: just the component\n")
+        self.assertNotEqual(run("wiring", "record", "worker", "--to", "orders-db").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

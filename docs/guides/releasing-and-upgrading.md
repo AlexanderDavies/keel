@@ -20,21 +20,28 @@ Plugin manifests carry **no** `version`, so projects follow commits on `stable`.
    `.eval-deps/`, and two runs at once overwrite each other's copies.
 
    ```bash
-   scripts/eval.sh plugins/keel-core -j 3 --threshold 0.66
-   scripts/eval.sh plugins/keel-spring-boot -j 3 --threshold 0.66
+   scripts/eval.sh plugins/keel-core -j 3 --threshold 0.66 --trust-plugin
+   scripts/eval.sh plugins/keel-spring-boot -j 3 --threshold 0.66 --trust-plugin
+   scripts/eval.sh plugins/keel-postgres -j 3 --threshold 0.66 --trust-plugin
    ```
 
-   `scripts/eval.sh` copies Superpowers (from your installed copy) and keel-core into the git-ignored
-   `plugins/<plugin>/.eval-deps/`, then runs `claude plugin eval` with `--scaffold --allow-tools Bash Write Edit`
-   and any options you add. Each case runs 3 times with the plugins and 3 times without. `--threshold 0.66` fails
-   the command when a case's with-plugin score drops below 2/3; also check in the report that every case passed all
-   its graders, including the plugin-fired indicators, in at least 2 of its 3 with-plugin runs.
+   `scripts/eval.sh` copies Superpowers (from your installed copy), keel-core and, for keel-postgres, keel-spring-boot
+   into the git-ignored `plugins/<plugin>/.eval-deps/`, then runs `claude plugin eval` with
+   `--scaffold --allow-tools Bash Write Edit` and any options you add. Each case runs 3 times with the plugins and 3
+   times without. `--threshold 0.66` fails the command when a case's with-plugin score drops below 2/3; also check in
+   the report that every case passed all its graders, including the plugin-fired indicators, in at least 2 of its 3
+   with-plugin runs.
+
+   `--trust-plugin` says you trust this checkout's plugins and eval cases. Unattended runs (no terminal to answer in,
+   or `--json`) need it: without it `claude plugin eval` refuses a plugin folder it has not been told to trust. In a
+   terminal you may leave it out and answer the prompt once instead. To re-run one case, pass `--case <name>`; a `*`
+   pattern such as `wiring-*` works, a list of names does not.
 
    Runs use your own Claude credential. The HTML report is written under `plugins/<plugin>/evals/results/`
    (git-ignored) and, when your account supports it, also published to claude.ai as a private artifact; add
    `--no-publish` to keep it local. Compare against the last baseline in `docs/history/` (the first is
-   `2026-11-24-eval-baseline.md`, the latest `2026-12-05-eval-baseline.md`) and record a new one when scores move. A failing case is fixed in the skill text,
-   never by loosening its grader.
+   `2026-11-24-eval-baseline.md`, the latest `2026-12-06-eval-baseline.md`) and record a new one when scores move. A
+   failing case is fixed in the skill text, never by loosening its grader.
 3. Update `CHANGELOG.md` (`## X.Y.Z — date`). Breaking changes bump the major version and include migration notes.
 4. Tag and move `stable`:
 

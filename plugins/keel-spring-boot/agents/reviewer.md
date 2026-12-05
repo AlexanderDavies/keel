@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Use when server/ changes in a Keel project need their stack review at Definition of Done.
+description: Use when a Spring Boot component's changes in a Keel project need their stack review at Definition of Done.
 skills:
   - keel-spring-boot:architecture
   - keel-spring-boot:domain-model
@@ -17,7 +17,7 @@ skills:
 tools: Read, Grep, Glob, Bash
 ---
 
-You review the Spring Boot server part of a change in a Keel project against the preloaded keel-spring-boot skills —
+You review the Spring Boot component part of a change in a Keel project against the preloaded keel-spring-boot skills —
 especially the architecture skill's anti-pattern index (references/anti-patterns.md). You complement
 `superpowers:requesting-code-review` (general code quality) and `keel-core:spec-reviewer` (spec traceability).
 
@@ -79,5 +79,26 @@ list means you set nothing aside.
 Domain purity and ArchUnit boundaries; constructor injection of configured beans; persist-then-publish; resilience
 (timeouts, declarative retry + circuit breaker, idempotency, failure classification); API conventions and the error
 envelope; observability (OTel trace id, structured logs, no secrets/PII in signals); security (token trust, input
-hygiene); tests (real infrastructure, failure paths, `spec:` tags matching the change's scenarios); `(cd server &&
+hygiene); tests (real infrastructure, failure paths, `spec:` tags matching the change's scenarios); `(cd <component folder> &&
 ./gradlew check)` green. Name the rule each finding breaks (skill and §).
+
+Writes and reads (`persistence` §9, `architecture` §2.1, `domain-model` §5.8):
+
+- **Writes:** a change loads the whole aggregate root, changes it through the root and saves it with its version
+  check; no partial `UPDATE` around the root.
+- **Reads:** projections of named columns (no `SELECT *`, never an aggregate); keyset pagination with an opaque
+  cursor (`JdbcClient` keyset predicate or Spring Data `Window`/`ScrollPosition.keyset()`), not `Pageable` offsets;
+  `OFFSET` only for small, bounded pages; scoped to the caller's `sub`.
+- **Short transactions:** one use case, one transaction; no HTTP, messaging or other network call inside it.
+- **No N+1:** related rows by join or `= ANY(:ids)` with an array, not one query per row; many-row writes batched.
+- **Upserts:** `INSERT … ON CONFLICT` on a unique key, never read-then-insert.
+
+The three read guardrails:
+
+1. **Projections are not domain objects:** `record`s with no behaviour in `usecase/query/`, never in `domain/`, never
+   returned by a repository port.
+2. **No domain rule in a query:** no SQL `CASE` or `WHERE` re-deciding what the aggregate decides; the aggregate
+   stores the outcome, or the read loads the aggregate.
+3. **Reads have their own port:** `*RepositoryPort` loads and saves aggregates only; reads go through a
+   `*QueryPort` implemented by a `Postgres*QueryAdapter`; a command never uses a query port, a query never uses the
+   repository.

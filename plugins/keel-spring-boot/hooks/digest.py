@@ -1,11 +1,11 @@
-"""PreToolUse (Edit|Write on server/**): add the server rules digest once per session."""
+"""PreToolUse (Edit|Write|MultiEdit in a Spring Boot component folder): add the rules digest once per session."""
 import json
 import os
 import sys
 from pathlib import Path
 
-DIGEST = """Spring Boot server rules (keel-spring-boot; full rules in its skills, loaded for server/ files):
-- The domain package is pure Java: no Spring, Jakarta, Jackson or JDBC types; ArchUnit enforces it.
+DIGEST = """Spring Boot rules (keel-spring-boot; full rules in its skills, listed in the component rules file):
+- In this component, the domain package is pure Java: no Spring, Jakarta, Jackson or JDBC types; ArchUnit enforces it.
 - Collaborators are constructor-injected configured beans; no field injection, no clients built inline.
 - Aggregate writes go through a commit helper: persist in a transaction, publish events after commit.
 - Every outbound call has timeouts; HTTP dependencies use declarative @Retry + @CircuitBreaker, transient failures only.
@@ -14,17 +14,31 @@ DIGEST = """Spring Boot server rules (keel-spring-boot; full rules in its skills
 - Logs, metrics and traces carry ids only: no secrets, tokens, PII or user content.
 - Behaviour is test-driven with @SpringBootTest on Testcontainers and WireMock containers.
 - Tests that prove a spec scenario carry @Tag("spec:<capability>/<scenario-slug>").
-- ./gradlew check in server/ must pass before work is reported done."""
+- ./gradlew check in this component must pass before work is reported done."""
 
 
-def in_keel_project(*starts: str) -> bool:
-    for start in starts:
-        if not start:
+def in_spring_component(file_path: str, cwd: str) -> bool:
+    """True when file_path lies in a folder that .keel/project.json maps to a keel-spring-boot component."""
+    here = Path(cwd).resolve()
+    target = Path(file_path)
+    target = (target if target.is_absolute() else here / target).resolve()
+    for folder in [here, *here.parents]:
+        config = folder / ".keel" / "project.json"
+        if not config.exists():
             continue
-        here = Path(start).resolve()
-        for folder in [here, *here.parents]:
-            if (folder / ".keel" / "project.json").exists():
-                return True
+        try:
+            project = json.loads(config.read_text())
+        except (OSError, ValueError):
+            return False
+        found = project.get("components") if isinstance(project, dict) else None
+        if not isinstance(found, dict):
+            return False
+        try:
+            parts = target.relative_to(folder).parts
+        except ValueError:
+            return False
+        plugin = found.get(parts[0]) if len(parts) > 1 else None
+        return isinstance(plugin, str) and plugin.startswith("keel-spring-boot@")
     return False
 
 
@@ -34,9 +48,7 @@ def main() -> None:
     except ValueError:
         return
     file_path = str((data.get("tool_input") or {}).get("file_path") or "")
-    if "/server/" not in Path(file_path).as_posix() and not file_path.startswith("server/"):
-        return
-    if not in_keel_project(str(data.get("cwd") or os.getcwd())):
+    if not in_spring_component(file_path, str(data.get("cwd") or os.getcwd())):
         return
     # Subagents share the parent's session_id but carry their own agent_id; each agent sees the digest once.
     key = f'{data.get("session_id") or "unknown"}-{data.get("agent_id") or "main"}'

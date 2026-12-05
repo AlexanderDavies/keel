@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import keel_components
 import keel_memory
 import keel_preferences
 import keel_scaffold
@@ -23,6 +24,7 @@ class State:
     isolation: Optional[str] = None
     pending_upgrade: List[str] = field(default_factory=list)
     problems: List[str] = field(default_factory=list)
+    components: List[str] = field(default_factory=list)
 
 
 def _read(path: Path) -> str:
@@ -44,20 +46,6 @@ def _next_feature(roadmap: Path) -> Optional[str]:
     return None
 
 
-def _component_assets(plugin_root: Path, plugin_id: str) -> Optional[Path]:
-    """A stack plugin's `assets/component`, found next to keel-core (repo layout) or in the plugin cache."""
-    name = str(plugin_id).split("@")[0]
-    plugin_root = Path(plugin_root).resolve()
-    candidates = [plugin_root.parent / name]
-    cache = plugin_root.parent.parent / name
-    if cache.is_dir():
-        candidates += sorted((p for p in cache.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
-    for candidate in candidates:
-        if (candidate / "assets" / "component").is_dir():
-            return candidate / "assets" / "component"
-    return None
-
-
 def _component_sources(root: Path, plugin_root: Path, component_assets: Optional[Dict[str, Path]]):
     try:
         components = keel_scaffold.load_values(root).get("components") or {}
@@ -65,9 +53,9 @@ def _component_sources(root: Path, plugin_root: Path, component_assets: Optional
         return []
     sources = []
     for name, plugin_id in (components.items() if isinstance(components, dict) else []):
-        assets = (component_assets or {}).get(name) or _component_assets(plugin_root, plugin_id)
+        assets = (component_assets or {}).get(name) or keel_scaffold.stack_assets(plugin_root, plugin_id)
         if assets is not None:
-            sources += keel_scaffold.component_sources(root, name, Path(assets))
+            sources += keel_scaffold.component_sources(root, name, Path(assets), persist=False)
     return sources
 
 
@@ -83,6 +71,7 @@ def project_state(root: Path, plugin_root: Path, component_assets: Optional[Dict
             keel_scaffold.load_values(root)
         except keel_scaffold.ScaffoldError as error:
             result.problems.append(str(error))
+    result.components = keel_components.state_lines(root)
     changes = root / "docs" / "specs" / "changes"
     try:
         if changes.is_dir():
@@ -108,9 +97,10 @@ def project_state(root: Path, plugin_root: Path, component_assets: Optional[Dict
             values = {}
         sources = keel_scaffold.project_sources(root, assets) + _component_sources(root, plugin_root,
                                                                                     component_assets)
-        for project_file, template, routing in sources:
+        for project_file, template, routing, source_values in sources:
             if project_file.exists() and template.name != "settings.json":
-                stale = keel_scaffold.stale_blocks(_read(project_file), _read(template), routing, values)
+                stale = keel_scaffold.stale_blocks(_read(project_file), _read(template), routing,
+                                                   dict(values, **source_values) if source_values else values)
                 if stale:
                     result.pending_upgrade.append(f"{project_file.relative_to(root)} ({', '.join(stale)})")
     except (OSError, keel_scaffold.ScaffoldError) as error:
@@ -126,6 +116,9 @@ def router_text(current: State, routing: str, memory: str = "") -> str:
     if current.pending_upgrade:
         lines.append(f"- Keel blocks out of date: {'; '.join(current.pending_upgrade)} — run /keel-core:upgrade")
     lines += [f"- Problem: {p}" for p in current.problems]
+    if current.components:
+        lines += ["", "Components:"] + [f"- {line}" for line in current.components]
+        lines += ["", "Work in a component's folder loads that stack's skills; its `.claude/rules/<folder>/` file lists which."]
     lines += ["", "Keel + Superpowers routing:", "", routing.strip()]
     if memory.strip():
         lines += ["", "Session memory restored from .keel/memory:", "", memory.strip()]

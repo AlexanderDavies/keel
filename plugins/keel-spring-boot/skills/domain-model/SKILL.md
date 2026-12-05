@@ -1,6 +1,6 @@
 ---
 name: domain-model
-description: Use when editing domain code in server/, such as aggregates, factories, value objects or time handling.
+description: Use when editing domain code in the Spring Boot component, such as aggregates, factories, value objects or time handling.
 paths: ["server/**"]
 ---
 
@@ -106,3 +106,15 @@ Production bean in config; tests inject a `MutableDomainClock`. The highest-leve
 ### 5.7 Entity collections
 Wrap child collections in typed classes exposing domain operations, so the collection enforces its own
 invariants.
+
+### 5.8 Loading, saving and reading
+A change loads the whole root through its repository port, changes it through the root and saves it with its
+version (§9.2). Reads that change nothing use projections through a query port (§2.1, §9.3); a projection is a
+`record` outside `domain/` with no behaviour, never an aggregate in disguise.
+
+**No domain rule in a query.** When a list needs a decision the domain makes ("can this order be cancelled?"),
+either the aggregate stores the outcome as a column it keeps current on every transition (`cancellable boolean`,
+set in `Cancellation.apply` and `fulfil`), or the read loads the aggregate and asks it. A SQL `CASE` or `WHERE`
+that re-derives the rule (`CASE WHEN status <> 'FULFILLED' THEN true END`) is a second copy that drifts from
+the first — the list says "cancellable" and the command refuses. Filtering on a stored value
+(`WHERE status = 'PENDING'`) is data, not a rule, and is fine.

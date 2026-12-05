@@ -27,8 +27,10 @@ location), starting from `${CLAUDE_PLUGIN_ROOT}/assets/templates/plan-header.md`
 3. **Scenario coverage** — every ADDED/MODIFIED scenario exactly once, with its task, test name and tag
    `spec:<capability>/<scenario-slug>` (slug = kebab-case scenario name).
 4. **Per task, for any task touching a component folder:** name that stack's implementer as the task's agent type in place of
-   `general-purpose` (for `server/`: `keel-spring-boot:implementer`), and list the stack skills it must load
-   (e.g. `keel-spring-boot:domain-model`, `keel-spring-boot:testing`). Superpowers copies task text into subagent briefs,
+   `general-purpose` (for `server/`: `keel-spring-boot:implementer`; `keel state` lists each folder's plugin and wiring), and list the stack skills it must load
+   (e.g. `keel-spring-boot:domain-model`, `keel-spring-boot:testing`). `keel-postgres` has no implementer: a task
+   touching a Postgres folder goes to the implementer of the server wired to it; an unwired database goes to the
+   default implementer, with the `keel-postgres` skills named in the brief. Superpowers copies task text into subagent briefs,
    so this is how execution gets the right guidance. The controller sets each subagent's model explicitly by tier,
    per Model Selection in `superpowers:subagent-driven-development`.
    The plan's **Global Constraints** copy the stack's rules digest verbatim (the bullets of
