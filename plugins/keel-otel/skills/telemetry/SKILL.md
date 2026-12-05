@@ -34,8 +34,11 @@ description: Use when writing code or configuration that emits traces, metrics o
 
 ## 2. Configuration and resource
 
-- **Standard variables only:** `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`
-  (plus `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_TIMEOUT`, …). Never a bespoke variable for something the
+- **Standard variables only:** `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`;
+  for the SDK's other settings use the standard `OTEL_*` name where the runtime reads it, and otherwise the
+  framework's own property (a Spring Boot server reads only `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`
+  itself: sampling is `management.tracing.sampling.probability`, the export timeout
+  `management.opentelemetry.tracing.export.otlp.timeout`). Never a bespoke variable for something the
   specification already names. A Keel server defaults its endpoint to
   `${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:<obs otlp_http port>}}` (`OTLP_HTTP_URL` keeps
   older projects working).
@@ -67,8 +70,10 @@ description: Use when writing code or configuration that emits traces, metrics o
 ## 5. Sampling
 
 - **Always parent-based:** a span follows its parent's decision, so a trace is kept or dropped whole.
-- **Locally 100%** (`OTEL_TRACES_SAMPLER=parentbased_always_on`, Spring `management.tracing.sampling.probability: 1.0`).
-- **Production:** a head ratio (`parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG`) plus `tail_sampling` in
+- **Locally 100%** (Spring `management.tracing.sampling.probability: 1.0`; plain SDK
+  `OTEL_TRACES_SAMPLER=parentbased_always_on`).
+- **Production:** a head ratio (Spring: the same property below 1.0, parent-based; plain SDK
+  `parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG`) plus `tail_sampling` in
   the Collector that keeps every error and every slow trace. Tail sampling needs all of a trace's spans at one
   Collector (route by trace id with the `loadbalancing` exporter when there are several).
 - Metrics are recorded before sampling: never derive request rates or SLOs from sampled spans.
@@ -79,8 +84,10 @@ description: Use when writing code or configuration that emits traces, metrics o
   metric attribute comes from a small closed set (method, route template, status code, outcome).
 - **Never** a user id, email, order id, raw URL or path, query string or exception message as a metric attribute.
   Such detail belongs on spans (when it is not PII) or in logs.
-- **Exemplars link metrics to traces:** a histogram bucket carries the trace id of a sample request, so a slow bucket
-  on the RED dashboard opens the trace in Tempo without a per-request label.
+- **Exemplars link metrics to traces** when the exporter records them: a histogram bucket carries the trace id of a
+  sample request. Micrometer's OTLP registry (a Keel Spring Boot server) records none, so there a trace is reached by
+  Tempo search on `service.name` and `http.route` over the alert's or panel's time window; never by adding a
+  per-request label.
 
 ## 7. Logs, privacy and redaction
 
@@ -98,7 +105,7 @@ description: Use when writing code or configuration that emits traces, metrics o
 ## 8. Fail-open and bounded
 
 - Telemetry never takes the app down or slows a request: exporters are asynchronous behind batch processors with
-  **bounded queues** (drop when full, never block), export **timeouts** (`OTEL_EXPORTER_OTLP_TIMEOUT`, 10 s at most),
+  **bounded queues** (drop when full, never block), export **timeouts** (10 s at most; Spring `management.opentelemetry.tracing.export.otlp.timeout`),
   and the app starts and serves with the Collector absent.
 - Prove fail-open with a test: endpoint unreachable, requests still succeed.
 - The Collector is bounded the same way: `memory_limiter` refuses, the exporter has a `timeout`.

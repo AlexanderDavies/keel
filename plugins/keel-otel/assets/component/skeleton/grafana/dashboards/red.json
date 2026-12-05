@@ -128,7 +128,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Duration percentiles",
-      "description": "p50, p95 and p99 request duration; exemplars link to traces in Tempo.",
+      "description": "p50, p95 and p99 request duration. Exemplars appear only when the exporter records them (Micrometer's OTLP registry does not); otherwise find slow traces in Tempo by service.name, http.route and this time window.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

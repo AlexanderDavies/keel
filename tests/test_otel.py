@@ -281,6 +281,17 @@ class OtelSkillsTests(unittest.TestCase):
                        "otlp_http", "OTEL_EXPORTER_OTLP_ENDPOINT", "http.server.request.duration", "trace_id",
                        "fail-open", "parent-based", "tail_sampling", "redaction", "keel-otel:dashboards-and-alerts"):
             self.assertIn(needle, telemetry, needle)
+        # Micrometer's OTLP registry records no exemplars: nothing may promise them on a Keel server.
+        self.assertIn("Micrometer's OTLP registry (a Keel Spring Boot server) records none", telemetry)
+        for path in (OTEL / "skills/dashboards-and-alerts/SKILL.md", *OTEL_ASSETS.glob("skeleton/runbooks/*.md")):
+            self.assertNotIn("exemplar", path.read_text(), path.name)
+        red_description = [p.get("description", "") for p in json.loads(
+            (OTEL_ASSETS / "skeleton/grafana/dashboards/red.json").read_text())["panels"]]
+        self.assertFalse(any("exemplars link" in d for d in red_description))
+        # Boot reads only OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES itself; the rest are Spring properties.
+        self.assertNotIn("OTEL_EXPORTER_OTLP_TIMEOUT", telemetry)
+        for needle in ("management.tracing.sampling.probability", "management.opentelemetry.tracing.export.otlp.timeout"):
+            self.assertIn(needle, telemetry, needle)
         dashboards = self.skill("dashboards-and-alerts")[1]
         for needle in ("burn rate", "runbook", "RED", "USE", "service_name", METRIC, 'le="0.5"', "14.4", "runbook_url"):
             self.assertIn(needle, dashboards, needle)
@@ -289,11 +300,14 @@ class OtelSkillsTests(unittest.TestCase):
         self.assertRegex(meta, r"(?m)^disable-model-invocation: true$")
         for needle in ("$ARGUMENTS", "--plugin keel-otel@keel", '"${CLAUDE_PLUGIN_ROOT}/assets/component"',
                        "docker compose config -q", "keel-specs check", "git commit", "keel checkpoint",
-                       "keel wiring candidates <folder>", "Wire all components", "Choose components",
-                       "Just the component", "--all", "--none"):
+                       "keel wiring candidates <folder>", "as in `/keel-core:add-component`"):
             self.assertIn(needle, scaffold, needle)
         refresh = self.skill("refresh")[1]
         self.assertIn("keel-otel@keel", refresh)
+        for plugin in ("keel-otel", "keel-postgres", "keel-spring-boot"):
+            text = (ROOT / "plugins" / plugin / "skills/refresh/SKILL.md").read_text()
+            self.assertIn("`removed by project: <id> in <file>`", text, plugin)
+            self.assertNotIn("missing block", text, plugin)
         self.assertIn('keel upgrade --component <folder> "${CLAUDE_PLUGIN_ROOT}/assets/component"', refresh)
 
         meta, reviewer = split_frontmatter(OTEL / "agents/reviewer.md")

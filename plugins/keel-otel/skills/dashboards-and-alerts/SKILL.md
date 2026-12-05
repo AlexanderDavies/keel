@@ -26,10 +26,10 @@ server metric is the semantic-convention `http.server.request.duration`, queried
 
 - **RED per service** (Rate, Errors, Duration), from the server's duration histogram:
   ```promql
-  sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="$service"}[$__rate_interval]))
-  sum(rate(http_server_request_duration_seconds_count{service_name="$service", http_response_status_code=~"5.."}[$__rate_interval]))
-    / sum(rate(http_server_request_duration_seconds_count{service_name="$service"}[$__rate_interval]))
-  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="$service"}[$__rate_interval])))
+  sum by (http_route) (rate(http_server_request_duration_seconds_count{service_namespace="<app>", service_name="$service"}[$__rate_interval]))
+  sum(rate(http_server_request_duration_seconds_count{service_namespace="<app>", service_name="$service", http_response_status_code=~"5.."}[$__rate_interval]))
+    / sum(rate(http_server_request_duration_seconds_count{service_namespace="<app>", service_name="$service"}[$__rate_interval]))
+  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_namespace="<app>", service_name="$service"}[$__rate_interval])))
   ```
   Errors are 5xx (the service's fault); 4xx are the caller's and stay out of availability. Duration is a quantile from
   histogram buckets, never an average.
@@ -99,7 +99,7 @@ Latency uses `1 - (rate of the le="0.5" bucket / rate of _count)` and the budget
 - **Every alert links a runbook:** `runbook_url: <component>/runbooks/<alert uid>.md`, and the file exists in the same
   commit as the rule. The README's runbook table lists it.
 - A runbook says what fired and why it matters (the SLO, the budget spent), what to do (the dashboard panel to open,
-  following an exemplar to the trace, the logs by `trace_id`, how to mitigate: roll back, scale, shed load), and ends
+  a Tempo search on `service.name`, `http.route` and the time window for a slow or failed trace, the logs by `trace_id`, how to mitigate: roll back, scale, shed load), and ends
   in a project-owned `## Notes` section for what caused it last time.
 
 ## Before you finish
