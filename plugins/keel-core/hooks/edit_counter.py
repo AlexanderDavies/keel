@@ -1,4 +1,4 @@
-"""PostToolUse (Edit|Write): count edits per session so the Stop hook can ask for a checkpoint."""
+"""PostToolUse (Edit|Write|MultiEdit|NotebookEdit): count edits per session so the Stop hook can ask for a checkpoint."""
 import time
 
 from _common import DATA_DIR, cwd, payload, run

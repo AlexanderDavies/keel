@@ -1,4 +1,4 @@
-"""PreToolUse (Edit|Write): stop direct edits to a capability spec while an active change has a delta for it."""
+"""PreToolUse (Edit|Write|MultiEdit|NotebookEdit): stop direct edits to a capability spec while an active change has a delta for it."""
 import re
 from pathlib import Path
 
@@ -12,7 +12,8 @@ def main() -> None:
     import keel_specs
 
     data = payload()
-    file_path = (data.get("tool_input") or {}).get("file_path")
+    tool_input = data.get("tool_input") or {}
+    file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not file_path:
         return
     start = cwd(data)

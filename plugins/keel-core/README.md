@@ -42,9 +42,9 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 | Event | Does |
 |-------|------|
 | SessionStart | Injects routing, project state and restored session memory |
-| PreToolUse (Edit/Write) | Blocks direct capability-spec edits while an active change has a delta for that capability |
-| PostToolUse (Edit/Write) | Counts edits for the checkpoint reminder |
-| PreToolUse (Bash, Edit/Write) | Workflow guard, a heuristic: denies Claude recording overrides, writing `.keel/overrides` or `.keel/evidence`, lowering a lane, and gated pushes, merges and PR creation without a passing `keel gate` |
+| PreToolUse (Edit, Write, MultiEdit, NotebookEdit) | Blocks direct capability-spec edits while an active change has a delta for that capability |
+| PostToolUse (Edit, Write, MultiEdit, NotebookEdit) | Counts edits for the checkpoint reminder |
+| PreToolUse (Bash, Edit, Write, MultiEdit, NotebookEdit) | Workflow guard, a heuristic: denies Claude recording overrides, writing `.keel/overrides` or `.keel/evidence`, lowering a lane, and gated pushes, merges and PR creation without a passing `keel gate` (also when the gate cannot finish) |
 | Stop | Blocks once on `keel-specs check` errors; asks for a checkpoint after 15 uncheckpointed edits |
 
 ## Tools (on PATH via `bin/`)
