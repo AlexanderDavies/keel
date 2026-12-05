@@ -63,7 +63,9 @@ command blocks: `<change>`, `<branch>`, `<plan>` (`docs/plans/<change>.md`), `<p
    5. Builder check: dispatch a fresh subagent with Superpowers' `builder-check-prompt.md` (in
       `superpowers:brainstorming`) on `design.md` and the deltas. Sort its questions as brainstorming says: **answered
       already** (put the answer in the spec), **minor** (settle in the spec or leave to the builder), **theirs** (only the
-      user can answer; ask in one message, most important first). Update the spec, then ask for approval.
+      user can answer; ask in one message, most important first). Update the spec, then ask the user to approve it
+      with `AskUserQuestion` and wait. Approval is always the user's: a user who waived brainstorming's questions ("skip
+      the questions", "just get on with it") waived the questions, not the sign-off. Never mark the spec approved yourself.
    6. On approval set `**Status:** Approved <date>`, `**Version:** 1.0`. Checkpoint, then commit the change folder, and
       record the SHA for the plan's pins:
       ```bash
@@ -106,6 +108,7 @@ this skill.
 | This is too small for a spec | A new feature (a requirement the capability spec does not have yet) goes in the feature lane, however small. The small-change lane is only for changing an existing requirement with nothing to decide; do not skip the spec. |
 | The user is in a hurry, so skip the spec or drop to small-change | Hurry does not change the lane. Name the `spec` step and ask the user to type `! keel override spec "<reason>"`; never run it yourself. |
 | I'll write the spec after the code | A spec written after the code describes the code, not the intent. The spec is approved before the plan and the build. |
+| The user said to skip the questions, so I can approve the spec myself | Skipping questions is not approving the spec. Ask for approval with `AskUserQuestion` and wait; only the user sets the spec to Approved. |
 | The builder check is a formality | It finds the questions only the user can answer. Run it and sort its questions before asking for approval. |
 | I'll review after merging | Review and the gate come before the PR. Hooks deny the merge until `keel gate` passes. |
 | Lowering the lane saves time | Moving down drops steps. Name them and ask the user to type `! keel lane set <lower>` themselves; never run it. |

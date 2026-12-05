@@ -89,6 +89,12 @@ class DocsTests(unittest.TestCase):
             text = path.read_text(errors="replace").lower()  # case-insensitive
             for phrase in phrases:
                 self.assertFalse(phrase.lower() in text, f"{path.relative_to(ROOT)} contains '{phrase}'")
+        # Designs are read as the current description of Keel, so they may not make the claims either. They may
+        # quote one ("…" or `…`) when recording it as a finding; docs/history and docs/plans are records and exempt.
+        for path in (ROOT / "docs/design").glob("*.md"):
+            text = re.sub(r'"[^"\n]*"|`[^`\n]*`', "", path.read_text()).lower()
+            for phrase in phrases:
+                self.assertFalse(phrase.lower() in text, f"{path.relative_to(ROOT)} claims '{phrase}' unquoted")
 
     def test_roadmap_has_reference_app_proof(self):
         text = (ROOT / "docs/design/2026-11-02-keel-framework-design.md").read_text()
@@ -159,9 +165,14 @@ class FinalReviewTextTests(unittest.TestCase):
             self.assertNotIn("TDD plus review", self.text(rel), rel)
 
     def test_superpowers_final_review_and_workspace_deletion_are_intercepted(self):  # N-I1, N-I2, B-I5
-        text = self.text("plugins/keel-core/assets/project/CLAUDE.md")
-        self.assertIn("final whole-branch review → skipped", text)
-        self.assertIn("\"delete this plan's workspace\" → first copy every `Ruling:`", text)
+        routing = self.text("plugins/keel-core/assets/routing.md")
+        self.assertIn("skip its final whole-branch review", routing)
+        self.assertIn("into the plan's living-plan log and commit that before its workspace is deleted", routing)
+        self.assertIn("only then `superpowers:finishing-a-development-branch`", routing)
+        # The project CLAUDE.md embeds the routing, so it states these exits once, there.
+        claude = self.text("plugins/keel-core/assets/project/CLAUDE.md")
+        self.assertIn("{{routing}}", claude)
+        self.assertNotIn("final whole-branch review → skipped", claude)
 
     def test_ask_never_assume_is_scoped_to_design(self):  # N-I3
         self.assertIn("record it as a `Ruling:`", self.text("plugins/keel-core/assets/project/CLAUDE.md"))

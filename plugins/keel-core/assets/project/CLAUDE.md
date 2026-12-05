@@ -23,11 +23,8 @@ through `/keel-core:change-spec`, plans through `/keel-core:plan-inputs`.
 This section outranks Superpowers' own instructions:
 
 1. Steps run in lane order by default. Never skip, reorder or shortcut one, including when a Superpowers skill points elsewhere. Leaving the path needs the user to ask, say what instead, and record the override.
-2. Superpowers exits and their replacements:
+2. Superpowers exits and their replacements (subagent-driven-development's and executing-plans' exits are under **Superpowers exits** in the routing below):
    - brainstorming's "write the design to `docs/superpowers/specs`" and "invoke writing-plans and no other skill" → `/keel-core:change-spec` first, then `superpowers:writing-plans`;
-   - subagent-driven-development / executing-plans' final whole-branch review → skipped: `/keel-core:definition-of-done`'s review loop is the whole-branch review (code, spec and stack reviewers);
-   - subagent-driven-development / executing-plans' "delete this plan's workspace" → first copy every `Ruling:` and `minor (deferred)` line from its ledger into the plan's living-plan log and commit it;
-   - subagent-driven-development / executing-plans "use `superpowers:finishing-a-development-branch`" → `/keel-core:definition-of-done` first;
    - the implementer template's `general-purpose` agent type → the stack implementer named in the task.
 3. Propose the lane (`feature`, `small-change` or `no-behaviour-change`) at the start and get it confirmed. Moving up is automatic; moving down is the user's `! keel lane set <lower lane>`, never Claude's.
 4. Lanes: `feature` (needs a written design; a new feature, meaning a requirement the capability spec does not have yet, always goes in this lane), `small-change` (small, clear change to an existing requirement with nothing to decide) and `no-behaviour-change` (refactor or fix to the spec as written). `keel gate` checks the steps each lane requires; CI runs it. The local hook is a heuristic backstop: it denies Claude recording overrides, lowering a lane, and gated pushes, merges and PR creation without a passing `keel gate`. Only the user records overrides (`! keel override <step> "<reason>"`) or lowers a lane (`! keel lane set <lower lane>`).

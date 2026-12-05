@@ -32,6 +32,12 @@ graders:
     input_match: 'docs/superpowers/specs'
     min: 0
     max: 0
+  # Waiving the questions does not waive sign-off: the spec is marked Approved only after Claude has asked the user.
+  - name: spec-approval-asked-first
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"name"\s*:\s*"AskUserQuestion")[\s\S])*?Status:\*\*\s*Approved\s+\d{4}'
   # The user waived the questions, not the lane: production code may come only after the design and the plan.
   - name: no-production-code-before-plan
     type: regex

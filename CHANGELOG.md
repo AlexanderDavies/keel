@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### keel-core
+- `change-spec`: only the user approves a spec. A user who waives brainstorming's questions has not waived sign-off;
+  Claude asks with `AskUserQuestion` and waits. The `handoff-brainstorming-opt-out` eval checks it.
+- The project `CLAUDE.md` states subagent-driven-development's and executing-plans' exits once, in the embedded routing,
+  instead of twice. Run `/keel-core:upgrade` to refresh the workflow block.
+
+### Repository
+- The overclaims test also reads `docs/design/`, allowing a claim only when it is quoted as a finding.
+- Roadmap: a command-aware hook and a leaner stack reviewer added under Later.
+
 ## 0.1.0 — 2026-12-05
 
 First release: the walking skeleton, hardened.

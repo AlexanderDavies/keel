@@ -287,6 +287,8 @@ class ReviewerTests(unittest.TestCase):
     def test_workflow_block_overrides_superpowers_exits(self):
         text = (PLUGINS / "keel-core/assets/project/CLAUDE.md").read_text()
         block = text.split("<!-- keel:begin workflow -->")[1].split("<!-- keel:end workflow -->")[0]
+        # The block as scaffolded: the routing is embedded there, and it carries SDD's exits.
+        block = block.replace("{{routing}}", (PLUGINS / "keel-core/assets/routing.md").read_text())
         for needle in ("`feature`", "`small-change`", "`no-behaviour-change`", "docs/superpowers/specs",
                        "/keel-core:change-spec", "superpowers:writing-plans", "superpowers:finishing-a-development-branch",
                        "/keel-core:definition-of-done", "general-purpose", "override", "keel gate",

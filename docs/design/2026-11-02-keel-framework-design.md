@@ -306,6 +306,8 @@ listed in the changelog.
 | Feature | Delivers | Starting point |
 |---------|----------|----------------|
 | Cross-tool support | Keel usable from coding tools other than Claude Code, through a small adapter per tool (the approach Superpowers uses), covering hooks, plugin paths, user questions, install and path-scoped guidance | `keel`, `keel-specs`, the spec format and model tiers are already tool-neutral. Needs its own brainstorm when picked up; no commitment to timing |
+| Command-aware hook | The local hook judges a shell command by what it runs, not by pattern-matching its text, so chained, quoted and variable-built commands that name a gated step or `.keel/overrides` are caught | `plugins/keel-core/hooks/workflow_guard.py` matches patterns today and says so; `keel gate` in CI is the second line for gates, but not for who recorded an override |
+| Leaner stack reviewer | The stack reviewer loads only the stack skills a change touches, not all of them | `keel-spring-boot:reviewer` preloads all 12 stack skills; measure its context cost on a real change first |
 
 ## Open risks
 
