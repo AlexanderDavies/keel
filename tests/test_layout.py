@@ -361,6 +361,21 @@ class PostgresTests(unittest.TestCase):
         self.assertIn("/keel-postgres:refresh", (PLUGINS / "keel-core/skills/upgrade/SKILL.md").read_text())
 
 
+class SharedQuestionTests(unittest.TestCase):
+    def skill(self, plugin, name):
+        return (PLUGINS / plugin / "skills" / name / "SKILL.md").read_text()
+
+    def test_shared_question_wording(self):
+        text = self.skill("keel-core", "add-component")
+        for needle in ("Wire all components", "Choose components", "Just the component", "Send telemetry to",
+                       "--all", "(receiver)"):
+            self.assertIn(needle, text, needle)
+        self.assertIn("/keel-otel:refresh", self.skill("keel-core", "upgrade"))
+        self.assertIn("keel-otel", self.skill("keel-core", "plan-inputs"))
+        for name in ("definition-of-done", "no-behaviour-change"):
+            self.assertIn("keel-otel:reviewer", self.skill("keel-core", name), name)
+
+
 class EvalTests(unittest.TestCase):
     def test_eval_script_copies_every_dependency_a_case_lists(self):
         script = (ROOT / "scripts/eval.sh").read_text()

@@ -9,8 +9,9 @@ description: Use when a Keel product design calls for a component such as the Sp
 |-------|----------------|--------------|----------------|
 | Spring Boot | `server` | `keel-spring-boot@keel` | `/keel-spring-boot:scaffold` |
 | Postgres | `db` | `keel-postgres@keel` | `/keel-postgres:scaffold` |
+| OTel (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 
-Other stacks (iOS, Kafka, Keycloak, OTel) arrive as Keel adds their plugins; if the user asks for one that
+Other stacks (iOS, Kafka, Keycloak) arrive as Keel adds their plugins; if the user asks for one that
 isn't in the table, say it isn't available yet rather than improvising a layout.
 
 A project can hold several components of one stack (two databases, two servers), each in its own folder.
@@ -27,13 +28,28 @@ A project can hold several components of one stack (two databases, two servers),
    user-run because it writes many files). It runs `keel add-component` with the plugin's assets, runs the
    component's gate, then commits the component and checkpoints. If it refuses the folder, re-run
    `keel suggest-component --plugin <plugin id>` and ask again.
-6. Ask about the wiring. Run `keel wiring candidates <folder>`; each line is `<partner> <wire-skill>`. With no
-   output, go to step 7 and record `--none`. With candidates, ask with `AskUserQuestion` one option
-   **Just the component** plus one **Wire to <partner>** per candidate. It takes at most 4 options, so offer at
-   most 3 partners; with more candidates, list them and let the user type the folder.
-7. Record the answer. `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; that is
-   the end, with no second commit. `keel wiring record <folder> --to <partner>` prints `WIRED <db> → <server>`; then
-   load the wire skill that `keel wiring candidates` printed for that partner and follow it now, on this same
-   branch (it edits the server's build, configuration and integration tests), run the gates it names, commit the
-   wiring as its own commit (`git add -A && git commit -m "feat: wire <db> to <server>"`), and
-   `keel checkpoint --phase "product design" --step "<db> wired to <server>" --next "<next component or first feature>" --note "<what the wire skill changed>; gates green."`
+6. Ask about the wiring. Run `keel wiring candidates <folder>`; each line is `<partner> <wire-skill>`, and the skill
+   is `(receiver)` for infrastructure the Collector scrapes. For a non-shared folder its one-to-one candidates come
+   first, then any shared folder it could send to. With no output, go to step 7 and record `--none`.
+   - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
+     **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
+     candidates, list them and let the user type the folder.
+   - The shared folder (`obs`) just added: one question with **Wire all components** (name every candidate),
+     **Choose components** (`multiSelect`, one option per candidate), **Just the component**.
+   - Any other component while the shared folder exists: a question with **Send telemetry to `<shared>`** and
+     **Not now**. Put it in the same `AskUserQuestion` call as the one-to-one question, as two objects in `questions`.
+7. Record the answer.
+   - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; that is the end, with no
+     second commit.
+   - `keel wiring record <folder> --to <partner>` prints `WIRED <db> → <server>`; then load the wire skill that
+     `keel wiring candidates` printed for that partner and follow it now, on this same branch (it edits the server's
+     build, configuration and integration tests), run the gates it names, commit the wiring as its own commit
+     (`git add -A && git commit -m "feat: wire <db> to <server>"`), and
+     `keel checkpoint --phase "product design" --step "<db> wired to <server>" --next "<next component or first feature>" --note "<what the wire skill changed>; gates green."`
+   - Shared: `keel wiring record <shared> --all`, `--to <client>` (one per chosen client; `keel wiring record <client>
+     --to <shared>` does the same) or `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
+     obs/collector.yaml: …` when the generated receivers change. `--none` on a shared folder that already has clients,
+     or a Postgres added before its monitor role exists, prints `ERROR …`: report it, do not retry.
+   - Commit the record (`git add -A && git commit -m "feat: send telemetry from <clients> to <shared>"`). For each
+     chosen client whose skill is not `(receiver)`, load that wire skill, run its gates and commit it as its own
+     commit. Receivers need nothing more: the record's commit covers them.
