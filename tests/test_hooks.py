@@ -452,6 +452,22 @@ class GuardTests(HookTest):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("2026-01-02-cancel", out["hookSpecificOutput"]["permissionDecisionReason"])
 
+    def test_guard_runs_for_every_file_editing_tool(self):
+        # Final review M11: MultiEdit edits a capability spec as surely as Edit does.
+        hooks = json.loads((CORE / "hooks/hooks.json").read_text())["hooks"]["PreToolUse"]
+        matcher = next(m["matcher"] for m in hooks if any("capability_guard.py" in h["args"][0] for h in m["hooks"]))
+        for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+            self.assertIn(tool, matcher.split("|"), tool)
+        self.keel_project()
+        self.add_change()
+        spec = str(self.root / "docs/specs/capabilities/orders/spec.md")
+        for tool, tool_input in (("MultiEdit", {"file_path": spec, "edits": []}),
+                                 ("NotebookEdit", {"notebook_path": spec, "new_source": "x"})):
+            with self.subTest(tool=tool):
+                out = self.hook("capability_guard.py", {"cwd": str(self.root), "tool_name": tool,
+                                                        "tool_input": tool_input})
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_guard_allows_capability_without_active_delta(self):
         self.keel_project()
         self.add_change("billing")
@@ -697,6 +713,16 @@ class WorkflowGuardTests(HookTest):
         reason = self.denied(self.bash("gh pr create --fill"))
         self.assertIn("evidence", reason)
         self.assertNotIn("no lane", reason)
+
+    def test_gate_that_cannot_run_denies(self):
+        # Final review M7: a gate error (here git cannot read a tree the gate needs) denies; it never allows.
+        self.repo()
+        self.record()
+        tree = git(self.root, "rev-parse", "HEAD:server").strip()
+        (self.root / ".git/objects" / tree[:2] / tree[2:]).unlink()
+        reason = self.denied(self.bash("gh pr create --fill"))
+        self.assertIn("keel gate could not check", reason)
+        self.assertIn("failed", reason)
 
     def test_pr_create_allowed_when_gate_passes(self):
         self.repo()
@@ -1086,7 +1112,7 @@ class HooksJsonTests(unittest.TestCase):
         wired = {m["matcher"]: [h["args"][0] for h in m["hooks"]] for m in pre}
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/workflow_guard.py", wired["Bash"])
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/workflow_guard.py", wired["Edit|Write|MultiEdit|NotebookEdit"])
-        self.assertNotIn("${CLAUDE_PLUGIN_ROOT}/hooks/workflow_guard.py", wired["Edit|Write"])
+        self.assertEqual(len(wired), len(pre), "one entry per matcher")
 
 
 

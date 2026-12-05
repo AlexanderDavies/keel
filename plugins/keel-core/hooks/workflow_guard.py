@@ -3,10 +3,10 @@
 - Only the user lowers a recorded lane (`keel lane set <lower>`) or records overrides: Claude's `keel override` and its writes to .keel/overrides/ or .keel/evidence/
   are denied (Bash commands naming those paths are allowed only for read-only commands and `keel review record`).
 - `git push` to the default branch, `git merge` while on the default branch, `gh pr create` and `gh pr merge` run
-  `keel gate` and are denied on any error. One that follows a ref-moving git command in the same command line is
+  `keel gate` and are denied when it fails or cannot finish. One that follows a ref-moving git command in the same command line is
   denied outright (the gate would judge the repository before the line runs); so is a push whose destination
   holds variables or comes from xargs.
-- Everything else, anything unparseable and any failure: allowed silently. CI runs the same gate as the second line.
+- Everything else, anything unparseable and any other failure: allowed silently. CI runs the same gate as the second line.
 """
 import fnmatch
 import os
@@ -904,11 +904,26 @@ def bash_denial(data: dict) -> Optional[str]:
             return None
         except Denied as error:
             return str(error)
+        except GATE_ERRORS as error:  # the gate ran and could not finish: a gated command is denied, never allowed
+            shown = " ".join(words[:4]) + (" …" if len(words) > 4 else "")
+            return (f"keel gate could not check `{shown}`: {error}. Run keel gate to see the problem and fix it, "
+                    "or ask the user.")
         if reason:
             return reason
         mover, switcher = is_mover(words)
         moved, switched = moved or mover, switched or switcher
     return None
+
+
+def _gate_errors():
+    try:
+        import keel_scaffold
+        return (keel_scaffold.ScaffoldError,)  # keel_gate.GateError and the scaffold errors it wraps
+    except ImportError:
+        return ()
+
+
+GATE_ERRORS = _gate_errors()
 
 
 def cd(here: Path, words: List[str]) -> Path:

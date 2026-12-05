@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### keel-core
+- The workflow guard denies a gated push, merge or PR when `keel gate` cannot finish (for example, git cannot read
+  an object it needs), instead of allowing it.
+- The capability-spec guard and the edit counter also run for `MultiEdit` and `NotebookEdit`.
+
+### Repository
+- Roadmap: getting Keel's own CI running on GitHub added under Later.
+
 ## 0.1.1 — 2026-12-05
 
 ### keel-core
