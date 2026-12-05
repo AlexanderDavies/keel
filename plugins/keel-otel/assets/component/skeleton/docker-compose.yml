@@ -12,9 +12,10 @@ services:
       - ./collector.yaml:/etc/otelcol-contrib/collector.yaml:ro
     # Reaches infrastructure components through their host ports (Docker Desktop, and Linux through host-gateway).
     extra_hosts: ["host.docker.internal:host-gateway"]
+    # Published on loopback only: apps on this machine reach them, the network does not.
     ports:
-      - "{{port_otlp_grpc}}:4317"
-      - "{{port_otlp_http}}:4318"
+      - "127.0.0.1:{{port_otlp_grpc}}:4317"
+      - "127.0.0.1:{{port_otlp_http}}:4318"
     depends_on:
       - lgtm
 
@@ -26,8 +27,9 @@ services:
       PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=1d
       TEMPO_EXTRA_ARGS: -backend-worker.compaction.block-retention=24h -backend-scheduler.provider.work.compaction.block-retention=24h
       LOKI_EXTRA_ARGS: -compactor.retention-enabled=true -compactor.delete-request-store=filesystem -compactor.working-directory=/data/loki/compactor -store.retention=24h
+    # Loopback only: otel-lgtm's Grafana lets anonymous visitors in as Admin.
     ports:
-      - "{{port_grafana}}:3000"
+      - "127.0.0.1:{{port_grafana}}:3000"
     volumes:
       - ./grafana/dashboards:/otel-lgtm/keel-dashboards:ro
       - ./grafana/dashboards/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/keel.yaml:ro

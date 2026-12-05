@@ -71,7 +71,7 @@ class OtelComponentTests(unittest.TestCase):
         self.assertEqual(self.project()["stacks"]["obs"]["role"], "shared")
         compose = (self.root / "obs/docker-compose.yml").read_text()
         self.assertIn("name: order-hub-obs\n", compose)
-        for mapping in ('"4317:4317"', '"4318:4318"', '"3000:3000"'):
+        for mapping in ('"127.0.0.1:4317:4317"', '"127.0.0.1:4318:4318"', '"127.0.0.1:3000:3000"'):
             self.assertIn(mapping, compose)
         for name in ("collector.yaml", "README.md", "CLAUDE.md", "grafana/dashboards/red.json",
                      "grafana/dashboards/collector.json"):
@@ -96,7 +96,7 @@ class OtelComponentTests(unittest.TestCase):
         self.add("obs")
         self.assertEqual(self.project()["ports"]["obs"], {"otlp_grpc": 4317, "otlp_http": 4319, "grafana": 3000})
         compose = (self.root / "obs/docker-compose.yml").read_text()
-        self.assertIn('"4319:4318"', compose)
+        self.assertIn('"127.0.0.1:4319:4318"', compose)
 
     def test_images_pinned(self):
         stack = json.loads((OTEL_ASSETS / "stack.json").read_text())
@@ -124,7 +124,7 @@ class OtelComponentTests(unittest.TestCase):
         self.assertIn("curl -sf http://collector:13133/ && curl -sf http://localhost:3000/api/health", lgtm)
         self.assertNotIn("healthcheck:", collector)
         self.assertIn('extra_hosts: ["host.docker.internal:host-gateway"]', collector)
-        self.assertIn('"{{port_grafana}}:3000"', lgtm)
+        self.assertIn('"127.0.0.1:{{port_grafana}}:3000"', lgtm)
         self.assertNotRegex(lgtm, r":431[78]\"")  # the backend's own OTLP ports stay inside the project
         collector_yaml = (OTEL_ASSETS / "skeleton/collector.yaml").read_text()
         self.assertRegex(collector_yaml, r"(?m)^  health_check:\n    endpoint: 0\.0\.0\.0:13133$")
@@ -145,13 +145,38 @@ class OtelComponentTests(unittest.TestCase):
     def test_redaction_patterns(self):
         collector = (OTEL_ASSETS / "skeleton/collector.yaml").read_text()
         self.assertIn("allow_all_keys: true", collector)
-        values = re.findall(r"(?m)^      - '(.+)'$", collector[collector.index("blocked_values:"):])
+        self.assertRegex(collector, r"(?m)^    summary: silent$")  # no attribute that would split metric series
+        section = collector[collector.index("  redaction:"):collector.index("  batch:")]
+        keys = re.findall(r"(?m)^      - '(.+)'$", section[section.index("blocked_key_patterns:"):
+                                                             section.index("blocked_values:")])
+        values = re.findall(r"(?m)^      - '(.+)'$", section[section.index("blocked_values:"):])
+        for key in ("authorization", "http.request.header.authorization", "http.request.header.cookie",
+                    "http.request.header.set-cookie", "http.request.header.x-api-key", "db.password", "Password",
+                    "client_secret", "api_key"):
+            self.assertTrue(any(re.search(k, key) for k in keys), key)
+        for key in ("http.route", "order.id", "user.tokens_used", "http.request.header.accept", "db.system.name"):
+            self.assertFalse(any(re.search(k, key) for k in keys), key)
         samples = ("jane.doe@example.com", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc", "4111 1111 1111 1111",
-                   "4111-1111-1111-1111", "4111111111111111")
+                   "4111-1111-1111-1111", "4111111111111111", "5555 5555 5555 4444", "2223003122003222",
+                   "3782 822463 10005", "6011111111111117", "card 4012888888881881 declined")
         for sample in samples:
             self.assertTrue(any(re.search(v, sample) for v in values), sample)
-        for harmless in ("order 42", "2026-12-06T10:00:00Z", "trace 4bf92f3577b34da6a3ce929d0e0e4736"):
+        for harmless in ("order 42", "2026-12-06T10:00:00Z", "trace 4bf92f3577b34da6a3ce929d0e0e4736",
+                         "1234567890123456", "1796509055895", "550e8400-e29b-41d4-a716-446655440000",
+                         "id 9007199254740993"):
             self.assertFalse(any(re.search(v, harmless) for v in values), harmless)
+
+    def test_memory_limit_fixed(self):
+        collector = (OTEL_ASSETS / "skeleton/collector.yaml").read_text()
+        self.assertRegex(collector, r"(?m)^  memory_limiter:\n    check_interval: 1s\n    limit_mib: 512\n"
+                                    r"    spike_limit_mib: 128$")
+
+    def test_host_ports_loopback_only(self):
+        compose = (OTEL_ASSETS / "skeleton/docker-compose.yml").read_text()
+        published = re.findall(r'(?m)^      - "([^"]*:\d+)"$', compose)
+        self.assertEqual(len(published), 3, published)
+        for mapping in published:
+            self.assertTrue(mapping.startswith("127.0.0.1:{{port_"), mapping)
 
     def test_receiver_template_matches_fixture(self):
         self.assertEqual((OTEL_ASSETS / "receivers/postgresql.yaml").read_text(), FIXTURE_RECEIVER.read_text())
@@ -187,13 +212,22 @@ class OtelComponentTests(unittest.TestCase):
         rules = (grafana / "alerting/burn-rate.yaml").read_text()
         self.assertIn(METRIC, rules)
         self.assertNotIn("http_server_requests", rules)
-        self.assertGreaterEqual(rules.count("runbook_url:"), 2)
-        self.assertEqual(rules.count("runbook_url:"), rules.count("- uid:"))
+        uids = re.findall(r"(?m)^      - uid: ([\w-]+)$", rules)
+        self.assertEqual(sorted(uids), ["availability-fast-burn", "availability-slow-burn", "latency-fast-burn",
+                                        "latency-slow-burn"])
+        self.assertEqual(re.findall(r"(?m)^          runbook_url: (.+)$", rules),
+                         [f"{{{{component}}}}/runbooks/{uid}.md" for uid in uids])
+        for uid in uids:
+            self.assertTrue((OTEL_ASSETS / f"skeleton/runbooks/{uid}.md").is_file(), uid)
+        self.assertIn('http_response_status_code=~"5.."', rules)
+        self.assertIn('le="0.5"', rules)
+        for slo in ("99.5% of requests answer without a 5xx", "99% of requests answer within 0.5 s"):
+            self.assertIn(slo, rules)
         for window in ("[5m]", "[1h]", "[30m]", "[6h]"):
             self.assertIn(window, rules)
         readme = (OTEL_ASSETS / "skeleton/README.md").read_text()
-        for anchor in re.findall(r"runbook_url: .*README\.md#([\w-]+)", rules):
-            self.assertIn(f'<a id="{anchor}"></a>', readme, anchor)
+        for uid in uids:
+            self.assertIn(f"(runbooks/{uid}.md)", readme)
 
     def test_ci_job_validates(self):
         job = (OTEL_ASSETS / "ci-job.yml").read_text()

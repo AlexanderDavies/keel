@@ -18,7 +18,7 @@ carry them.
 | What | Where |
 |------|-------|
 | OTLP for apps (the Collector) | gRPC `localhost:{{port_otlp_grpc}}`, HTTP `http://localhost:{{port_otlp_http}}` |
-| Grafana | <http://localhost:{{port_grafana}}> (anonymous admin, local only) |
+| Grafana | <http://localhost:{{port_grafana}}>: no login, every visitor is Admin, so its port (like the OTLP ports) is bound to 127.0.0.1 only |
 | Traces | Grafana → Explore → Tempo; search by `service.name` (the component folder) |
 | Logs | Grafana → Explore → Loki; `{service_name="<folder>"}`, linked to traces by `trace_id` |
 | Metrics | Grafana → Explore → Prometheus; labels `service_name` and `service_namespace` (`{{app_name}}`) |
@@ -40,35 +40,20 @@ Dashboards and alert rules are code, provisioned when Grafana starts:
 1. Build the dashboard in Grafana, then Share → Export → "Export for sharing externally" off, and save the JSON in
    `grafana/dashboards/<name>.json` (a unique `uid`, datasource uid `prometheus`, `tempo` or `loki`).
 2. Alert rules go in `grafana/alerting/*.yaml` (Grafana's file provisioning format), each with a `runbook_url`
-   annotation pointing at a runbook section below or in `docs/runbooks/`.
+   annotation pointing at its runbook in `runbooks/<alert uid>.md`.
 3. Restart: `docker compose restart lgtm`, or `../dev.sh down && ../dev.sh up`.
 
 Grafana does not save UI edits to provisioned dashboards; change the file.
 
 ## Runbooks
 
-The example SLO: 99.5% of a service's requests answer without a 5xx over 30 days (error budget 0.5%). Both alerts
-are multi-window burn-rate alerts on the 5xx ratio of `http.server.request.duration`.
+The example SLOs, per service over 30 days: availability, 99.5% of requests answer without a 5xx; latency, 99% of
+requests answer within 0.5 s. Each has a fast-burn (page) and a slow-burn (ticket) multi-window alert, and each alert's
+`runbook_url` points at its runbook here:
 
-<a id="availability-fast-burn"></a>
-
-### Availability SLO fast burn
-
-Over 14.4x the budget rate over both the last hour and the last 5 minutes: about 2% of the month's budget gone in an
-hour, and still happening.
-
-1. Open the RED dashboard for the service in the alert's `service_name` label: which routes return 5xx, since when.
-2. From the error ratio panel, follow an exemplar or search Tempo for the service with `status=error` to find a
-   failing trace; its logs are linked by `trace_id`.
-3. Check what the service depends on (database, other services) and recent changes; fix forward or roll back.
-
-<a id="availability-slow-burn"></a>
-
-### Availability SLO slow burn
-
-Over 6x the budget rate over both the last 6 hours and the last 30 minutes: about 5% of the budget gone in 6 hours.
-Not urgent, but the budget runs out within days.
-
-1. On the RED dashboard, find the routes with a steady 5xx share and when it started.
-2. Look for a pattern in their traces and logs (one dependency, one input shape, one deployment).
-3. Open a change to fix it; note the decision in the project's `CLAUDE.md` SLO table if the SLO itself is wrong.
+| Alert | Runbook |
+|-------|---------|
+| Availability SLO fast burn | [runbooks/availability-fast-burn.md](runbooks/availability-fast-burn.md) |
+| Availability SLO slow burn | [runbooks/availability-slow-burn.md](runbooks/availability-slow-burn.md) |
+| Latency SLO fast burn | [runbooks/latency-fast-burn.md](runbooks/latency-fast-burn.md) |
+| Latency SLO slow burn | [runbooks/latency-slow-burn.md](runbooks/latency-slow-burn.md) |
