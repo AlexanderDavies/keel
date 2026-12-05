@@ -11,6 +11,7 @@ the folder): hexagonal architecture, DDD, resilience, observability and TDD on r
 | Skills (path-scoped to the component's folder) | see the section map | The server rules, loaded when Claude works on files in the component's folder, through `.claude/rules/<folder>/` |
 | Skill (user-run) | `/keel-spring-boot:scaffold` | Creates the component's folder (default `server/`) via `keel add-component` and runs its gate |
 | Skill (model-invoked) | `keel-spring-boot:wire-postgres` | Loaded by `/keel-core:add-component` once a Postgres component is wired to the server: points the server at it (datasource, app role, Flyway-owned schema) |
+| Skill (model-invoked) | `keel-spring-boot:wire-otel` | Loaded by `/keel-core:add-component` once the server sends telemetry to a keel-otel component: proves a request's trace and `http.server.request.duration` reach the backend, then sets the endpoint port, resource attributes and the semantic-convention HTTP metric |
 | Skill | `/keel-spring-boot:refresh` | Refreshes each component's `CLAUDE.md` and `.claude/rules/<folder>/` blocks after a Keel release |
 | Agent | `keel-spring-boot:implementer` | Implements plan tasks touching the component's folder, preloading architecture, domain-model and testing and loading the other server skills when relevant; reports DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT |
 | Agent | `keel-spring-boot:reviewer` | Reviews server diffs against the guides and the change's scenarios, per task or at Definition of Done |
