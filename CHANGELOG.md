@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-12-05
 
 ### keel-core
 - `change-spec`: only the user approves a spec. A user who waives brainstorming's questions has not waived sign-off;
