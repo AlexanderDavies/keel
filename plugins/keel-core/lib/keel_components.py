@@ -212,8 +212,11 @@ def _check_shared(root: Path, comps: Dict[str, str], known: Dict[str, dict], nam
         raise keel_scaffold.ScaffoldError(f"`{name}` is not a shared component")
 
 
-def record_shared(root: Path, shared_folder: str, clients: List[str]) -> List[str]:
-    """Append clients to a shared folder's list ([] = just the component); returns the clients added."""
+def record_shared(root: Path, shared_folder: str, clients: List[str], assets: Optional[Path] = None) -> List[str]:
+    """Append clients to a shared folder's list ([] = just the component); returns the clients added.
+
+    Then re-renders the shared folder's Keel-owned blocks from the record (files only, no Docker). `assets` is the
+    shared stack's assets/component; by default it is looked up from the component's plugin."""
     root = Path(root)
     values = keel_scaffold.load_values(root)
     comps, known = components(root), stacks(root)
@@ -231,6 +234,9 @@ def record_shared(root: Path, shared_folder: str, clients: List[str]) -> List[st
     current.extend(added)
     values["shared"] = recorded
     (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    assets = assets or keel_scaffold.stack_assets(keel_scaffold.CORE_ROOT, comps[shared_folder])
+    if assets is not None:
+        keel_scaffold.upgrade(root, keel_scaffold.component_sources(root, shared_folder, Path(assets)))
     return added
 
 

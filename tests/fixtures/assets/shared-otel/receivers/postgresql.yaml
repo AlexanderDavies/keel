@@ -1,0 +1,9 @@
+postgresql/{{component}}:
+  endpoint: host.docker.internal:{{port_postgres}}
+  transport: tcp
+  username: {{client_monitor_role}}
+  password: local-only-monitor
+  databases: [{{client_database}}]
+  collection_interval: 15s
+  tls:
+    insecure: true
