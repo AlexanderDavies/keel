@@ -156,7 +156,26 @@ class AddComponentTests(TempDirTest):
         sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
         project = json.loads((root / ".keel/project.json").read_text())
         self.assertEqual(project["stacks"]["api"],
-                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
+                                                           "otel": "keel-spring-boot:wire-otel"}})
+
+    def test_server_telemetry_defaults(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        yml = (root / "api/src/main/resources/application.yml").read_text()
+        endpoint = "${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}"
+        for signal in ("metrics", "traces", "logs"):
+            self.assertIn("%s/v1/%s" % (endpoint, signal), yml)
+        self.assertNotIn("url: ${OTLP_HTTP_URL", yml)
+        self.assertIn("service.name: ${OTEL_SERVICE_NAME:api}", yml)
+        self.assertIn("service.namespace: orders", yml)
+        self.assertNotIn("service.name: ${spring.application.name}", yml)
+        self.assertIn("base-time-unit: seconds", yml)
+        self.assertNotIn("percentiles-histogram", yml)
+        for meter in ("http.server.requests", "http.server.request.duration"):
+            self.assertIn("%s: 5ms,10ms,25ms,50ms,75ms,100ms,250ms,500ms,750ms,1s,2500ms,5s,7500ms,10s" % meter, yml)
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["stacks"]["api"]["wires"]["otel"], "keel-spring-boot:wire-otel")
 
     def test_stack_facts_render_nested_strings(self):
         root = self.project()
@@ -588,7 +607,7 @@ class RealServerComponentTests(TempDirTest):
                            "opentelemetry-exporter-otlp", "opentelemetry-logback-appender-1.0"):
             self.assertIn(dependency, build)
         config = (SPRING_ASSETS / "skeleton/src/main/resources/application.yml").read_text()
-        self.assertIn("${OTLP_HTTP_URL:http://localhost:4318}/v1/traces", config)
+        self.assertIn("${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/traces", config)
 
     def test_server_component_is_up_to_date_after_scaffold(self):
         sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
@@ -682,7 +701,8 @@ class ComponentFolderTests(TempDirTest):
         self.assertIn("server/", sc.blocks(rules)["server-rules"])
         project = json.loads(project_path.read_text())
         self.assertEqual(project["stacks"]["server"],
-                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
+                                                           "otel": "keel-spring-boot:wire-otel"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertFalse([line for line in report if "missing" in line or "needs migration" in line], report)
 
@@ -706,7 +726,8 @@ class ComponentFolderTests(TempDirTest):
         sc.add_component(root, "db", "keel-postgres@keel", PG_ASSETS, dict(VALUES))
         project = json.loads(project_path.read_text())
         self.assertEqual(project["stacks"]["server"],
-                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres"}})
+                         {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
+                                                           "otel": "keel-spring-boot:wire-otel"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertEqual(kc.candidates(root, "db"), [("server", "keel-spring-boot:wire-postgres")])
         kc.record_wiring(root, "db", "server")

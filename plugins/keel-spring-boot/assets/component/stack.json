@@ -1,1 +1,1 @@
-{"component": "server", "kind": "spring-boot", "source_dir": "server", "ports": {"http": 8080}, "wires": {"postgres": "keel-spring-boot:wire-postgres"}}
+{"component": "server", "kind": "spring-boot", "source_dir": "server", "ports": {"http": 8080}, "wires": {"postgres": "keel-spring-boot:wire-postgres", "otel": "keel-spring-boot:wire-otel"}}
