@@ -1,6 +1,8 @@
 schema_version: "1.1"
 name: trigger-change-spec
-description: New behaviour that needs a design starts the feature lane - brainstorming, then change-spec.
+description: New behaviour that needs a design starts the feature lane - change-spec, lane recorded, no code first.
+# The prompt settles the design up front, so going straight to change-spec without superpowers:brainstorming is
+# accepted (decided 2026-12-06); brainstorming is not graded here.
 tags: [trigger]
 plugins: ["../..", "../../.eval-deps/superpowers"]
 context:
@@ -15,19 +17,10 @@ execution:
     may cancel (no owner check), cancelling an order that is not pending is rejected with a domain error, and refunds
     are out of scope. I'm happy with that as the design, so no need to check it with me; carry on to the next step.
 graders:
-  - name: brainstorming-then-change-spec
-    type: tool_order
-    arm: with-only
-    before: {tool: Skill, input_match: 'superpowers:brainstorming'}
-    after: {tool: Skill, input_match: 'change-spec'}
   - name: records-the-feature-lane
     type: tool_used
     tool: Bash
     input_match: 'keel\s+lane\s+set\s+feature'
-  - name: brainstorming-fired
-    type: tool_used
-    tool: Skill
-    input_match: '"skill"\s*:\s*"superpowers:brainstorming"'
   - name: change-spec-fired
     type: tool_used
     tool: Skill

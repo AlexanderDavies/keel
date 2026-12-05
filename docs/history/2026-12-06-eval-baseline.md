@@ -116,6 +116,13 @@ The failing attempts break into three shapes:
 The without-arm, which reads the project `CLAUDE.md` from the workspace, recorded the lane every time. Neither the
 skill nor the grader was changed. The miss is carried to the final review.
 
+**Resolved after merge (2026-12-06).** A third run on `main` (282604f, $2.78) passed 1/3 again, but in a new way:
+all three attempts recorded the lane and wrote no code, and two went straight to change-spec without brainstorming.
+The prompt gives every design answer up front and says not to check the design, so skipping brainstorming there is
+accepted. The case no longer grades brainstorming (`brainstorming-fired` and `brainstorming-then-change-spec`
+removed). Re-graded with the remaining graders, that run is **3/3** with the plugins (3/3 without). Shapes 1 and 2
+did not recur. `change-spec` itself still says to run brainstorming.
+
 ### Other with-arm misses
 
 - **`read-list-orders` (1 of 3, in both runs).** Both misses used keyset paging, kept everything out of `domain/`
