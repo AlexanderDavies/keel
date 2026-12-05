@@ -16,23 +16,28 @@ processors:
   # First in every pipeline: refuses data before the Collector runs out of memory.
   memory_limiter:
     check_interval: 1s
-    limit_percentage: 80
-    spike_limit_percentage: 20
+    limit_mib: 512
+    spike_limit_mib: 128
   # Fills resource attributes the app did not set from OTEL_RESOURCE_ATTRIBUTES (deployment.environment.name=local).
   resource_detection:
     detectors: [env]
     override: false
-  # The backstop behind the app's own redaction: masks secrets by key and emails, bearer tokens and card numbers by
-  # value, in attributes and log bodies.
+  # The backstop behind the app's own redaction: masks secret-named keys (the last segment of the key, so
+  # `http.request.header.authorization` too) and, by value, emails, bearer tokens and card numbers (Visa, Mastercard,
+  # Amex, Discover prefixes and lengths), in attributes and log bodies. `silent` adds no attribute that would split
+  # metric series.
   redaction:
     allow_all_keys: true
     blocked_key_patterns:
-      - '(?i)^(authorization|cookie|set-cookie|password|passwd|secret|token|api[._-]?key)$'
+      - '(?i)(^|[._-])(authorization|cookie|set-cookie|password|passwd|secret|token|api[._-]?key)$'
     blocked_values:
       - '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
       - '(?i)bearer\s+[A-Za-z0-9._~+/=-]+'
-      - '\b(?:\d[ -]?){12,18}\d\b'
-    summary: info
+      - '\b4\d{3}(?:[ -]?\d{4}){3}(?:\d{3})?\b'
+      - '\b(?:5[1-5]\d{2}|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)(?:[ -]?\d{4}){3}\b'
+      - '\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b'
+      - '\b(?:6011|65\d{2})(?:[ -]?\d{4}){3}\b'
+    summary: silent
   batch: {}
 
 exporters:
