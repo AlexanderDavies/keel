@@ -22,8 +22,5 @@ that is taken). Call it `<folder>` below.
 4. Run `keel-specs check` from the project root → OK.
 5. Commit: `git add -A && git commit -m "feat: add <folder> component"`.
 6. `keel checkpoint --phase "product design" --step "<folder> added" --next "<next component or first feature>" --note "Scaffolded <folder>/ with keel-otel; compose and collector.yaml valid."`
-7. Run alone (not from `/keel-core:add-component`, which asks this itself): if `keel wiring candidates <folder>`
-   lists components (`<client> <wire skill>`, or `(receiver)` for infrastructure), ask with `AskUserQuestion`:
-   **Wire all components** (name them), **Choose components** (`multiSelect`), **Just the component**. Record with
-   `keel wiring record <folder> --all`, `--to <client>` once per chosen client, or `--none`, and follow
-   `/keel-core:add-component` for the wire skills and commits that follow. With no candidates, stop.
+7. Run alone (not from `/keel-core:add-component`): if `keel wiring candidates <folder>` lists components, offer the
+   wiring question as in `/keel-core:add-component`; otherwise stop.

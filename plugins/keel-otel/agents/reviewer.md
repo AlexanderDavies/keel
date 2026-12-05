@@ -86,7 +86,7 @@ breaks (skill and section).
 | 6 | Semantic conventions | Convention names and UCUM units (`http.*`, `db.*`, `messaging.*`); `http.route` templates, not raw paths; no invented name where one exists |
 | 7 | Propagation | W3C `traceparent`/`baggage` across HTTP and message headers; the outbox stores `traceparent`; no PII or secrets in baggage |
 | 8 | Sampling | Parent-based; 100% locally; production head ratio plus Collector `tail_sampling` keeping errors and slow traces; no SLO from sampled spans |
-| 9 | Cardinality | No user ids, emails, entity ids, raw URLs, query strings or messages as metric attributes; exemplars reach traces |
+| 9 | Cardinality | No user ids, emails, entity ids, raw URLs, query strings or messages as metric attributes; traces reached by exemplars where the exporter records them, else by Tempo search |
 | 10 | RED and USE | Services measured by rate, errors (5xx) and duration from histograms; resources by utilisation, saturation, errors |
 | 11 | Logs | Every record carries `trace_id`/`span_id`; severity matches the outcome; no payloads, bodies, headers or tokens |
 | 12 | Redaction | Apps redact at source (allow-listed attributes, ids not content); the Collector's `redaction` is a backstop and never loosened |

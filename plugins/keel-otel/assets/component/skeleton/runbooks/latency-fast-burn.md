@@ -8,8 +8,9 @@ within 0.5 s) gone in an hour. Severity: page.
 
 1. Open the RED dashboard for the service in the alert's `service_name` label: "p95 duration by route" shows which
    routes are slow.
-2. Follow an exemplar on the duration panel to a slow trace in Tempo and find the span that takes the time (a query, a
-   call to another service, a lock).
+2. In Grafana → Explore → Tempo, search by the service's `service.name` and the slow route's `http.route`
+   over the alert's time window, sorted by duration; open a slow trace and find the span that takes the time (a
+   query, a call to another service, a lock).
 3. Check the database's metrics (`postgresql_*`) and recent changes; fix forward or roll back.
 
 ## Notes
