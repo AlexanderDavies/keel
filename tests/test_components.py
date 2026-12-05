@@ -311,6 +311,19 @@ class SharedWiringTests(unittest.TestCase):
         ])
         self.assertEqual(kc.candidates(self.root, "obs"), [])
 
+    def test_candidates_skip_deleted_folders(self):
+        self.project(self.ALL, shared={"obs": ["api"]})
+        (self.root / "worker").rmdir()
+        self.assertEqual(kc.candidates(self.root, "obs"), [("orders-db", "(receiver)")])
+        comps = {"obs": "keel-otel@keel", "billing-db": "keel-postgres@keel"}
+        self.project(["billing-db"], components=comps)
+        (self.root / "obs").rmdir()
+        self.assertEqual(kc.candidates(self.root, "billing-db"), [])
+
+    def test_shared_lists_drop_non_strings(self):
+        self.project(self.ALL, shared={"obs": ["api", 3, None], "x": "nope"})
+        self.assertEqual(kc.shared(self.root), {"obs": ["api"]})
+
     def test_state_lines_shared_just_the_component(self):
         self.project(self.ALL, shared={"obs": []})
         self.assertEqual(kc.state_lines(self.root)[:2], [
@@ -337,9 +350,32 @@ class SharedWiringTests(unittest.TestCase):
         rest = run("wiring", "record", "obs", "--all")
         self.assertEqual(rest.stdout, "CLIENT worker \u2192 obs\n", rest.stderr)
         self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db", "worker"]})
+        again = run("wiring", "record", "api", "--to", "obs")
+        self.assertEqual((again.returncode, again.stdout), (0, "`api` is already a client of `obs`\n"), again.stderr)
+        nothing = run("wiring", "record", "obs", "--all")
+        self.assertEqual((nothing.returncode, nothing.stdout), (0, "no new clients for `obs`\n"), nothing.stderr)
+        none_now = run("wiring", "record", "obs", "--none")
+        self.assertEqual(none_now.returncode, 1)
+        self.assertIn("`obs` already has clients: api, orders-db, worker", none_now.stdout)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db", "worker"]})
         refused = run("wiring", "record", "api", "--all")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("not a shared component", refused.stdout)
+
+    def test_cli_shared_all_without_candidates(self):
+        self.project(["obs"], components={"obs": "keel-otel@keel"})
+        keel = str(ROOT / "plugins" / "keel-core" / "bin" / "keel")
+        done = subprocess.run([sys.executable, keel, "wiring", "record", "obs", "--all", "--root", str(self.root)],
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout),
+                         (0, "RECORDED obs: just the component (no components to wire)\n"), done.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": []})
+
+    def test_record_shared_none_refused_with_clients(self):
+        self.project(self.ALL, shared={"obs": ["api"]})
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_shared(self.root, "obs", [])
+        self.assertIn("`obs` already has clients: api", str(caught.exception))
 
 
 if __name__ == "__main__":
