@@ -135,8 +135,9 @@ class SkillTests(unittest.TestCase):
 
 
 SPRING = PLUGINS / "keel-spring-boot"
-NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres"}
+NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres", "wire-otel"}
 WIRE_FIXTURE = ROOT / "tests" / "fixtures" / "wire-postgres"
+OTEL_FIXTURE = ROOT / "tests" / "fixtures" / "wire-otel"
 
 
 class SpringBootTests(unittest.TestCase):
@@ -275,6 +276,42 @@ class SpringBootTests(unittest.TestCase):
                                 ("include '**/*.sql', '**/*.sql.conf'", gradle)):
             self.assertIn(needle, text, needle)
             self.assertIn(needle, fixture, needle)
+
+    def test_wire_otel_skill_matches_fixture(self):
+        skill = SPRING / "skills/wire-otel/SKILL.md"
+        self.assertTrue(skill.exists())
+        text = skill.read_text()
+        self.assertTrue(frontmatter(skill)["description"].startswith("Use when"))
+        self.assertLessEqual(len(text.splitlines()), 150)
+        files = sorted(p.name for p in OTEL_FIXTURE.rglob("*") if p.is_file())
+        for name in ("build.gradle", "application.yml", "CLAUDE.md", "ObservabilityConfig.java",
+                     "TelemetryWiringIntegrationTest.java"):
+            self.assertIn(name, files)
+        for name in files:
+            self.assertIn(name, text, name)
+        for needle in ("keel wiring record", "ports.obs.otlp_http", "OpenTelemetryServerRequestObservationConvention",
+                       "grafana/otel-lgtm:0.42.0", "deployment.environment.name: local", "tests/fixtures/wire-otel/"):
+            self.assertIn(needle, text, needle)
+        gradle = (OTEL_FIXTURE / "api/build.gradle").read_text()
+        fixture_lines = {line.strip() for line in gradle.splitlines()}
+        deps = re.findall(r"(?m)^\s*((?:implementation|runtimeOnly|testImplementation) .*?)\s*$", text)
+        self.assertGreaterEqual(len(deps), 1)
+        for dep in deps:
+            self.assertTrue(dep in fixture_lines, dep)
+        self.assertIn("testImplementation 'org.testcontainers:testcontainers-grafana'", fixture_lines)
+        test = next(OTEL_FIXTURE.rglob("TelemetryWiringIntegrationTest.java")).read_text()
+        for needle in ('LgtmStackContainer("grafana/otel-lgtm:0.42.0")', "Duration.ofSeconds(30)",
+                       "http_server_request_duration_seconds_count", 'le=\\"0.5\\"', "/api/traces/",
+                       'SERVICE = "api"', 'service_name=\\""', "X-Trace-Id"):
+            self.assertIn(needle, test, needle)
+        yml = (OTEL_FIXTURE / "api/src/main/resources/application.yml").read_text()
+        self.assertEqual(yml.count("${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}"), 3)
+        for needle in ("service.name: ${OTEL_SERVICE_NAME:api}", "deployment.environment.name: local",
+                       "service.version:"):
+            self.assertIn(needle, yml, needle)
+        config = next(OTEL_FIXTURE.rglob("ObservabilityConfig.java")).read_text()
+        self.assertIn("new OpenTelemetryServerRequestObservationConvention()", config)
+        self.assertIn("../obs", (OTEL_FIXTURE / "api/CLAUDE.md").read_text())
 
     def test_references_linked_from_skills_exist(self):
         for path in [f for plugin in plugin_dirs() for f in skill_files(plugin)]:
