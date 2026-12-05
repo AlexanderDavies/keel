@@ -367,7 +367,7 @@ class SharedQuestionTests(unittest.TestCase):
 
     def test_shared_question_wording(self):
         text = self.skill("keel-core", "add-component")
-        for needle in ("Wire all components", "Choose components", "Just the component", "Send telemetry to",
+        for needle in ("Wire all components", "Choose components", "Just the component", "Send telemetry to", "Not now",
                        "--all", "(receiver)"):
             self.assertIn(needle, text, needle)
         self.assertIn("/keel-otel:refresh", self.skill("keel-core", "upgrade"))

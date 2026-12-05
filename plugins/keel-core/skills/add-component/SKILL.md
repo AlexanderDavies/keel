@@ -30,14 +30,19 @@ A project can hold several components of one stack (two databases, two servers),
    `keel suggest-component --plugin <plugin id>` and ask again.
 6. Ask about the wiring. Run `keel wiring candidates <folder>`; each line is `<partner> <wire-skill>`, and the skill
    is `(receiver)` for infrastructure the Collector scrapes. For a non-shared folder its one-to-one candidates come
-   first, then any shared folder it could send to. With no output, go to step 7 and record `--none`.
+   first, then any shared folder it could send to. `candidates` marks no shared folder: a partner is shared when its
+   line in `keel state` shows `clients:`. With no output, go to step 7 and record `--none`.
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.
-   - The shared folder (`obs`) just added: one question with **Wire all components** (name every candidate),
-     **Choose components** (`multiSelect`, one option per candidate), **Just the component**.
+   - A shared folder just added: one question with **Wire all components** (name every candidate),
+     **Choose components** (`multiSelect`, at most 4 candidates; with more, the user types the folders in Other),
+     **Just the component**.
    - Any other component while the shared folder exists: a question with **Send telemetry to `<shared>`** and
      **Not now**. Put it in the same `AskUserQuestion` call as the one-to-one question, as two objects in `questions`.
+     **Not now** records nothing for the shared half (send it later with `keel wiring record <c> --to <shared>`); the
+     one-to-one half follows its own answer: `--none` for Just the component, the wire skill for Wire to <partner>.
+     Do the one-to-one wiring and its commit first, then the shared record and its commit.
 7. Record the answer.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; that is the end, with no
      second commit.
@@ -52,4 +57,5 @@ A project can hold several components of one stack (two databases, two servers),
      or a Postgres added before its monitor role exists, prints `ERROR …`: report it, do not retry.
    - Commit the record (`git add -A && git commit -m "feat: send telemetry from <clients> to <shared>"`). For each
      chosen client whose skill is not `(receiver)`, load that wire skill, run its gates and commit it as its own
-     commit. Receivers need nothing more: the record's commit covers them.
+     commit. Receivers need nothing more: the record's commit covers them. Then checkpoint as the one-to-one path does:
+     `keel checkpoint --phase "product design" --step "<shared> wired to <clients>" --next "<next component or first feature>" --note "<what changed>; gates green."`
