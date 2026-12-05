@@ -82,10 +82,23 @@ class PostgresComponentTests(unittest.TestCase):
     def test_stack_facts_recorded_rendered(self):
         self.add("orders-db")
         stack = self.project()["stacks"]["orders-db"]
-        self.assertEqual(stack["roles"], {"owner": "order_hub_owner", "app": "order_hub_app"})
+        self.assertEqual(stack["roles"], {"owner": "order_hub_owner", "app": "order_hub_app",
+                                          "monitor": "order_hub_monitor"})
         self.assertEqual(stack["timeouts"]["idle_in_transaction"], "10s")
         self.assertEqual(stack["database"], "order_hub")
         self.assertEqual(stack["kind"], "postgres")
+
+    def test_monitor_role_recorded(self):
+        self.add("orders-db")
+        self.assertEqual(self.project()["stacks"]["orders-db"]["roles"]["monitor"], "order_hub_monitor")
+
+    def test_roles_script_creates_monitor(self):
+        self.add("orders-db")
+        sql = (self.root / "orders-db/initdb/01-roles.sql").read_text()
+        self.assertIn("CREATE ROLE order_hub_monitor LOGIN PASSWORD 'local-only-monitor'", sql)
+        self.assertIn("GRANT pg_monitor TO order_hub_monitor", sql)
+        grants = re.findall(r"GRANT\b[^;]*\bTO order_hub_monitor\b", sql)
+        self.assertEqual(grants, ["GRANT pg_monitor TO order_hub_monitor"])
 
     def test_schema_overview_edits_survive_upgrade(self):
         # The schema overview is the project's to fill: it sits outside the Keel-owned block.

@@ -1,9 +1,12 @@
 -- Local development only: passwords are not secrets. Runs once as the bootstrap superuser (postgres) in the
--- application database. Neither role below is a superuser.
+-- application database. No role below is a superuser.
 -- {{app_name_sql}}_owner owns the database and schemas and runs Flyway; {{app_name_sql}}_app is what the server
--- connects as (DML only, no DDL, no access to Flyway's history table).
+-- connects as (DML only, no DDL, no access to Flyway's history table); {{app_name_sql}}_monitor is what the telemetry
+-- Collector scrapes as (pg_monitor only, no other grants).
 CREATE ROLE {{app_name_sql}}_owner LOGIN PASSWORD 'local-only-owner';
 CREATE ROLE {{app_name_sql}}_app LOGIN PASSWORD 'local-only-app';
+CREATE ROLE {{app_name_sql}}_monitor LOGIN PASSWORD 'local-only-monitor';
+GRANT pg_monitor TO {{app_name_sql}}_monitor;
 
 ALTER DATABASE {{app_name_sql}} OWNER TO {{app_name_sql}}_owner;
 ALTER SCHEMA public OWNER TO {{app_name_sql}}_owner;
