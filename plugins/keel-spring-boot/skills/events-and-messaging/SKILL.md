@@ -47,17 +47,21 @@ One processor per `(event, side effect)`. Optional side effects catch, log, coun
 effects propagate and rely on redelivery or the outbox. A rollout flag per processor when needed (§17.2).
 
 ### 11.3 Headers
-Trace id and actor travel as headers through orchestrator → processor → publisher; payloads carry ids +
-status.
+Trace context (W3C `traceparent`) and actor travel as headers through orchestrator → processor → publisher;
+payloads carry ids + status. No PII in headers or baggage.
 
 ### 11.4 Transactional outbox
-Insert the payload into `outbox` in the same transaction; a scheduled poller (§12) publishes and deletes.
+Insert the payload and the current `traceparent` into `outbox` in the same transaction; a scheduled poller (§12)
+publishes under that stored context, so the consumer continues the producer's trace, and deletes. Example and the
+general rules: `keel-otel:telemetry` (propagation, span links for batch consumers).
 
 ### 11.5 Kafka conventions
 - Topics `<app>.<domain>.<event>`, defined only in `queue/create-topics.sh`.
 - **Key by the entity whose ordering matters**; never by a value derived from sensitive content.
 - **Avro values** with `.avsc` in `src/main/avro/`, **registered by CI** (no producer auto-registration);
   string keys; registry behind the standard serdes and one `schema.registry.url`.
-- Typed `KafkaTemplate<String, YourRecord>` from your own producer config.
+- Typed `KafkaTemplate<String, YourRecord>` from your own producer config, with observation on
+  (`spring.kafka.template.observation-enabled` and `spring.kafka.listener.observation-enabled`) so `traceparent`
+  rides in the record headers.
 - At-least-once; idempotent consumers; exhausted retries → `<app>.<domain>.dlq`.
 - Keys and headers carry routing data only. Shortest sufficient retention.
