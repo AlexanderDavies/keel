@@ -86,7 +86,8 @@ def shared(root: Path) -> Dict[str, List[str]]:
     found = _values(root).get("shared")
     if not isinstance(found, dict):
         return {}
-    return {folder: list(clients) for folder, clients in found.items() if isinstance(clients, list)}
+    return {folder: [client for client in clients if isinstance(client, str)]
+            for folder, clients in found.items() if isinstance(clients, list)}
 
 
 def is_shared(facts: dict) -> bool:
@@ -205,21 +206,27 @@ def _check_folder(root: Path, comps: Dict[str, str], name: str) -> None:
         raise keel_scaffold.ScaffoldError(f"`{name}` is a component but its folder is missing")
 
 
+def _check_shared(root: Path, comps: Dict[str, str], known: Dict[str, dict], name: str) -> None:
+    _check_folder(root, comps, name)
+    if not is_shared(known.get(name, {})):
+        raise keel_scaffold.ScaffoldError(f"`{name}` is not a shared component")
+
+
 def record_shared(root: Path, shared_folder: str, clients: List[str]) -> List[str]:
     """Append clients to a shared folder's list ([] = just the component); returns the clients added."""
     root = Path(root)
     values = keel_scaffold.load_values(root)
     comps, known = components(root), stacks(root)
-    _check_folder(root, comps, shared_folder)
-    mine = known.get(shared_folder, {})
-    if not is_shared(mine):
-        raise keel_scaffold.ScaffoldError(f"`{shared_folder}` is not a shared component")
+    _check_shared(root, comps, known, shared_folder)
+    mine = known[shared_folder]
     for client in clients:
         _check_folder(root, comps, client)
         if client_skill(mine, known.get(client, {})) is None:
             raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
     recorded = shared(root)
     current = recorded.setdefault(shared_folder, [])
+    if not clients and current:
+        raise keel_scaffold.ScaffoldError(f"`{shared_folder}` already has clients: {', '.join(current)}")
     added = [folder for folder in comps if folder in clients and folder not in current]
     current.extend(added)
     values["shared"] = recorded
@@ -264,14 +271,22 @@ def _run(args: argparse.Namespace) -> int:
 def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) -> int:
     folder, clients = args.folder, []
     if args.all:
-        clients = [partner for partner, _ in candidates(root, folder)] if is_shared(known.get(folder, {})) else []
+        _check_shared(root, components(root), known, folder)
+        clients = [partner for partner, _ in candidates(root, folder)]
+        if not clients and shared(root).get(folder):
+            print(f"no new clients for `{folder}`")
+            return 0
     elif args.partner:
         folder, client = (folder, args.partner) if is_shared(known.get(folder, {})) else (args.partner, folder)
         clients = [client]
     added = record_shared(root, folder, clients)
     for client in added:
         print(f"CLIENT {client} \u2192 {folder}")
-    if not added and not shared(root).get(folder):
+    if args.all and not clients:
+        print(f"RECORDED {folder}: just the component (no components to wire)")
+    elif args.partner and not added:
+        print(f"`{clients[0]}` is already a client of `{folder}`")
+    elif not clients:
         print(f"RECORDED {folder}: just the component")
     return 0
 
