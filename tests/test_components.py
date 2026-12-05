@@ -186,5 +186,161 @@ class WiringTests(unittest.TestCase):
         self.assertNotEqual(run("wiring", "record", "worker", "--to", "orders-db").returncode, 0)
 
 
+class SharedWiringTests(unittest.TestCase):
+    OTEL = "keel-spring-boot:wire-otel"
+    PG = "keel-spring-boot:wire-postgres"
+    ALL = ["api", "worker", "orders-db", "billing-db", "obs"]
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def project(self, folders, components=None, **values):
+        (self.root / ".keel").mkdir(exist_ok=True)
+        server = {"kind": "spring-boot", "wires": {"postgres": self.PG, "otel": self.OTEL}}
+        base = {
+            "components": components or {"obs": "keel-otel@keel", "api": "keel-spring-boot@keel",
+                                         "worker": "keel-spring-boot@keel", "orders-db": "keel-postgres@keel"},
+            "stacks": {"obs": {"kind": "otel", "role": "shared",
+                               "receivers": {"postgres": "receivers/postgresql.yaml"},
+                               "client_label": "telemetry to"},
+                       "api": dict(server), "worker": dict(server),
+                       "orders-db": {"kind": "postgres"}, "billing-db": {"kind": "postgres"},
+                       "web": {"kind": "web"}},
+        }
+        base.update(values)
+        (self.root / ".keel" / "project.json").write_text(json.dumps(base))
+        for folder in folders:
+            (self.root / folder).mkdir(exist_ok=True)
+
+    def saved(self):
+        return json.loads((self.root / ".keel" / "project.json").read_text())
+
+    def test_client_skill(self):
+        self.project(self.ALL)
+        known = kc.stacks(self.root)
+        self.assertTrue(kc.is_shared(known["obs"]))
+        self.assertFalse(kc.is_shared(known["api"]))
+        self.assertEqual(kc.client_skill(known["obs"], known["api"]), self.OTEL)
+        self.assertEqual(kc.client_skill(known["obs"], known["orders-db"]), "(receiver)")
+        self.assertIsNone(kc.client_skill(known["obs"], known["web"]))
+        self.assertIsNone(kc.client_skill(known["obs"], known["obs"]))
+
+    def test_shared_candidates_for_obs(self):
+        self.project(self.ALL)
+        self.assertEqual(kc.candidates(self.root, "obs"),
+                         [("api", self.OTEL), ("worker", self.OTEL), ("orders-db", "(receiver)")])
+
+    def test_shared_candidates_skip_clients(self):
+        self.project(self.ALL, shared={"obs": ["worker"]})
+        self.assertEqual(kc.candidates(self.root, "obs"), [("api", self.OTEL), ("orders-db", "(receiver)")])
+
+    def test_candidates_for_component_added_after_obs(self):
+        comps = {"obs": "keel-otel@keel", "api": "keel-spring-boot@keel", "worker": "keel-spring-boot@keel",
+                 "orders-db": "keel-postgres@keel", "billing-db": "keel-postgres@keel"}
+        self.project(self.ALL, components=comps, wiring={"orders-db": "api"}, shared={"obs": ["api", "orders-db"]})
+        self.assertEqual(kc.candidates(self.root, "billing-db"), [("worker", self.PG), ("obs", "(receiver)")])
+        self.assertEqual(kc.candidates(self.root, "worker"), [("billing-db", self.PG), ("obs", self.OTEL)])
+        self.assertEqual(kc.candidates(self.root, "api"), [])  # wired one-to-one and already a client
+
+    def test_one_to_one_never_offers_shared(self):
+        self.project(self.ALL)
+        self.assertEqual(kc.candidates(self.root, "api"), [("orders-db", self.PG), ("obs", self.OTEL)])
+        for folder, partner in [("api", "obs"), ("obs", "api"), ("orders-db", "obs"), ("obs", None)]:
+            with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+                kc.record_wiring(self.root, folder, partner)
+            self.assertIn("shared", str(caught.exception))
+        self.assertNotIn("wiring", self.saved())
+
+    def test_record_shared_all_none_and_refusals(self):
+        self.project(self.ALL, app_name="demo")
+        self.assertEqual(kc.record_shared(self.root, "obs", []), [])
+        self.assertEqual(self.saved()["shared"], {"obs": []})
+        self.assertEqual(kc.record_shared(self.root, "obs", ["orders-db", "api"]), ["api", "orders-db"])
+        self.assertEqual(kc.record_shared(self.root, "obs", ["api", "worker", "worker"]), ["worker"])
+        saved = self.saved()
+        self.assertEqual(saved["shared"], {"obs": ["api", "orders-db", "worker"]})
+        self.assertEqual(saved["app_name"], "demo")
+        self.assertEqual(kc.candidates(self.root, "obs"), [])
+        for folder, clients, reason in [("ghost", [], "not a component"),
+                                        ("obs", ["ghost"], "not a component"),
+                                        ("api", ["worker"], "not a shared component"),
+                                        ("obs", ["obs"], "cannot be a client"),
+                                        ("obs", ["billing-db"], "not a component")]:
+            with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+                kc.record_shared(self.root, folder, clients)
+            self.assertIn(reason, str(caught.exception))
+        (self.root / "worker").rmdir()
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_shared(self.root, "obs", ["worker"])
+        self.assertIn("folder is missing", str(caught.exception))
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db", "worker"]})
+
+    def test_record_shared_refuses_client_without_skill(self):
+        comps = {"obs": "keel-otel@keel", "web": "keel-other@keel"}
+        self.project(["obs", "web"], components=comps)
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_shared(self.root, "obs", ["web"])
+        self.assertIn("cannot be a client", str(caught.exception))
+        self.assertNotIn("shared", self.saved())
+
+    def test_record_shared_refuses_missing_shared_folder(self):
+        self.project(["api"])
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_shared(self.root, "obs", ["api"])
+        self.assertIn("folder is missing", str(caught.exception))
+
+    def test_client_of_shared_keeps_one_to_one(self):
+        self.project(self.ALL, wiring={"orders-db": "api"})
+        kc.record_shared(self.root, "obs", ["api", "orders-db"])
+        self.assertEqual(self.saved()["wiring"], {"orders-db": "api"})
+        kc.record_wiring(self.root, "worker", None)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db"]})
+
+    def test_state_lines_shared_and_missing_client(self):
+        self.project(self.ALL, wiring={"orders-db": "api"}, shared={"obs": ["api", "orders-db", "worker"]})
+        (self.root / "worker").rmdir()
+        self.assertEqual(kc.state_lines(self.root), [
+            "`obs/` keel-otel@keel (otel), clients: api, orders-db",
+            "`api/` keel-spring-boot@keel (spring-boot), wired to `orders-db/`, telemetry to `obs/`",
+            "`worker/` keel-spring-boot@keel (spring-boot), telemetry to `obs/`",
+            "`orders-db/` keel-postgres@keel (postgres), wired to `api/`, telemetry to `obs/`",
+        ])
+        self.assertEqual(kc.candidates(self.root, "obs"), [])
+
+    def test_state_lines_shared_just_the_component(self):
+        self.project(self.ALL, shared={"obs": []})
+        self.assertEqual(kc.state_lines(self.root)[:2], [
+            "`obs/` keel-otel@keel (otel), just the component",
+            "`api/` keel-spring-boot@keel (spring-boot)",
+        ])
+
+    def test_cli_shared(self):
+        self.project(self.ALL)
+        keel = str(ROOT / "plugins" / "keel-core" / "bin" / "keel")
+
+        def run(*args):
+            return subprocess.run([sys.executable, keel, *args, "--root", str(self.root)],
+                                  capture_output=True, text=True)
+
+        listed = run("wiring", "candidates", "obs")
+        self.assertEqual(listed.stdout, f"api {self.OTEL}\nworker {self.OTEL}\norders-db (receiver)\n", listed.stderr)
+        none = run("wiring", "record", "obs", "--none")
+        self.assertEqual((none.returncode, none.stdout), (0, "RECORDED obs: just the component\n"), none.stderr)
+        one = run("wiring", "record", "api", "--to", "obs")
+        self.assertEqual((one.returncode, one.stdout), (0, "CLIENT api \u2192 obs\n"), one.stderr)
+        other = run("wiring", "record", "obs", "--to", "orders-db")
+        self.assertEqual(other.stdout, "CLIENT orders-db \u2192 obs\n", other.stderr)
+        rest = run("wiring", "record", "obs", "--all")
+        self.assertEqual(rest.stdout, "CLIENT worker \u2192 obs\n", rest.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "orders-db", "worker"]})
+        refused = run("wiring", "record", "api", "--all")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not a shared component", refused.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

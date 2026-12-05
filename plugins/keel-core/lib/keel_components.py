@@ -1,4 +1,4 @@
-"""Read the project's components map (.keel/project.json `components`, `stacks`, `wiring`)."""
+"""Read the project's components map (.keel/project.json `components`, `stacks`, `wiring`, `shared`)."""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +25,7 @@ def components(root: Path) -> Dict[str, str]:
 
 
 def stacks(root: Path) -> Dict[str, dict]:
-    """Component folder -> stack facts ({"kind", "wires"?}); {} when absent."""
+    """Component folder -> stack facts ({"kind", "wires"?, "role"?, ...}); {} when absent."""
     found = _values(root).get("stacks")
     if not isinstance(found, dict):
         return {}
@@ -52,15 +52,26 @@ def _wiring_note(wiring: object, folder: str) -> str:
     return ", just the component" if folder in wiring else ""
 
 
+def _clients_note(root: Path, clients: List[str]) -> str:
+    present = [client for client in clients if (root / client).is_dir()]
+    return ", clients: " + ", ".join(present) if present else ", just the component"
+
+
 def state_lines(root: Path) -> List[str]:
     """One line per component, for the session-start state."""
+    root = Path(root)
     wiring = _values(root).get("wiring")
-    facts = stacks(root)
+    facts, recorded = stacks(root), shared(root)
+    comps = components(root)
     lines = []
-    for folder, plugin_id in components(root).items():
+    for folder, plugin_id in comps.items():
         kind = facts.get(folder, {}).get("kind")
         label = f"`{folder}/` {plugin_id}" + (f" ({kind})" if kind else "")
-        lines.append(label + _wiring_note(wiring, folder))
+        note = _clients_note(root, recorded[folder]) if folder in recorded else _wiring_note(wiring, folder)
+        for owner in comps:
+            if folder in recorded.get(owner, []):
+                note += f", {facts.get(owner, {}).get('client_label', 'client of')} `{owner}/`"
+        lines.append(label + note)
     return lines
 
 
@@ -70,8 +81,35 @@ def wiring(root: Path) -> Dict[str, Optional[str]]:
     return dict(found) if isinstance(found, dict) else {}
 
 
+def shared(root: Path) -> Dict[str, List[str]]:
+    """Recorded shared wiring: shared folder -> client folders ([] = just the component); {} when absent."""
+    found = _values(root).get("shared")
+    if not isinstance(found, dict):
+        return {}
+    return {folder: list(clients) for folder, clients in found.items() if isinstance(clients, list)}
+
+
+def is_shared(facts: dict) -> bool:
+    return facts.get("role") == "shared"
+
+
 def _is_server(facts: dict) -> bool:
-    return isinstance(facts.get("wires"), dict)
+    return isinstance(facts.get("wires"), dict) and not is_shared(facts)
+
+
+def _is_infrastructure(facts: dict) -> bool:
+    return not _is_server(facts) and not is_shared(facts)
+
+
+def client_skill(shared_facts: dict, client_facts: dict) -> Optional[str]:
+    """How a component connects to a shared one: a server's wire skill, "(receiver)" for infrastructure, or None."""
+    kind = shared_facts.get("kind")
+    if _is_server(client_facts):
+        return client_facts["wires"].get(kind)
+    receivers = shared_facts.get("receivers")
+    if _is_infrastructure(client_facts) and isinstance(receivers, dict) and client_facts.get("kind") in receivers:
+        return "(receiver)"
+    return None
 
 
 def _wired_servers(recorded: dict) -> set:
@@ -85,6 +123,24 @@ def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
     mine = known.get(folder)
     if mine is None:
         return []
+    recorded = shared(root)
+    found = []
+    if is_shared(mine):
+        for partner in components(root):
+            skill = client_skill(mine, known.get(partner, {}))
+            if skill and partner not in recorded.get(folder, []) and (root / partner).is_dir():
+                found.append((partner, skill))
+        return found
+    found = _one_to_one_candidates(root, folder, known, mine)
+    for partner in components(root):
+        theirs = known.get(partner, {})
+        skill = client_skill(theirs, mine) if is_shared(theirs) else None
+        if skill and folder not in recorded.get(partner, []) and (root / partner).is_dir():
+            found.append((partner, skill))
+    return found
+
+
+def _one_to_one_candidates(root: Path, folder: str, known: Dict[str, dict], mine: dict) -> List[Tuple[str, str]]:
     recorded = wiring(root)
     taken = _wired_servers(recorded)
     found = []
@@ -102,7 +158,7 @@ def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
     for partner in components(root):
         theirs = known.get(partner, {})
         skill = mine["wires"].get(theirs.get("kind"))
-        if skill and not _is_server(theirs) and not recorded.get(partner) and (root / partner).is_dir():
+        if skill and _is_infrastructure(theirs) and not recorded.get(partner) and (root / partner).is_dir():
             found.append((partner, skill))
     return found
 
@@ -113,10 +169,10 @@ def record_wiring(root: Path, folder: str, partner: Optional[str]) -> None:
     values = keel_scaffold.load_values(root)
     comps, known, recorded = components(root), stacks(root), wiring(root)
     for name in (folder, partner):
-        if name is not None and name not in comps:
-            raise keel_scaffold.ScaffoldError(f"`{name}` is not a component of this project")
-        if name is not None and not (root / name).is_dir():
-            raise keel_scaffold.ScaffoldError(f"`{name}` is a component but its folder is missing")
+        if name is not None:
+            _check_folder(root, comps, name)
+            if is_shared(known.get(name, {})):
+                raise keel_scaffold.ScaffoldError(f"`{name}` is a shared component: record its clients with record_shared")
     taken = _wired_servers(recorded)
     if partner is None:
         if recorded.get(folder) or folder in taken:
@@ -142,6 +198,35 @@ def record_wiring(root: Path, folder: str, partner: Optional[str]) -> None:
     (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _check_folder(root: Path, comps: Dict[str, str], name: str) -> None:
+    if name not in comps:
+        raise keel_scaffold.ScaffoldError(f"`{name}` is not a component of this project")
+    if not (root / name).is_dir():
+        raise keel_scaffold.ScaffoldError(f"`{name}` is a component but its folder is missing")
+
+
+def record_shared(root: Path, shared_folder: str, clients: List[str]) -> List[str]:
+    """Append clients to a shared folder's list ([] = just the component); returns the clients added."""
+    root = Path(root)
+    values = keel_scaffold.load_values(root)
+    comps, known = components(root), stacks(root)
+    _check_folder(root, comps, shared_folder)
+    mine = known.get(shared_folder, {})
+    if not is_shared(mine):
+        raise keel_scaffold.ScaffoldError(f"`{shared_folder}` is not a shared component")
+    for client in clients:
+        _check_folder(root, comps, client)
+        if client_skill(mine, known.get(client, {})) is None:
+            raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
+    recorded = shared(root)
+    current = recorded.setdefault(shared_folder, [])
+    added = [folder for folder in comps if folder in clients and folder not in current]
+    current.extend(added)
+    values["shared"] = recorded
+    (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return added
+
+
 def _register(sub: "argparse._SubParsersAction") -> None:
     cmd = sub.add_parser("wiring", help="wiring candidates and the recorded wiring answer")
     actions = cmd.add_subparsers(dest="wiring_action", required=True)
@@ -152,6 +237,7 @@ def _register(sub: "argparse._SubParsersAction") -> None:
     target = record.add_mutually_exclusive_group(required=True)
     target.add_argument("--to", dest="partner", help="the partner folder")
     target.add_argument("--none", action="store_true", help="just the component, wired to nothing")
+    target.add_argument("--all", action="store_true", help="a shared component: record every candidate as a client")
     for each in (found, record):
         each.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
 
@@ -162,6 +248,9 @@ def _run(args: argparse.Namespace) -> int:
         for partner, skill in candidates(root, args.folder):
             print(f"{partner} {skill}")
         return 0
+    known = stacks(root)
+    if args.all or is_shared(known.get(args.folder, {})) or is_shared(known.get(args.partner, {})):
+        return _run_shared(root, args, known)
     record_wiring(root, args.folder, None if args.none else args.partner)
     if args.none:
         print(f"RECORDED {args.folder}: just the component")
@@ -169,6 +258,21 @@ def _run(args: argparse.Namespace) -> int:
         first_is_server = _is_server(stacks(root).get(args.folder, {}))
         database, server = (args.partner, args.folder) if first_is_server else (args.folder, args.partner)
         print(f"WIRED {database} \u2192 {server}")
+    return 0
+
+
+def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) -> int:
+    folder, clients = args.folder, []
+    if args.all:
+        clients = [partner for partner, _ in candidates(root, folder)] if is_shared(known.get(folder, {})) else []
+    elif args.partner:
+        folder, client = (folder, args.partner) if is_shared(known.get(folder, {})) else (args.partner, folder)
+        clients = [client]
+    added = record_shared(root, folder, clients)
+    for client in added:
+        print(f"CLIENT {client} \u2192 {folder}")
+    if not added and not shared(root).get(folder):
+        print(f"RECORDED {folder}: just the component")
     return 0
 
 
