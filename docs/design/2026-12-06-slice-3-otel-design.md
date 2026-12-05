@@ -1,7 +1,7 @@
 # Slice 3, part 2: keel-otel and shared wiring — Design
 
 - **Date:** 2026-12-06
-- **Status:** Draft
+- **Status:** Approved 2026-12-06
 - **Builds on:** `main` at 90012bd (Slice 3 part 1: component foundation and `keel-postgres`),
   `docs/design/2026-12-05-slice-3-foundation-and-postgres-design.md`
 - **Source material:** the Spring Boot `observability` skill and skeleton (OTLP export already in place); the Templates
@@ -214,15 +214,18 @@ generated receivers block in `obs/collector.yaml`.
 
 ## Spike first
 
-Before the skills are written, check against real images and the Spring Boot version in the skeleton:
-(a) the HTTP server metric name the Spring Boot component emits today, and whether Spring Boot 4 can emit the
-semantic-convention `http.server.request.duration` instead; the proof test, dashboard and alert queries use whichever
-the app emits, and practice 6 prefers the convention if it is available without a custom observation convention;
-(b) which query APIs (Tempo, Prometheus, Loki) the Testcontainers Grafana LGTM module exposes, and the module's
-coordinates for the skeleton's Testcontainers version; (c) the Collector container reaching a Postgres component's
-allocated host port through `host.docker.internal` on macOS and Linux; (d) how a compose health check waits on the
-Collector, whose image has no shell. Findings go in `docs/history/<date>-slice-3-otel-spike.md` and adjust this design
-before the plan.
+Ran 2026-12-06: [docs/history/2026-12-06-slice-3-otel-spike.md](../history/2026-12-06-slice-3-otel-spike.md). What it
+settles here:
+- `wire-otel` declares Spring's `OpenTelemetryServerRequestObservationConvention` as a bean, so the server emits the
+  semantic-convention `http.server.request.duration`; the proof test, dashboard and alerts query that name.
+- The proof test uses `org.testcontainers:testcontainers-grafana` (version from the Testcontainers BOM) and its
+  `LgtmStackContainer` Tempo and Prometheus URLs.
+- The Collector reaches infrastructure through `host.docker.internal` with `host-gateway`; the Linux run is the
+  Docker e2e in CI.
+- `dev.sh up` waits on the Collector through the `otel-lgtm` service's health check, which calls the Collector's
+  health-check port and Grafana's health API; the Collector service itself has no health check.
+- Pinned tags at design time: `otel/opentelemetry-collector-contrib:0.166.0`, `grafana/otel-lgtm:0.42.0`; exporter
+  name `otlp_http`; the CI job runs `otelcol-contrib validate`.
 
 ## Review focus for the plan
 
@@ -240,5 +243,4 @@ The likeliest ways this breaks for a user, for the plan to pin with tests:
 - Exact Collector-contrib and `otel-lgtm` tags (latest stable at build time, pinned exactly).
 - Skill boundaries within `keel-otel` inside the 150-line `SKILL.md` budget.
 - Redaction patterns beyond the three named; dashboard panel layout.
-- Whether the Collector health wait uses a sidecar or the health-check port from the host.
 - Wording of the questions.
