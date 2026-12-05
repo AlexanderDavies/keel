@@ -176,6 +176,9 @@ class AddComponentTests(TempDirTest):
             self.assertIn("%s: 5ms,10ms,25ms,50ms,75ms,100ms,250ms,500ms,750ms,1s,2500ms,5s,7500ms,10s" % meter, yml)
         project = json.loads((root / ".keel/project.json").read_text())
         self.assertEqual(project["stacks"]["api"]["wires"]["otel"], "keel-spring-boot:wire-otel")
+        # Fail-open must hold even when the shell exports the standard variable: test properties outrank it.
+        ping = (root / "api/src/integrationTest/java/com/example/orders/PingIntegrationTest.java").read_text()
+        self.assertIn('"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:1"', ping)
 
     def test_stack_facts_render_nested_strings(self):
         root = self.project()

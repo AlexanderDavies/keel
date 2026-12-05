@@ -24,16 +24,18 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.grafana.LgtmStackContainer;
 
 /**
- * Proves the wiring to obs: one request's trace reaches Tempo as {@code service.name} "api", and
- * its {@code http.server.request.duration} histogram reaches Prometheus with the {@code le="0.5"}
- * bucket the obs latency alerts query. Export is batched, so each signal is polled for at most 30
- * s.
+ * Proves the wiring to obs: one request's trace reaches Tempo under this service's {@code
+ * service.name}, and its {@code http.server.request.duration} histogram reaches Prometheus with the
+ * {@code le="0.5"} bucket the obs latency alerts query. Export is batched, so the signals are
+ * polled for at most 30 s.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TelemetryWiringIntegrationTest {
 
   private static final String SERVICE = "api";
   private static final Duration TIMEOUT = Duration.ofSeconds(30);
+  private static final Duration POLL = Duration.ofMillis(500);
+  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
   private static final String COUNT =
       "http_server_request_duration_seconds_count{service_name=\"" + SERVICE + "\"}";
   private static final String BUCKET =
@@ -58,12 +60,19 @@ class TelemetryWiringIntegrationTest {
 
   private final HttpClient http = HttpClient.newHttpClient();
 
+  /** When the bounded wait ends ({@link System#nanoTime()}); no request outlives it. */
+  private long deadline;
+
+  /** The Tempo trace, kept once found. */
+  private String trace;
+
   @LocalServerPort int port;
 
   @Test
   void ping_reachesTempoAndPrometheusAsThisService() {
-    HttpResponse<String> ping = send("http://localhost:" + port + "/v1/ping");
-    assertThat(ping).isNotNull();
+    HttpResponse<String> ping =
+        send("http://localhost:" + port + "/v1/ping", Duration.ofSeconds(5));
+    assertThat(ping).as("GET /v1/ping answered").isNotNull();
     assertThat(ping.statusCode()).isEqualTo(200);
     String traceId = ping.headers().firstValue("X-Trace-Id").orElseThrow();
 
@@ -74,7 +83,6 @@ class TelemetryWiringIntegrationTest {
     wanted.put("Prometheus sample for " + BUCKET, () -> prometheusHasSample(BUCKET));
     awaitAll(wanted);
 
-    String trace = send(LGTM.getTempoUrl() + "/api/traces/" + traceId).body();
     assertThat(JsonPath.<List<String>>read(trace, resource("deployment.environment.name")))
         .containsOnly("local");
     assertThat(JsonPath.<List<String>>read(trace, resource("service.version")))
@@ -86,34 +94,42 @@ class TelemetryWiringIntegrationTest {
     return "$..resource.attributes[?(@.key == '" + key + "')].value.stringValue";
   }
 
-  /** Polls until every check passes; on timeout, fails naming each one still missing. */
-  private static void awaitAll(Map<String, BooleanSupplier> wanted) {
-    long deadline = System.nanoTime() + TIMEOUT.toNanos();
+  /**
+   * Polls until every check passes; on timeout, fails naming each one still missing. Each request's
+   * timeout is cut to the time left, so the whole wait stays within the bound.
+   */
+  private void awaitAll(Map<String, BooleanSupplier> wanted) {
+    deadline = System.nanoTime() + TIMEOUT.toNanos();
     Map<String, BooleanSupplier> missing = new LinkedHashMap<>(wanted);
     while (true) {
       missing.values().removeIf(BooleanSupplier::getAsBoolean);
       if (missing.isEmpty()) {
         return;
       }
-      if (System.nanoTime() > deadline) {
+      Duration left = Duration.ofNanos(deadline - System.nanoTime());
+      if (left.isNegative() || left.isZero()) {
         fail("Missing after " + TIMEOUT.toSeconds() + " s: " + String.join("; ", missing.keySet()));
       }
-      sleep(Duration.ofMillis(500));
+      sleep(left.compareTo(POLL) < 0 ? left : POLL);
     }
   }
 
   private boolean tempoHasTrace(String traceId) {
-    HttpResponse<String> trace = send(LGTM.getTempoUrl() + "/api/traces/" + traceId);
-    if (trace == null || trace.statusCode() != 200) {
+    HttpResponse<String> found = sendWithinDeadline(LGTM.getTempoUrl() + "/api/traces/" + traceId);
+    if (found == null || found.statusCode() != 200) {
       return false;
     }
-    List<String> services = JsonPath.read(trace.body(), resource("service.name"));
-    return services.contains(SERVICE);
+    List<String> services = JsonPath.read(found.body(), resource("service.name"));
+    if (!services.contains(SERVICE)) {
+      return false;
+    }
+    trace = found.body();
+    return true;
   }
 
   private boolean prometheusHasSample(String query) {
     HttpResponse<String> result =
-        send(
+        sendWithinDeadline(
             LGTM.getPrometheusHttpUrl()
                 + "/api/v1/query?query="
                 + URLEncoder.encode(query, StandardCharsets.UTF_8));
@@ -124,11 +140,20 @@ class TelemetryWiringIntegrationTest {
     return !samples.isEmpty();
   }
 
+  /** GETs {@code url} with at most 5 s, and never past the deadline; null when out of time. */
+  private HttpResponse<String> sendWithinDeadline(String url) {
+    Duration left = Duration.ofNanos(deadline - System.nanoTime());
+    if (left.isNegative() || left.isZero()) {
+      return null;
+    }
+    return send(url, left.compareTo(REQUEST_TIMEOUT) < 0 ? left : REQUEST_TIMEOUT);
+  }
+
   /** GETs {@code url}; returns null while the backend is not answering yet. */
-  private HttpResponse<String> send(String url) {
+  private HttpResponse<String> send(String url, Duration timeout) {
     try {
       return http.send(
-          HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).build(),
+          HttpRequest.newBuilder(URI.create(url)).timeout(timeout).build(),
           HttpResponse.BodyHandlers.ofString());
     } catch (IOException e) {
       return null;

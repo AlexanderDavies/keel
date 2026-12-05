@@ -5,9 +5,10 @@ description: Use when wiring a Spring Boot component to an OpenTelemetry (keel-o
 
 # Wire a Spring Boot server to obs
 
-`<server>` is the Spring Boot folder and `<obs>` the keel-otel folder (usually `obs`). `keel wiring record <server>
---to <obs>` has already run (from `/keel-core:add-component`); if `keel state` does not show `<server>/` with
-"telemetry to `<obs>/`", run it first. This is an ordinary reviewed change, done test-first, on the current branch.
+`<server>` is the Spring Boot folder and `<obs>` the keel-otel folder (usually `obs`).
+`keel wiring record <server> --to <obs>` has already run (from `/keel-core:add-component`); if `keel state` does not
+show `<server>/` with "telemetry to `<obs>/`", run it first. This is an ordinary reviewed change, done test-first,
+on the current branch.
 
 Read the facts from `.keel/project.json`, never guess them:
 
@@ -19,6 +20,9 @@ Read the facts from `.keel/project.json`, never guess them:
 | `<grafana>` | `ports.<obs>.grafana` | `3000` |
 | `<image>` | `stacks.<obs>.backend_image` | `grafana/otel-lgtm:0.42.0` |
 | `<pkg>` | `base_pkg` | `com.example.orders` |
+
+If `ports.<obs>` is absent, stop and report that `<obs>` was not added through `keel add-component`: never invent
+its ports.
 
 The ports are allocated per machine (the next free one when a default is taken), so never assume `4318`: each server
 follows its own project's recorded port. A worked example (`api` wired to `obs`, app `orders`) is in Keel's
@@ -47,15 +51,17 @@ Write `<server>/src/integrationTest/java/<pkg path>/TelemetryWiringIntegrationTe
   and outranks an exported shell variable. The 1 s step (default 10 s) keeps the wait short.
 - Send one `GET /v1/ping` (`java.net.http.HttpClient`); take the trace id from the `X-Trace-Id` response header (the
   skeleton's `CorrelationFilter` sets it to the OpenTelemetry trace id).
-- Poll every 500 ms, for at most `Duration.ofSeconds(30)`, until all of these hold; on timeout fail with
-  `Missing after 30 s: ` and the name of every check still missing:
+- Poll every 500 ms, for at most `Duration.ofSeconds(30)`, until all of these hold; each request's timeout is
+  the lesser of 5 s and the time left, so the bound is hard. On timeout fail with `Missing after 30 s: ` and the name
+  of every check still missing:
   - Tempo: `getTempoUrl()` + `/api/traces/<trace id>` answers 200 and
     `$..resource.attributes[?(@.key == 'service.name')].value.stringValue` contains `<server>`;
   - Prometheus: `getPrometheusHttpUrl()` + `/api/v1/query?query=` (URL-encoded)
     `http_server_request_duration_seconds_count{service_name="<server>"}` has a non-empty `data.result`;
   - the same for `http_server_request_duration_seconds_bucket{service_name="<server>", le="0.5"}`: the bucket
     `obs`'s latency alerts query (it also proves the `slo` buckets bind).
-- Then the trace's resource has `deployment.environment.name` = `local` and a `service.version` that is set (no `@`).
+- Then the trace found (kept from the Tempo check) has a resource with `deployment.environment.name` = `local`
+  and a `service.version` that is set (no `@`).
 - Select by the `service_name` label only; never test for exemplars (Boot's OTLP meter registry sends none).
 
 `com.jayway.jsonpath.JsonPath` comes with `spring-boot-starter-test`. Run `./gradlew integrationTest` in `<server>`:
@@ -100,15 +106,16 @@ tasks.named('processResources') {
 ```
 
 An older server (`service.name: ${spring.application.name}`, endpoints on `OTLP_HTTP_URL` alone) lacks the rest;
-make it match the skeleton: `service.name:
-${OTEL_SERVICE_NAME:<server>}`, `service.namespace: <app>`, the nested endpoint default above,
-`base-time-unit: seconds`, the `slo` buckets (with units) on both `http.server.requests` and
+make it match the skeleton: `service.name: ${OTEL_SERVICE_NAME:<server>}`, `service.namespace: <app>`, the nested
+endpoint default above, `base-time-unit: seconds`, the `slo` buckets (with units) on both `http.server.requests` and
 `http.server.request.duration`, and no `percentiles-histogram`.
 
 ## 4. Green
 
 `./gradlew check` in `<server>` → `BUILD SUCCESSFUL` (Java 25 and a running Docker). Run it in the background and
-read the result. `PingIntegrationTest` still points OTLP at a closed port and passes: telemetry fails open. If
+read the result. `PingIntegrationTest.java` still points OTLP at a closed port and passes: telemetry fails open. Its
+`properties` set both `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTLP_HTTP_URL` to `http://localhost:1` (a test property
+outranks an exported shell variable); an older server's sets only `OTLP_HTTP_URL`: add the other. If
 `spotlessCheck` fails, run `./gradlew spotlessApply` and check again.
 
 ## 5. Notes and commit
