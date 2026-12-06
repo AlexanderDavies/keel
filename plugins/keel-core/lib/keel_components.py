@@ -103,13 +103,60 @@ def _is_infrastructure(facts: dict) -> bool:
 
 
 def client_skill(shared_facts: dict, client_facts: dict) -> Optional[str]:
-    """How a component connects to a shared one: a server's wire skill, "(receiver)" for infrastructure, or None."""
+    """How a component connects to a shared one: a server's wire skill, "(receiver)" for infrastructure or another
+    shared component whose kind the shared stack has a receiver for, or None."""
     kind = shared_facts.get("kind")
     if _is_server(client_facts):
         return client_facts["wires"].get(kind)
     receivers = shared_facts.get("receivers")
-    if _is_infrastructure(client_facts) and isinstance(receivers, dict) and client_facts.get("kind") in receivers:
+    if isinstance(receivers, dict) and client_facts.get("kind") in receivers:
         return "(receiver)"
+    return None
+
+
+PLUGIN_FACTS = ("receivers", "client_alerts")
+
+
+def _with_plugin_facts(facts: dict, assets: Optional[Path]) -> dict:
+    merged = dict(facts)
+    if assets is None:
+        return merged
+    try:
+        plugin = keel_scaffold.stack_facts(assets)
+    except keel_scaffold.ScaffoldError:
+        return merged
+    merged.update({key: plugin[key] for key in PLUGIN_FACTS if key in plugin})
+    return merged
+
+
+def shared_stack_facts(root: Path, folder: str) -> dict:
+    """A shared folder's recorded facts with `receivers` and `client_alerts` from its plugin's stack.json when the
+    plugin's assets are found (so a record from before the plugin added a receiver still offers it); the record
+    alone otherwise."""
+    root = Path(root)
+    plugin_id = components(root).get(folder)
+    assets = keel_scaffold.stack_assets(keel_scaffold.CORE_ROOT, plugin_id) if plugin_id else None
+    return _with_plugin_facts(stacks(root).get(folder, {}), assets)
+
+
+def _known(root: Path) -> Dict[str, dict]:
+    """stacks(root), with each shared folder's facts from shared_stack_facts."""
+    return {folder: shared_stack_facts(root, folder) if is_shared(facts) else facts
+            for folder, facts in stacks(root).items()}
+
+
+def owner_of(known: Dict[str, dict], a: str, b: str) -> Optional[Tuple[str, str]]:
+    """(owner, client) for two folders: the shared one when only one is shared; between two shared ones, the one whose
+    `receivers` lists the other's kind; None otherwise. `known` should come from shared_stack_facts for shared folders."""
+    first, second = known.get(a, {}), known.get(b, {})
+    if is_shared(first) != is_shared(second):
+        return (a, b) if is_shared(first) else (b, a)
+    if not is_shared(first) or a == b:
+        return None
+    for owner, client in ((a, b), (b, a)):
+        receivers = known[owner].get("receivers")
+        if isinstance(receivers, dict) and known[client].get("kind") in receivers:
+            return owner, client
     return None
 
 
@@ -120,23 +167,32 @@ def _wired_servers(recorded: dict) -> set:
 def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
     """(partner folder, wire skill) pairs the folder could still be wired to; existing folders only."""
     root = Path(root)
-    known = stacks(root)
+    known = _known(root)
     mine = known.get(folder)
     if mine is None:
         return []
     recorded = shared(root)
-    found = []
     if is_shared(mine):
-        for partner in components(root):
-            skill = client_skill(mine, known.get(partner, {}))
-            if skill and partner not in recorded.get(folder, []) and (root / partner).is_dir():
-                found.append((partner, skill))
-        return found
-    found = _one_to_one_candidates(root, folder, known, mine)
+        found = _client_candidates(root, folder, known, recorded)
+    else:
+        found = _one_to_one_candidates(root, folder, known, mine)
     for partner in components(root):
+        if partner == folder:
+            continue
         theirs = known.get(partner, {})
         skill = client_skill(theirs, mine) if is_shared(theirs) else None
         if skill and folder not in recorded.get(partner, []) and (root / partner).is_dir():
+            found.append((partner, skill))
+    return found
+
+
+def _client_candidates(root: Path, folder: str, known: Dict[str, dict],
+                        recorded: Dict[str, List[str]]) -> List[Tuple[str, str]]:
+    """(client folder, skill) pairs a shared folder could still record as its own clients."""
+    found = []
+    for partner in components(root):
+        skill = client_skill(known[folder], known.get(partner, {}))
+        if skill and partner not in recorded.get(folder, []) and (root / partner).is_dir():
             found.append((partner, skill))
     return found
 
@@ -223,16 +279,18 @@ def record_shared(root: Path, shared_folder: str, clients: List[str],
     values = keel_scaffold.load_values(root)
     comps, known = components(root), stacks(root)
     _check_shared(root, comps, known, shared_folder)
-    mine = known[shared_folder]
-    for client in clients:
-        _check_folder(root, comps, client)
-        skill = client_skill(mine, known.get(client, {}))
-        if skill is None:
-            raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
-        if skill == "(receiver)" and keel_scaffold.receiver_facts(known[client]) is None:
-            raise keel_scaffold.ScaffoldError(keel_scaffold.receiver_gap_message(client))
     plugin_id = comps[shared_folder]
     assets = Path(assets) if assets else keel_scaffold.stack_assets(keel_scaffold.CORE_ROOT, plugin_id)
+    mine = _with_plugin_facts(known[shared_folder], assets)
+    for client in clients:
+        _check_folder(root, comps, client)
+        client_facts = known.get(client, {})
+        skill = client_skill(mine, client_facts)
+        if skill is None:
+            raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
+        if (skill == "(receiver)" and client_facts.get("kind") == "postgres"
+                and keel_scaffold.receiver_facts(client_facts) is None):
+            raise keel_scaffold.ScaffoldError(keel_scaffold.receiver_gap_message(client))
     if assets is None:
         raise keel_scaffold.ScaffoldError(f"cannot find the assets of {plugin_id}: is the plugin installed and reloaded?")
     recorded = shared(root)
@@ -288,12 +346,14 @@ def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) ->
     folder, clients = args.folder, []
     if args.all:
         _check_shared(root, components(root), known, folder)
-        clients = [partner for partner, _ in candidates(root, folder)]
-        if not clients and shared(root).get(folder):
+        recorded = shared(root)
+        clients = [partner for partner, _ in _client_candidates(root, folder, _known(root), recorded)]
+        if not clients and recorded.get(folder):
             print(f"no new clients for `{folder}`")
             return 0
     elif args.partner:
-        folder, client = (folder, args.partner) if is_shared(known.get(folder, {})) else (args.partner, folder)
+        # Two shared folders neither of which receives the other: the `--to` folder is taken as owner, and refused.
+        folder, client = owner_of(_known(root), folder, args.partner) or (args.partner, folder)
         clients = [client]
     added, report = record_shared(root, folder, clients)
     for client in added:
