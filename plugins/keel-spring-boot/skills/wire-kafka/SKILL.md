@@ -29,13 +29,18 @@ the namespace `orders.wiring`), the package, the ports `9092` and `8081`, and `.
 
 Schemas live only in `../<kafka>/schemas`; classes are generated into `build/`, never committed, by Apache's own
 compiler at the runtime's Avro version, skipped with no `.avsc`. Then a `Delete` task clears the old output (a delete
-inside `onlyIf` escapes Gradle's up-to-date check, and the stale class survives). `maven` goes in `repositories`:
+inside `onlyIf` escapes Gradle's up-to-date check, and the stale class survives). Inside `repositories {}`:
 
 ```groovy
     maven {
         url = 'https://packages.confluent.io/maven/'
         content { includeGroup 'io.confluent' }   // Confluent's Avro serializer, nothing else
     }
+```
+
+At top level right after `repositories {}`, before `dependencies {}` (it defines `avroVersion`):
+
+```groovy
 def avroVersion = '1.12.1'
 def avroSchemas = file('../kafka/schemas')
 def avroOut = layout.buildDirectory.dir('generated/sources/avro/main')
@@ -94,15 +99,13 @@ class exists):
   `dependsOn` the broker, started in a static block. `@BeforeAll` creates `<app>.wiring.probe-sent` and its `.dlq`
   (the app never creates topics) and registers `<topic>-value` (the app never registers). A `@DynamicPropertySource`
   sets `spring.kafka.bootstrap-servers` and `spring.kafka.properties.schema.registry.url`.
-- A nested `@TestConfiguration` `@KafkaListener` on the topic throws for the key `fails` (counting deliveries) and
-  queues every other record.
+- A nested `@TestConfiguration` `@KafkaListener` throws for the key `fails` (counting) and queues the rest.
 - The app's `KafkaTemplate` sends `p-1`: it arrives with a `traceparent` header. It sends `fails`, and a raw producer
   sends the bytes `{1, 2, 3}` as `undecodable`. Reading both topics as bytes: the undecodable record is on `.dlq`
   byte for byte with `kafka_dlt-exception-fqcn` ending `DeserializationException`; `fails` is on `.dlq` with the
   same bytes as on the topic and `kafka_dlt-exception-cause-fqcn` `IllegalStateException`, after exactly 3
   deliveries.
-- Every wait is bounded by `Duration.ofSeconds(30)` (sends, the queue, the poll loop's deadline) and a timeout
-  fails with `Missing after 30 s: ` and what was missing.
+- Every wait is `Duration.ofSeconds(30)`; a timeout fails with `Missing after 30 s: ` and what was missing.
 
 Run `./gradlew integrationTest` in `<server>`: it fails (no group id, no Avro serializer yet). Keep the output.
 
@@ -136,8 +139,7 @@ is never written and the partition retries forever. Green: the test passes.
 - Add to the `## Project notes` section of `<server>/CLAUDE.md` (outside the `keel:` markers): events go through
   `../<kafka>`; topics are declared in `../<kafka>/topics.sh` and schemas live in `../<kafka>/schemas`, never here;
   the local ports, the three variables, `../dev.sh up`; three deliveries then `.dlq`; the test needs Docker.
-- `keel-specs check` from the project root → OK. Commit as the caller says (from `/keel-core:add-component`:
-  `feat: wire <server> to <kafka>`).
+- `keel-specs check` → OK. Commit as the caller says (`/keel-core:add-component`: `feat: wire <server> to <kafka>`).
 
 ## Red flags
 
@@ -146,4 +148,3 @@ is never written and the partition retries forever. Green: the test passes.
 | "Copy the `.avsc` into the server" | `../<kafka>/schemas` is the one copy; the build generates from it |
 | "Turn on `auto.register.schemas` to make the test pass" | Only `<kafka>` registers; the test registers its probe itself |
 | "`setMaxAttempts(3)` means three tries" | It counts retries: 2 retries = 3 deliveries |
-| "Sleep, then assert" | Bounded 30 s waits that name what is missing |
