@@ -17,7 +17,7 @@ domain still gets exhaustive unit tests.
 | Dependency | Container | Notes |
 |------------|-----------|-------|
 | Postgres | `PostgreSQLContainer` | Real Flyway migrations |
-| Kafka + Schema Registry | `ConfluentKafkaContainer` + registry | Real topics, Avro, consumer |
+| Kafka + Schema Registry | `KafkaContainer` (`apache/kafka:4.3.2`) + a `GenericContainer` on `confluentinc/cp-schema-registry:8.3.3`, on one `Network` | Real topics, Avro, consumer, dead letters |
 | Keycloak | Testcontainers Keycloak module | Realm import from `iam/realm/*.json`; real tokens |
 | Object storage | MinIO / LocalStack | Real SDK |
 | HTTP downstream | `WireMockContainer` | One per downstream |
@@ -76,12 +76,19 @@ class PlaceOrderIntegrationTest extends IntegrationTestBase {
 ```java
 abstract class IntegrationTestBase {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-    static final ConfluentKafkaContainer KAFKA = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.6.0");
+    static final Network NETWORK = Network.newNetwork();
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.3.2")    // org.testcontainers.kafka
+        .withNetwork(NETWORK).withListener("kafka:19092");
+    static final GenericContainer<?> REGISTRY = new GenericContainer<>("confluentinc/cp-schema-registry:8.3.3")
+        .withNetwork(NETWORK).withExposedPorts(8081)
+        .withEnv("SCHEMA_REGISTRY_HOST_NAME", "registry")
+        .withEnv("SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS", "PLAINTEXT://kafka:19092")
+        .waitingFor(Wait.forHttp("/subjects")).dependsOn(KAFKA);
     static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.0")
         .withRealmImportFile("realm/<app>-realm.json");
     static final WireMockContainer PAYMENTS = new WireMockContainer("wiremock/wiremock:3.9.1");
 
-    static { Startables.deepStart(POSTGRES, KAFKA, KEYCLOAK, PAYMENTS).join(); }
+    static { Startables.deepStart(POSTGRES, KAFKA, REGISTRY, KEYCLOAK, PAYMENTS).join(); }
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
@@ -89,6 +96,8 @@ abstract class IntegrationTestBase {
         r.add("spring.datasource.username", POSTGRES::getUsername);
         r.add("spring.datasource.password", POSTGRES::getPassword);
         r.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+        r.add("spring.kafka.properties.schema.registry.url",
+              () -> "http://" + REGISTRY.getHost() + ":" + REGISTRY.getMappedPort(8081));
         r.add("spring.security.oauth2.resourceserver.jwt.issuer-uri",
               () -> KEYCLOAK.getAuthServerUrl() + "/realms/<app>");
         r.add("app.payments.base-url", PAYMENTS::getBaseUrl);

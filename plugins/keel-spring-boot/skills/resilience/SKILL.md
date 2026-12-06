@@ -95,7 +95,7 @@ WireMock-container integration test proving 5xx → 503 and 4xx → 502 with no 
 
 | Dependency | Mechanism |
 |------------|-----------|
-| Kafka producer | `enable.idempotence=true`, `acks=all`, `retries`, `delivery.timeout.ms` |
+| Kafka producer | `enable.idempotence=true`, `acks=all`, `delivery.timeout.ms=30000` with `request.timeout.ms=10000` (delivery ≥ linger + request); failed sends propagate |
 | Kafka consumer | At-least-once; idempotent handlers; bounded retries → DLQ |
 | Postgres | Hikari timeouts + sizing; optimistic-lock retries |
 | OIDC / JWKS | Decoder timeouts, JWKS cache/refresh, **lazy/retrying init** (no boot race with the IdP) |

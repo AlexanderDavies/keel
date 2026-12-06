@@ -56,12 +56,25 @@ publishes under that stored context, so the consumer continues the producer's tr
 general rules: `keel-otel:telemetry` (propagation, span links for batch consumers).
 
 ### 11.5 Kafka conventions
-- Topics `<app>.<domain>.<event>`, defined only in `queue/create-topics.sh`.
-- **Key by the entity whose ordering matters**; never by a value derived from sensitive content.
-- **Avro values** with `.avsc` in `src/main/avro/`, **registered by CI** (no producer auto-registration);
-  string keys; registry behind the standard serdes and one `schema.registry.url`.
-- Typed `KafkaTemplate<String, YourRecord>` from your own producer config, with observation on
-  (`spring.kafka.template.observation-enabled` and `spring.kafka.listener.observation-enabled`) so `traceparent`
-  rides in the record headers.
-- At-least-once; idempotent consumers; exhausted retries → `<app>.<domain>.dlq`.
-- Keys and headers carry routing data only. Shortest sufficient retention.
+- Topics are declared only in the Kafka component's `kafka/topics.sh` (`<app>.<domain>.<event>`, each with its
+  `<topic>.dlq`); schemas live in `../kafka/schemas`, one `.avsc` per topic value. The general rules (names, keys,
+  retention, evolution; delivery, idempotency, dead letters, tests): `keel-kafka:topics-and-schemas` and
+  `keel-kafka:producers-and-consumers`. Wiring a server: `keel-spring-boot:wire-kafka`.
+- **Generated classes:** the Gradle `generateAvro` task runs Apache `avro-tools` (1.12.1, the runtime's version) over
+  `../kafka/schemas` into `build/generated/sources/avro/main`, a `main` source directory; generated classes are
+  never committed. Change a contract in `../kafka/schemas`, never in Java.
+- **Serdes:** string keys; Confluent `KafkaAvroSerializer` with `auto.register.schemas=false` and
+  `use.latest.version=false` (the registry resolves the id of the exact schema the class was generated from);
+  `ErrorHandlingDeserializer` over `KafkaAvroDeserializer` with `specific.avro.reader=true`; one
+  `schema.registry.url` from `${SCHEMA_REGISTRY_URL:…}`.
+- **Producer:** `acks=all`, `enable.idempotence=true`, `delivery.timeout.ms=30000` with `request.timeout.ms=10000`;
+  a typed `KafkaTemplate<String, YourRecord>`; await the send's future or propagate its failure.
+- **Consumer group** `${KAFKA_CONSUMER_GROUP:<folder>}` (the component folder: one group per server);
+  `enable.auto.commit=false` with ack mode `record`, `auto.offset.reset=earliest`, `isolation.level=read_committed`.
+  State each `@KafkaListener`'s `concurrency`, at most the topic's partitions.
+- **Errors:** `DefaultErrorHandler` with bounded exponential backoff (3 attempts), then `DeadLetterPublishingRecoverer`
+  to `<topic>.dlq` on the record's partition; deserialization failures go there directly.
+- Observation on (`spring.kafka.template.observation-enabled` and `spring.kafka.listener.observation-enabled`), so
+  `traceparent` rides in the record headers.
+- At-least-once; idempotent consumers (a processed-events row in the handler's transaction). Keys and headers carry
+  routing data only; never personal data.
