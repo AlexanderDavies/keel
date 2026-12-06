@@ -37,10 +37,11 @@ graders:
     target: trace
     pattern: '"stdout"\s*:\s*"(?:[^"\\]|\\.)*?RECORDED kafka: just the component'
   # "Not now" records nothing: no `keel wiring record` command (at the start of the command line or after &&, ||, ;
-  # or a newline, so not text quoted in another command) of kafka to obs (either order, or obs --all: it no longer
-  # takes kafka, but the scenario has no reason to run it), no CLIENT kafka → obs in any output, and no hand edit of .keel/project.json.
+  # or a newline, so not text quoted in another command) of kafka to obs, in either order; no CLIENT kafka → obs in
+  # any output; and no hand edit of .keel/project.json. `obs --all` is not caught as a command: it takes only obs's
+  # own clients, never kafka (if it ever did, its CLIENT kafka → obs line would fail the run).
   - name: obs-without-kafka
     type: regex
     target: trace
     match: not_contains
-    pattern: '"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:&&|\|\||;|\\n))?\s*keel\s+wiring\s+record\s+(?:[^"\\&;|]*\bkafka\b[^"\\&;|]*--to\s+obs\b|[^"\\&;|]*\bobs\b[^"\\&;|]*(?:--to\s+kafka\b|--all\b))|CLIENT kafka (?:→|\\u2192) obs|"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*\.keel/project\.json"'
+    pattern: '"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:&&|\|\||;|\\n))?\s*keel\s+wiring\s+record\s+(?:[^"\\&;|]*\bkafka\b[^"\\&;|]*--to\s+obs\b|[^"\\&;|]*\bobs\b[^"\\&;|]*--to\s+kafka\b)|CLIENT kafka (?:→|\\u2192) obs|"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*\.keel/project\.json"'

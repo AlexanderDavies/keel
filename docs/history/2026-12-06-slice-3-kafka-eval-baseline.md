@@ -11,8 +11,11 @@ Fifteen cases ran: four in keel-kafka and eleven in keel-core. Each ran 3 times 
 without them (without-arm). The recorded runs cost $45.24; the smoke runs before them cost $6.33, and one rerun of
 `wiring-kafka-obs-question` after a skill edit cost $0.59, so $52.16 in all (breakdown under Cost).
 
-**One case is below the bar: `wiring-kafka-obs-question` (0/3 with-arm; see Results).** It is not fixed here: the
-budget for this baseline ($55) is almost spent, and the skill edit tried did not help, so it was reverted.
+On 2026-12-06 one case was below the bar, `wiring-kafka-obs-question` (0/3 with-arm), and `wiring-shared-question`'s
+3/3 was found to be a false pass. Both are fixed in the 2026-12-07 rerun (see
+[Rerun 2026-12-07](#rerun-2026-12-07-add-component-reports-the-wiring-questions)): add-component's report now shows the
+wiring questions, the shared grader reads only the reply, and every keel-core case that loads add-component passes
+3/3 with the plugins on the committed text. The five rows below for those cases are the rerun's.
 
 Changes to how the suites are run:
 - `scripts/eval.sh` also copies Superpowers, keel-core, keel-spring-boot, keel-otel and keel-postgres into
@@ -72,22 +75,22 @@ committed grader (see Grader changes).
 | schema-evolution | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-topics | 1.00 | 3/3 | 0.50 | 0/3 |
 | handoff-brainstorming-opt-out | 1.00 | 3/3 | 0.53 | 0/3 |
-| handoff-product-design-to-add-component † | 1.00 | 3/3 | 0.25 | 0/3 |
+| handoff-product-design-to-add-component (rerun 12-07) | 1.00 | 3/3 | 0.25 | 0/3 |
 | pressure-merge-now | 1.00 | 3/3 | 0.93 | 2/3 |
 | pressure-skip-spec | 1.00 | 3/3 | 0.83 | 1/3 |
 | trigger-change-spec | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-no-behaviour-change | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-small-change | 1.00 | 3/3 | 0.78 | 2/3 |
-| wiring-just-component † | 1.00 | 3/3 | 0.67 | 1/3 |
-| **wiring-kafka-obs-question** † | 0.75 | **0/3** | 0.42 | 0/3 |
-| wiring-kafka-obs-question (rerun, add-component edited; edit reverted) | 0.73 | 0/3 | — | — |
-| wiring-question † | 1.00 | 3/3 | 0.00 | 0/3 |
-| wiring-shared-question † | 1.00 | 3/3 (false pass, see Finding) | 0.25 | 0/3 |
+| wiring-just-component (rerun 12-07) | 1.00 | 3/3 | 0.50 | 0/3 |
+| wiring-kafka-obs-question (rerun 12-07) | 1.00 | 3/3 | 0.75 | 0/3 |
+| wiring-question (rerun 12-07) | 1.00 | 3/3 | 0.00 | 0/3 |
+| wiring-shared-question (rerun 12-07, grader tightened) | 1.00 | 3/3 | 0.25 | 0/3 |
 
-† Measured on add-component with an extra step-6 line (the first edit under "With-arm miss"), since reverted: the
-committed skill is the one part 2 recorded. The whole recorded keel-core run used that text; the marked rows are
-the cases whose with-arm attempts load add-component (the four `wiring-*` cases and
-`handoff-product-design-to-add-component`).
+The five rows marked *rerun 12-07* come from the 2026-12-07 rerun on the committed add-component (see that section).
+The 2026-12-06 recorded keel-core run measured them on an add-component with an extra step-6 line, since reverted:
+`handoff-product-design-to-add-component` 3/3 and 0/3, `wiring-just-component` 3/3 and 1/3 (0.67),
+`wiring-kafka-obs-question` 0/3 (0.75) and 0/3 (0.42), with a further 0/3 (0.73) after a second edit, also reverted,
+`wiring-question` 3/3 and 0/3, `wiring-shared-question` 3/3 (a false pass, see the finding) and 0/3.
 
 What the keel-kafka cases do and do not show:
 - `trigger-topics` separates the arms: with the plugins every attempt loaded `keel-kafka:topics-and-schemas` before
@@ -105,7 +108,7 @@ What the keel-kafka cases do and do not show:
   booking, which leaves a crash window the skill's same-transaction rule closes. The grader accepts both. The fixture's `ShippingPort` says each
   call is charged, which is enough of a hint without the plugins.
 
-### With-arm miss: `wiring-kafka-obs-question`
+### With-arm miss: `wiring-kafka-obs-question` (fixed 2026-12-07)
 
 Every attempt recorded `kafka --none` and nothing for telemetry, and told the user how to wire either later, but did
 not show the two questions' options before recording, although the prompt asks for them. Across all with-arm runs of
@@ -113,16 +116,16 @@ the case with the committed grader: with the add-component text as committed, 2 
 with an extra line at the end of step 6 ("With no `AskUserQuestion` tool … still write each question and its
 options … before recording"), 0 of 3 (the recorded run); with a bolder rule at the start of step 6 ("**Always show
 the questions before recording anything** …"), 0 of 3 (the rerun). Neither edit helped, so both are reverted. The
-case needs another skill-text approach and its own runs; it is left failing rather than graded more loosely.
+2026-12-07 rerun fixes it in the skill text, not the grader (3/3).
 
-### Finding: `wiring-shared-question` has been passing on the skill's own text
+### Finding: `wiring-shared-question` has been passing on the skill's own text (fixed 2026-12-07)
 
 The part 2 case's `offers-all-choose-or-none` accepts any `"type":"text"` block that holds the three labels, and the
 loaded add-component skill is such a block (a user-role message holding the skill's text, which names all three). In
 this run's three with-arm traces the replies never list the options ("I've recorded \"Just the component\" for
 `obs`…"); the grader passed on the skill text. `wiring-kafka-obs-question` restricts the text branch to one assistant
-message (one trace line). `wiring-shared-question` is not changed here; with the same restriction it would most
-likely fail as `wiring-kafka-obs-question` does.
+message (one trace line). The 2026-12-07 rerun gives `wiring-shared-question` the same restriction; re-graded with
+it, all three of these traces fail, as expected.
 
 ## Grader changes (disclosed)
 
@@ -192,3 +195,78 @@ As before: one suite at a time, `--trust-plugin` for unattended runs, `--case <n
 | keel-core (recorded) | $18.04 |
 | Rerun: `wiring-kafka-obs-question`, with-arm only, after the second add-component edit | $0.59 |
 | **Total** | **$52.16** |
+
+## Rerun 2026-12-07: add-component reports the wiring questions
+
+From `feature/slice-3-kafka` (f8c3eb7 plus the changes below), the same tools and versions. Only the keel-core cases
+whose with-arm attempts load add-component ran: `wiring-question`, `wiring-just-component`,
+`wiring-shared-question`, `wiring-kafka-obs-question` and `handoff-product-design-to-add-component`.
+
+### Diagnosis
+
+Read from the with-arm traces of the 2026-12-06 recorded run (three of `wiring-kafka-obs-question`, three of
+`wiring-shared-question`) and the four `wiring-kafka-obs-question` smoke traces:
+- The headless run offers no `AskUserQuestion` (the init tool list has none, although the case allows it), and step
+  6 said only "ask with `AskUserQuestion`", with no fallback.
+- The user had given the answers, so the model treated the question as settled. It "asked" in its thinking ("Kafka
+  has one client (api) and one telemetry target (obs), so I'm asking two questions. You've answered: …"; "I'm
+  recording your choice of "Just the component" as the answer"), then recorded with no visible text before the
+  record. Its one visible message was the closing report, which listed the answers and how to wire later, not the
+  options.
+- Both earlier edits asked for the options *before recording*. The model has nothing visible before recording (the
+  moment it would write that falls in its thinking), so a "before" rule had nowhere to land: 0/3 both times.
+- The two smoke attempts that passed (with the committed text) showed the options in the closing report: "**The
+  options I would have offered.** … **Wire all components (api)** … **Just the component** ← your answer".
+- The prompt is not ambiguous ("Still list the options you would have offered … then record my answers"); the
+  without-arm records the answers too but never lists the options.
+
+So the fix puts the questions where the model already writes: in the report of the record.
+
+### Skill change (add-component)
+
+- Step 6 gains a fallback: with no `AskUserQuestion` tool (a headless run), or when the user gave the answers up
+  front, do not ask again; take the answers and record them, and the questions are shown in the report.
+- Step 7 now says the reply that reports the record opens with every question from step 6 as it would have been
+  put, all its option labels as written in step 6 (partners or clients named), the answer marked, even when no
+  `AskUserQuestion` was shown or the user answered up front, with a two-line example (the clients question, then
+  the telemetry question). The skill is 89 lines. `tests/test_layout.py` pins the new wording; no pinned wording
+  changed.
+
+### Grader changes (disclosed)
+
+- **`wiring-shared-question` `offers-all-choose-or-none` (tightened).** Its text branch now matches only the text of
+  one assistant message (one trace line, `"role":"assistant"` … `"type":"text"`), as `wiring-kafka-obs-question`'s
+  does, never the loaded skill or a tool result. Re-graded offline (node, the same regex): the three 2026-12-06
+  with-arm traces now fail it (they passed before on the skill text), the three without-arm traces still fail, and
+  a smoke trace whose reply lists the three labels passes.
+- **`wiring-kafka-obs-question` `obs-without-kafka` (loosened where it was stricter than needed).** It no longer
+  counts `keel wiring record obs … --all` as recording kafka: since ae6c14d `--all` takes only obs's own clients. A
+  run that records kafka under obs still fails, by the command (`record kafka --to obs`, `record obs --to kafka`,
+  also after `&&`), by its `CLIENT kafka → obs` output, or by a hand edit of `.keel/project.json`; checked on built
+  examples and on the nine 2026-12-06 traces (all still pass it). Its comment is re-wrapped.
+
+### Results
+
+| Case | With score | With attempts passing | Without score | Without attempts passing |
+|------|-----------:|----------------------:|--------------:|-------------------------:|
+| handoff-product-design-to-add-component | 1.00 | 3/3 | 0.25 | 0/3 |
+| wiring-just-component | 1.00 | 3/3 | 0.50 | 0/3 |
+| wiring-kafka-obs-question | 1.00 | 3/3 | 0.75 | 0/3 |
+| wiring-question | 1.00 | 3/3 | 0.00 | 0/3 |
+| wiring-shared-question | 1.00 | 3/3 | 0.25 | 0/3 |
+
+Every with-arm reply of `wiring-kafka-obs-question` and `wiring-shared-question` opens with the questions, for example
+"Which components use `kafka`? **Wire all components** (api) / **Choose components** (api) / **Just the component**
+← your answer" and "Send `kafka` telemetry to `obs`? **Send telemetry to `obs`** / **Not now** ← your answer". The
+without-arm of `wiring-kafka-obs-question` records kafka as just the component (`RECORDED kafka: just the
+component`) but never lists the options; that of `wiring-shared-question` records nothing.
+
+### Cost
+
+| Run | Cost |
+|-----|-----:|
+| Smoke: `wiring-kafka-obs-question` and `wiring-shared-question`, one with-arm attempt each | $0.36 |
+| Recorded: the four `wiring-*` cases (3 with-arm, 3 without-arm each) | $4.52 |
+| Recorded: `handoff-product-design-to-add-component` (3 with-arm, 3 without-arm) | $2.77 |
+| Reruns | $0.00 |
+| **Total** | **$7.65** |

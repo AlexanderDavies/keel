@@ -469,6 +469,12 @@ class SharedQuestionTests(unittest.TestCase):
         for needle in ("Wire all components", "Choose components", "Just the component", "Send telemetry to", "Not now",
                        "--all", "(receiver)"):
             self.assertIn(needle, text, needle)
+        # Headless runs and pre-answered questions still show every question and its options, in the report.
+        flat = " ".join(text.split())
+        for needle in ("No `AskUserQuestion` tool (a headless run), or the user gave the answers up front",
+                       "Your reply that reports it opens with every question from step 6",
+                       "all its option labels as written in step 6"):
+            self.assertIn(needle, flat, needle)
         self.assertIn("/keel-otel:refresh", self.skill("keel-core", "upgrade"))
         self.assertIn("keel-otel", self.skill("keel-core", "plan-inputs"))
         for name in ("definition-of-done", "no-behaviour-change"):
