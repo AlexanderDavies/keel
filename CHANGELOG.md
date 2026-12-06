@@ -15,11 +15,23 @@
 - The definition of done reviews every touched component's stack.
 - Upgrade note: existing projects run `/keel-core:upgrade`, which backfills `stacks` and `ports` for the existing
   `server/` component (it keeps its default ports); nothing is asked.
+- Shared wiring: `project.json` gains `shared` (`{"<shared folder>": ["<client>", ...]}`; `[]` is just the component).
+  `keel wiring record <shared> --all | --to <client> | --none`; `add-component` asks Wire all components / Choose
+  components (at most 4) / Just the component, then Send telemetry to `obs` / Not now (records nothing). `--none` now
+  commits on both paths. Recording a client rewrites only `obs/collector.yaml`; `keel upgrade` and refresh rewrite all
+  Keel blocks. A Postgres added before the monitor role existed is refused with a message.
+- Existing projects are asked nothing until they add `obs`; `keel upgrade` only changes Keel-owned blocks.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
   Postgres component.
 - Reads go through query ports and projections in `usecase/query/`; `persistence` gains persistence practices.
+- Skeleton: `service.name` is `${OTEL_SERVICE_NAME:<folder>}`, `service.namespace` the app, the endpoint
+  `${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:...}}`, explicit SLO buckets with `base-time-unit: seconds`; the
+  fail-open test also pins `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- `/keel-spring-boot:wire-otel` adds the convention bean (`http.server.request.duration`),
+  `deployment.environment.name`, `service.version` and a proof test against LGTM.
+- The architecture skill names `spring-boot-starter-restclient` where it teaches `RestClient.Builder`.
 
 ### keel-postgres (new)
 - Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner` and `<app_name_sql>_app`
@@ -28,7 +40,25 @@
 - Skills `migrations`, `schema-and-data`, `scaffold` and `refresh`, and a `reviewer` agent.
 - `dev.sh up` waits for the migrations (the idle `migrated` service).
 
+- New role `<app_name_sql>_monitor` (`pg_monitor` only, password `local-only-monitor`) for the Collector. Recreate a
+  development volume made before this change.
+
+### keel-otel (new)
+- Your own OpenTelemetry Collector (`otel/opentelemetry-collector-contrib:0.166.0`) in front of Grafana LGTM
+  (`grafana/otel-lgtm:0.42.0`) in `obs/`. Ports on 127.0.0.1, allocated: Grafana 3000, OTLP 4317 and 4318. Grafana is
+  anonymous Admin, local only; retention is one day.
+- Processors in order: `memory_limiter` (512 MiB), `resource_detection`, `redaction` (secret-named header
+  attributes, emails, brand-prefixed card numbers), `batch`; exporter `otlp_http`. Keel-owned blocks `otel-receivers`
+  and `otel-pipelines` are generated from the recorded clients (a Postgres client is scraped through its monitor role).
+- Dashboards (RED, Collector) and four burn-rate alerts (availability and latency, 99% within 0.5 s), each with a
+  runbook at `obs/runbooks/<alert>.md`. Micrometer's OTLP registry emits no exemplars, so traces are reached by Tempo
+  search.
+- Skills `telemetry`, `dashboards-and-alerts`, `scaffold` and `refresh`, and a `reviewer` agent. `dev.sh up` waits
+  for the Collector and Grafana.
+
 ### Repository
+- Evals: keel-otel suite and the keel-core `wiring-shared-question` case; baseline
+  `docs/history/2026-12-06-slice-3-otel-eval-baseline.md`.
 - Eval `trigger-change-spec` no longer requires brainstorming when the prompt settles the design up front.
 - Evals: new cases for Postgres, wiring and renamed folders, and a new baseline,
   `docs/history/2026-12-06-eval-baseline.md`. Unattended runs pass `--trust-plugin`.

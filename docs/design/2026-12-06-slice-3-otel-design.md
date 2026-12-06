@@ -1,7 +1,7 @@
 # Slice 3, part 2: keel-otel and shared wiring — Design
 
 - **Date:** 2026-12-06
-- **Status:** Approved 2026-12-06
+- **Status:** Built
 - **Builds on:** `main` at 90012bd (Slice 3 part 1: component foundation and `keel-postgres`),
   `docs/design/2026-12-05-slice-3-foundation-and-postgres-design.md`
 - **Source material:** the Spring Boot `observability` skill and skeleton (OTLP export already in place); the Templates

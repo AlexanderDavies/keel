@@ -7,6 +7,7 @@ several components of one stack (two databases, two servers), each in its own fo
 |-------|----------------|--------|----------------|
 | Spring Boot | `server` | `keel-spring-boot@keel` | `/keel-spring-boot:scaffold` |
 | Postgres | `db` | `keel-postgres@keel` | `/keel-postgres:scaffold` |
+| OpenTelemetry (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 
 ## Steps
 
@@ -27,11 +28,33 @@ several components of one stack (two databases, two servers), each in its own fo
    test against a Postgres container, the JDBC and Flyway dependencies, `application.yml` with the app and owner
    roles and the timeouts), and commits it as its own commit.
 
+   `obs` is **shared**: it has many clients, not one partner. Adding it asks **Wire all components**, **Choose
+   components** (at most four candidates; type more folders) or **Just the component**; adding a component while `obs`
+   exists asks **Send telemetry to `obs`** or **Not now** (records nothing; send later with
+   `keel wiring record <c> --to obs`). The answer is recorded in `project.json` under `shared`
+   (`{"obs": ["server", "db"]}`; `[]` means just the component) by `keel wiring record obs --all | --to <client> |
+   --none`. A server client runs `keel-spring-boot:wire-otel`; a Postgres client gets a generated Collector receiver
+   through its `<app>_monitor` role (a Postgres added before that role existed is refused with a message). Recording
+   a client rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/collector.yaml`.
+
 ## Ports
 
 Each component records its host ports in `.keel/project.json` under `ports`. The first Spring Boot component gets
 `http` 8080 and the first Postgres `postgres` 5432; each further one takes the next port no component has recorded
 (8081, 5433, …). Edit a recorded port to move a component; later allocations skip it.
+
+## What `obs` runs
+
+| Port | Default | Published on |
+|------|---------|--------------|
+| Grafana | 3000 | 127.0.0.1 |
+| OTLP gRPC / HTTP | 4317 / 4318 | 127.0.0.1 |
+
+Grafana is anonymous Admin, so it is reachable from this machine only. Retention is one day, and data goes on
+`dev.sh down`. The Collector (`obs/collector.yaml`) runs `memory_limiter` (512 MiB), `resource_detection`,
+`redaction` (secret-named header attributes, emails, brand-prefixed card numbers) then `batch`, and exports with
+`otlp_http` to Grafana LGTM. Four burn-rate alerts (availability and latency, fast and slow; latency is 99% within
+0.5 s) each link `obs/runbooks/<alert>.md`. Metrics do not carry exemplars, so find a trace by Tempo search.
 
 ## What gets written
 
@@ -51,7 +74,16 @@ Postgres, in `<folder>` (default `db`):
 | `<folder>/CLAUDE.md` | Keel block `postgres` + project-owned "Schema overview" and "Project notes" |
 | `.claude/rules/<folder>/postgres.md` | Keel block `postgres-rules`: loads on `<folder>/**` and lists the `keel-postgres` skills to load |
 
-Both stacks also add:
+OpenTelemetry, in `<folder>` (default `obs`):
+
+| Path | Owner after creation |
+|------|----------------------|
+| `<folder>/docker-compose.yml` (Collector and Grafana LGTM, pinned), `collector.yaml`, `grafana/` dashboards and alert rules, `runbooks/`, `README.md` | Project |
+| `<folder>/CLAUDE.md` | Keel block `otel` + project-owned notes |
+| `.claude/rules/<folder>/otel.md` | Keel block `otel-rules`: loads on `<folder>/**` and lists the `keel-otel` skills to load |
+| `<folder>/collector.yaml` blocks `otel-receivers`, `otel-pipelines` | Keel: generated from the recorded clients |
+
+All stacks also add:
 
 | Path | Owner after creation |
 |------|----------------------|
@@ -65,7 +97,8 @@ Both stacks also add:
 
 A project made before components could be renamed keeps `server/`, and nothing asks it anything. When it adds a
 component, Keel first records the existing components' stack facts and ports (no file changes), so the wiring
-question and port allocation see the server.
+question and port allocation see the server. Nothing is asked until the project adds `obs`, and `keel upgrade` only
+changes Keel-owned blocks.
 
 ## Customising
 
