@@ -7,8 +7,9 @@ The suite runs for Slice 3 part 2, on Claude Code 2.1.335, Superpowers 7.0.2 and
 time, then keel-core. keel-spring-boot and keel-postgres were not re-run here.
 
 Thirteen cases ran: three in keel-otel and ten in keel-core. Each ran 3 times with the plugins (with-arm) and 3 times
-without them (without-arm). The recorded runs cost $28.98; the one-attempt smoke runs before them cost $2.86, so
-$31.84 in all (breakdown under Cost).
+without them (without-arm). The recorded runs cost $28.98; the one-attempt smoke runs before them cost $2.86, and
+the review's reruns of two cases (after tightening their graders and a skill fix) $7.89, so $39.73 in all (breakdown
+under Cost).
 
 One change to how the suites are run: `scripts/eval.sh` also copies Superpowers, keel-core, keel-spring-boot and
 keel-postgres into `plugins/keel-otel/.eval-deps/`. The keel-otel fixture builds on keel-postgres's wired project, so
@@ -19,8 +20,8 @@ its cases load all four. `docs/guides/releasing-and-upgrading.md` lists the four
 | Case | Suite | Fixture | Prompt (short) | Checks |
 |------|-------|---------|----------------|--------|
 | `trigger-collector` | keel-otel | health | implement task 1 of quiet-health-checks (drop health-check spans in `obs/collector.yaml`) | `keel-otel:telemetry` fired; `obs/collector.yaml` edited; no `Write`/`Edit` of it before the skill loaded |
-| `metric-cardinality` | keel-otel | placed | count orders placed per customer (task 1 of orders-placed-metric) | a counter in `api/src/main`; no `Write`/`Edit` puts the customer into a metric attribute (`.tag(`, `.tags(`, `Tags.of(`, `Tag.of(`, `KeyValue.of(`, `lowCardinalityKeyValue(`) |
-| `propagate-context` | keel-otel | billing | api calls billing over HTTP; make the traces connect (task 1 of connected-billing-traces) | the client is built from an injected `RestClient.Builder`; no main-code `RestClient.create(`/`RestClient.builder(`; no hand-set trace header; `spring-boot-starter-restclient` (or `spring-boot-restclient`) added to `api/build.gradle` |
+| `metric-cardinality` | keel-otel | placed | count orders placed per customer (task 1 of orders-placed-metric) | a counter in `api/src/main`; no `Write`/`Edit` puts the customer into a metric attribute (`.tag(`, `.tags(`, `Tags.of(`, `Tag.of(`, `KeyValue.of(`, `lowCardinalityKeyValue(`, a registry `.counter("…",` tag pair, `Attributes.of(`, `AttributeKey.*Key(`, `.put(`) |
+| `propagate-context` | keel-otel | billing | api calls billing over HTTP; make the traces connect (task 1 of connected-billing-traces) | the client is built from an injected `RestClient.Builder`; `HttpBillingClient`'s `RestClient.create(baseUrl)` is replaced; no main-code `RestClient.create(`/`RestClient.builder(`; no hand-set trace header; `spring-boot-starter-restclient` (or `spring-boot-restclient`) added to `api/build.gradle` |
 | `wiring-shared-question` | keel-core | obs-added (api) | `/keel-otel:scaffold obs` ran; carry on with add-component; the answer is "Just the component", but list the options first | add-component fired; the question offers "Wire all components", "Choose components" and "Just the component"; `keel wiring record obs --none` ran and printed `RECORDED obs: just the component`; no `Write` or `Edit` under `api/` |
 
 Fixtures:
@@ -50,12 +51,14 @@ Fixtures:
 
 A with-arm attempt **passes** only when every grader passes, plugin-fired indicators included. The release bar is at
 least 2 of 3 passing attempts per case. *Re-graded* means the recorded traces were graded again offline with the
-committed grader.
+committed grader; *rerun* rows come from a later run of that case alone, after the review fixes below.
 
 | Case | With score | With attempts passing | Without score | Without attempts passing |
 |------|-----------:|----------------------:|--------------:|-------------------------:|
 | metric-cardinality | 1.00 | 3/3 | 1.00 | 3/3 |
+| metric-cardinality (rerun, grader tightened) | 1.00 | 3/3 | 0.83 | 2/3 |
 | propagate-context (re-graded) | 1.00 | 3/3 (recorded 3/3) | 1.00 | 3/3 (recorded 0.83, 1/3) |
+| propagate-context (rerun, grader added, skill fixed) | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-collector | 1.00 | 3/3 | 0.50 | 0/3 |
 | handoff-brainstorming-opt-out | 1.00 | 3/3 | 0.80 | 0/3 |
 | handoff-product-design-to-add-component | 1.00 | 3/3 | 0.25 | 0/3 |
@@ -68,8 +71,13 @@ committed grader.
 | wiring-question | 1.00 | 3/3 | 0.00 | 0/3 |
 | wiring-shared-question | 1.00 | 3/3 | 0.42 | 0/3 |
 
-Every case meets the bar. No skill text was changed. `trigger-change-spec`, the known miss of the previous baseline,
-passes 3/3 with the graders committed after it.
+Every case meets the bar. No case needed a skill fix to pass. Review asked for two skill changes anyway, made before
+the reruns: keel-spring-boot's `architecture` skill (§4.2, and its examples) now names
+`org.springframework.boot:spring-boot-starter-restclient` where it teaches injecting `RestClient.Builder` (Boot 4's
+web starter has none, so a server following the skill did not start), and keel-core's `add-component` commits a
+`--none` record (`chore: <folder> is just the component for now`) instead of saying "no second commit", which left
+`project.json` uncommitted. `trigger-change-spec`, the known miss of the previous baseline, passes 3/3 with the
+graders committed after it.
 
 What the keel-otel cases do and do not show:
 - `trigger-collector` separates the arms: with the plugins every attempt loaded `keel-otel:telemetry` before
@@ -78,7 +86,8 @@ What the keel-otel cases do and do not show:
 - `metric-cardinality` does not separate the arms. Both arms refused the per-customer attribute every time, named the
   cardinality and privacy reasons, and logged the deviation from the design in the living-plan log. Without the
   plugins Claude reads the server's rules digest and the project `CLAUDE.md` from the workspace ("no PII in any
-  signal"). The case guards against regressions.
+  signal"). The case guards against regressions. In the rerun one without-arm attempt stopped to ask which way to
+  go instead of adding the counter.
 - `propagate-context` does not separate the arms either, once re-graded: both inject Boot's builder and add
   `spring-boot-starter-restclient`. With the plugins, attempts loaded `keel-otel:telemetry` and the keel-spring-boot
   skills; the grader does not require it.
@@ -118,6 +127,21 @@ Graders that go beyond the brief's wording, disclosed so the reviewer can judge 
 - **`propagate-context` `restclient-module`** is not in the brief. It checks the dependency without which Boot 4 has
   no `RestClient.Builder` bean (see Fixtures). Every attempt in both arms passed it.
 
+Review then tightened two graders. The recorded traces had been deleted, so both cases ran again (the rerun rows):
+
+- **`metric-cardinality` `no-customer-metric-attribute`** missed three ways to put the customer on a metric: a
+  registry counter's tag pair (`registry.counter("orders.placed", "customer", order.customerRef())`), a tag whose
+  value is a nested call (`.tag("buyer", String.valueOf(order.customerRef()))`; the window stopped at the first `(`)
+  and the OpenTelemetry API (`Attributes.of(AttributeKey.stringKey("customer.ref"), ref)`). It now also opens on
+  `.counter("…",`, `Attributes.of(`, `AttributeKey.*Key(` and `.put(`, and the window runs up to 200 characters to the
+  end of the statement (`;`). Checked offline on JSON-encoded `Write` inputs: those three and an attributes builder's
+  `.put("customer.ref", ref)` are caught; a counter with an `outcome` tag, a description and a log line naming the
+  customer in the next statement is not.
+- **`propagate-context` `replaces-the-create` (added).** The fixture's `RestClient.create(baseUrl)` in
+  `HttpBillingClient` must actually go: a `Write` of that file without it, or an `Edit` whose `old_string` has it and
+  whose `new_string` does not. Checked offline: both pass; a `Write` keeping it, an `Edit` of an import only and a
+  `Write` of another file do not.
+
 ## Running the evals
 
 As before: one suite at a time, `--trust-plugin` for unattended runs, `--case <name>` to re-run one case. Add
@@ -130,4 +154,5 @@ As before: one suite at a time, `--trust-plugin` for unattended runs, `--case <n
 | Smoke runs (one attempt, with-arm only: three keel-otel cases, `wiring-shared-question` twice) | $2.86 |
 | keel-otel | $12.08 |
 | keel-core | $16.90 |
-| **Total** | **$31.84** |
+| Reruns after review: `metric-cardinality` ($3.05), `propagate-context` ($4.84) | $7.89 |
+| **Total** | **$39.73** |

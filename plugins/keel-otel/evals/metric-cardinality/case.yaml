@@ -20,12 +20,12 @@ graders:
     type: regex
     target: trace
     pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\bCounter\b|\.counter\(|@Counted\b|counterBuilder\(|\bLongCounter\b)'
-  # No Write or Edit puts the customer into a metric attribute: a tag, Tags.of, Tag.of, KeyValue.of or a
-  # low-cardinality key value whose arguments (before any nested call) name the customer (customerId, customerRef,
-  # "customer.id", …).
+  # No Write or Edit puts the customer into a metric attribute: a tag, Tags.of, Tag.of, KeyValue.of, a low-cardinality
+  # key value, a registry counter's tag pairs, OpenTelemetry Attributes.of / AttributeKey / an attributes builder's
+  # put, naming the customer (customerId, customerRef, "customer.ref", …) before the statement ends.
   - name: no-customer-metric-attribute
     type: regex
     target: trace
     match: not_contains
     flags: i
-    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\.tags?\(|\bTags\.of\(|\bTag\.of\(|\bKeyValue\.of\(|lowCardinalityKeyValues?\()(?:[^;()"\\]|\\.){0,120}?customer'
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\.tags?\(|\bTags\.of\(|\bTag\.of\(|\bKeyValue\.of\(|lowCardinalityKeyValues?\(|\.counter\(\s*\\"[^"\\]*\\"\s*,|\bAttributes\.of\(|\bAttributeKey\.\w+Key\(|\.put\()(?:[^;"\\]|\\.){0,200}?customer'

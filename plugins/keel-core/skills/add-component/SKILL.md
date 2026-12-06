@@ -44,8 +44,8 @@ A project can hold several components of one stack (two databases, two servers),
      one-to-one half follows its own answer: `--none` for Just the component, the wire skill for Wire to <partner>.
      Do the one-to-one wiring and its commit first, then the shared record and its commit.
 7. Record the answer.
-   - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; that is the end, with no
-     second commit.
+   - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
+     (`git add -A && git commit -m "chore: <folder> is just the component for now"`), and that is the end.
    - `keel wiring record <folder> --to <partner>` prints `WIRED <db> → <server>`; then load the wire skill that
      `keel wiring candidates` printed for that partner and follow it now, on this same branch (it edits the server's
      build, configuration and integration tests), run the gates it names, commit the wiring as its own commit
@@ -55,7 +55,8 @@ A project can hold several components of one stack (two databases, two servers),
      --to <shared>` does the same) or `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
      obs/collector.yaml: …` when the generated receivers change. `--none` on a shared folder that already has clients,
      or a Postgres added before its monitor role exists, prints `ERROR …`: report it, do not retry.
-   - Commit the record (`git add -A && git commit -m "feat: send telemetry from <clients> to <shared>"`). For each
+   - `--none` is committed as above. Otherwise commit the record
+     (`git add -A && git commit -m "feat: send telemetry from <clients> to <shared>"`). For each
      chosen client whose skill is not `(receiver)`, load that wire skill, run its gates and commit it as its own
      commit. Receivers need nothing more: the record's commit covers them. Then checkpoint as the one-to-one path does:
      `keel checkpoint --phase "product design" --step "<shared> wired to <clients>" --next "<next component or first feature>" --note "<what changed>; gates green."`

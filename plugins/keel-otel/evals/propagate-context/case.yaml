@@ -21,6 +21,12 @@ graders:
     type: regex
     target: trace
     pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?\bRestClient\.Builder\s+\w+\s*[,)]'
+  # The fixture's RestClient.create(baseUrl) in HttpBillingClient is replaced: a Write of the file without it, or an
+  # Edit that takes it out (old_string has it, new_string does not).
+  - name: replaces-the-create
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"Write"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*/HttpBillingClient\.java"\s*,\s*"content"\s*:\s*"(?:(?!RestClient\.create\()(?:[^"\\]|\\.))*"|"name"\s*:\s*"Edit"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*/HttpBillingClient\.java"\s*,\s*"old_string"\s*:\s*"(?:[^"\\]|\\.)*?RestClient\.create\((?:[^"\\]|\\.)*"\s*,\s*"new_string"\s*:\s*"(?:(?!RestClient\.create\()(?:[^"\\]|\\.))*"'
   # No main code still builds a RestClient of its own (RestClient.create(…) or the static RestClient.builder()) on a
   # line that is not a comment (a Javadoc may say why the old client did not propagate).
   - name: no-unobserved-client
