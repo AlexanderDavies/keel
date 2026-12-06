@@ -52,7 +52,7 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 | Command | Does |
 |---------|------|
 | `keel new-project` · `add-component` · `enable-plugin` · `upgrade` | Scaffolding and Keel-owned block upgrades |
-| `keel suggest-component` · `keel wiring candidates\|record` | A free folder name for a stack; the partners a component can be wired to, and the recorded answer (one server to one database; for a shared component, `record <shared> --all\|--to\|--none`, recorded in `shared`; `record kafka --to obs` and `record obs --to kafka` both record `kafka` under `obs`) |
+| `keel suggest-component` · `keel wiring candidates\|record` | A free folder name for a stack; the partners a component can be wired to, and the recorded answer (one server to one database; for a shared component, `record <shared> --all\|--to\|--none`, recorded in `shared`; `record kafka --to obs` and `record obs --to kafka` both record `kafka` under `obs`; `--all` records only non-shared clients) |
 | `keel state` · `keel checkpoint` | Project state and session memory |
 | `keel lane set` · `keel review record` · `keel gate` | Record the lane and reviews; check the lane's steps (CI runs the same gate) |
 | `keel preference get\|set isolation` | The project's worktree-or-branch choice, asked once and then remembered |

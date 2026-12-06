@@ -36,14 +36,16 @@ A project can hold several components of one stack (two databases, two servers),
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.
-   - A shared folder just added (obs or kafka). Its own clients are the `candidates` that are not shared folders;
-     the shared folders it can report to are the others (kafka reports to obs). Three cases:
+   - A shared folder just added (obs or kafka). Its own clients are the `candidates` that are not shared folders; a
+     shared folder among them is the other shared component (kafka sends telemetry to obs). Three cases:
      own clients only: the first question below; own clients and a shared folder: one `AskUserQuestion` call with
      both questions; `candidates` lists only other shared folders (no own clients): only that question, nothing
      else to record. The first question names and offers only the own clients: **Wire all components** (name
      them), **Choose components** (`multiSelect`, at most 4 clients; with more, the user types the folders in
-     Other), **Just the component**. The second: **Send telemetry to `<obs>`** / **Not now**
-     (`keel wiring record <folder> --to <obs>`; "Not now" records nothing, no CLI call).
+     Other), **Just the component**. The second, for kafka just added: **Send telemetry to `<obs>`** / **Not now**;
+     for obs just added with kafka among its candidates: **Send `<kafka>` telemetry to `<obs>`** / **Not now**.
+     Either way yes is `keel wiring record <kafka> --to <obs>` (the same record in both orders); "Not now"
+     records nothing, no CLI call.
    - Any other component while a shared folder exists: a question with **Send telemetry to `<obs>`** (obs) or
      **Connect to `<kafka>`** (a server joining kafka) and **Not now**. Put it in the same `AskUserQuestion` call
      as the one-to-one question, as two objects in `questions`. A shared partner is any
@@ -62,9 +64,10 @@ A project can hold several components of one stack (two databases, two servers),
      build, configuration and integration tests), run the gates it names, commit the wiring as its own commit
      (`git add -A && git commit -m "feat: wire <db> to <server>"`), and
      `keel checkpoint --phase "product design" --step "<db> wired to <server>" --next "<next component or first feature>" --note "<what the wire skill changed>; gates green."`
-   - Shared: `keel wiring record <shared> --all` (only that folder's own clients), `--to <client>` (one per chosen client; `keel wiring record <client>
-     --to <shared>` does the same; between two shared folders `record <a> --to <b>` finds the owner in either order,
-     so kafka is recorded under obs) or `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
+   - Shared: `keel wiring record <shared> --all` (`--all` records only the own clients, never kafka under obs),
+     `--to <client>` (one per chosen client; `keel wiring record <client> --to <shared>` does the same; between two
+     shared folders `record <a> --to <b>` finds the owner in either order, so kafka is recorded under obs) or
+     `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
      obs/collector.yaml: …` when the generated receivers change, or `missing file <path>` when a file it rewrites is
      gone: report that line to the user. `--none` on a shared folder that already has clients, or a Postgres whose
      `roles.monitor` is not recorded, prints `ERROR …`: report it, do not retry (`keel upgrade` fills it in).
