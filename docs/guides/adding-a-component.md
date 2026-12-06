@@ -8,6 +8,7 @@ several components of one stack (two databases, two servers), each in its own fo
 | Spring Boot | `server` | `keel-spring-boot@keel` | `/keel-spring-boot:scaffold` |
 | Postgres | `db` | `keel-postgres@keel` | `/keel-postgres:scaffold` |
 | OpenTelemetry (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
+| Kafka (shared) | `kafka` | `keel-kafka@keel` | `/keel-kafka:scaffold` |
 
 ## Steps
 
@@ -39,12 +40,41 @@ several components of one stack (two databases, two servers), each in its own fo
    development volume is recreated). Recording a client rewrites only the Keel blocks `otel-receivers` and
    `otel-pipelines` in `obs/collector.yaml`.
 
+   `kafka` is shared too. Adding it asks the same first question for its clients (servers; a server client runs
+   `keel-spring-boot:wire-kafka`); adding a server while `kafka` exists asks **Connect to `kafka`** or **Not now**.
+   When `obs` also exists, adding `kafka` asks a second question in the same call, **Send telemetry to `obs`** or
+   **Not now** (records nothing). A shared component can be a client of another: the one whose stack lists the
+   other's kind in `receivers` owns the relation, so `keel wiring record kafka --to obs` and
+   `keel wiring record obs --to kafka` both record `kafka` under `shared.obs`. That gives `obs/collector.yaml` a
+   Kafka receiver (`kafka_metrics`) and two alerts in `obs/grafana/alerting/infra.yaml` (consumer lag, dead letters),
+   each linking a runbook in `kafka/runbooks/`.
+
 ## Ports
 
 Each component records its host ports in `.keel/project.json` under `ports`. The first Spring Boot component gets
 `http` 8080 and the first Postgres `postgres` 5432; each further one takes the next port no component has recorded
 (8081, 5433, …). Allocation is per project: Keel does not check what other projects on the machine use. Edit a
 recorded port to move a component; later allocations skip it. To move an `obs` port, see the keel-otel README.
+
+## What `kafka` runs
+
+| Port | Default | Published on |
+|------|---------|--------------|
+| Broker, for apps | 9092 | 127.0.0.1 |
+| Broker, for the telemetry Collector | 9094 | 127.0.0.1 |
+| Schema Registry | 8081 | 127.0.0.1 |
+
+`apache/kafka` (KRaft, one node) and `confluentinc/cp-schema-registry`, pinned exactly, plaintext and without
+authentication: local development only. `kafka/topics.sh` (project-owned) declares every topic, each with a
+`<topic>.dlq`; `kafka/schemas/` holds one Avro schema per topic value, the only copy (servers generate classes from
+it). `kafka/lib/topics-lib.sh` (Keel-owned) has the modes `check`, `list`, `apply`, `register` and `history-check`.
+`apply` never deletes a topic and exits 1 when a topic's partition count differs from the declaration; `register`
+asks the registry whether a schema is compatible before registering it. Every subject is `BACKWARD_TRANSITIVE`.
+`dev.sh up` returns only once topics and schemas are applied, and prints the failed container's last 50 log lines
+otherwise. Every volume path of the broker and registry images is mounted (a named volume or tmpfs), so
+`dev.sh down` leaves no anonymous volume. The CI job checks `topics.sh` and then each schema against its history at
+the comparison base (the PR base, or the push's `before`, or else the merge-base with `origin/<default branch>`; with
+none, it skips with a notice).
 
 ## What `obs` runs
 
@@ -87,6 +117,15 @@ OpenTelemetry, in `<folder>` (default `obs`):
 | `.claude/rules/<folder>/otel.md` | Keel block `otel-rules`: loads on `<folder>/**` and lists the `keel-otel` skills to load |
 | `<folder>/collector.yaml` blocks `otel-receivers`, `otel-pipelines` | Keel: generated from the recorded clients |
 
+Kafka, in `<folder>` (default `kafka`):
+
+| Path | Owner after creation |
+|------|----------------------|
+| `<folder>/docker-compose.yml` (broker, registry, `setup`, `ready`), `topics.sh`, `schemas/`, `runbooks/`, `README.md` | Project |
+| `<folder>/lib/topics-lib.sh` | Keel (one block over the whole file; refreshed by `keel upgrade`) |
+| `<folder>/CLAUDE.md` | Keel block `kafka` + project-owned notes |
+| `.claude/rules/<folder>/kafka.md` | Keel block `kafka-rules`: loads on `<folder>/**` and lists the `keel-kafka` skills to load |
+
 All stacks also add:
 
 | Path | Owner after creation |
@@ -101,7 +140,7 @@ All stacks also add:
 
 A project made before components could be renamed keeps `server/`, and nothing asks it anything. When it adds a
 component, Keel first records the existing components' stack facts and ports (no file changes), so the wiring
-question and port allocation see the server. Nothing is asked until the project adds `obs`, and `keel upgrade` only
+question and port allocation see the server. Nothing is asked until the project adds `obs` or `kafka`, and `keel upgrade` only
 changes Keel-owned blocks.
 
 ## Customising
