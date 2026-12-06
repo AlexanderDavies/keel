@@ -13,5 +13,5 @@ description: Use when /keel-core:upgrade runs in a project that has a Kafka comp
    block over the whole file). `topics.sh` and `schemas/` are the project's and never change.
 3. Show the report. `removed by project: <id> in <file>` means the project removed that block on purpose — report it, don't re-add it.
 4. Check `git diff`: only content between `keel:begin` / `keel:end` markers may change.
-5. Run `(cd "<folder>" && sh lib/topics-lib.sh check <app_name>)` → `topics.sh: no problems`, exit 0. A newer
-   library may check more: fix any problem it lists in `topics.sh` or `schemas/` before committing.
+5. Run `(cd "<folder>" && sh lib/topics-lib.sh check <app_name>)` (`<app_name>` is `app_name` in `.keel/project.json`)
+   → `topics.sh: no problems`, exit 0. A newer library may check more: fix any problem it lists in `topics.sh` or `schemas/` before committing.

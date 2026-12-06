@@ -19,7 +19,9 @@ depends on `keel-core`.
 
 - `apache/kafka` (KRaft, single node) and `confluentinc/cp-schema-registry`, each pinned to an exact tag. Host ports
   allocated per project: broker 9092 for apps, 9094 for the telemetry Collector, registry 8081 (the next one when this
-  project's `ports` already records it). All bound to 127.0.0.1.
+  project's `ports` already records it). All bound to 127.0.0.1. On Linux that keeps the `obs` Collector (reaching
+  it through `host-gateway`) from scraping the broker, so the Kafka alerts stay silent with no data; see keel-otel's
+  "Open risk: Linux".
 - Topics as code: `topics.sh` (project-owned) declares each topic's partitions, retention, cleanup, key and value
   schema; each gets a `<topic>.dlq`. `auto.create.topics.enable` is false, and Keel never deletes a topic.
 - `lib/topics-lib.sh` (Keel-owned, the one entry in `block_files`, refreshed by `keel upgrade`) has the modes `check`,

@@ -73,7 +73,10 @@ general rules: `keel-otel:telemetry` (propagation, span links for batch consumer
   `enable.auto.commit=false` with ack mode `record`, `auto.offset.reset=earliest`, `isolation.level=read_committed`.
   State each `@KafkaListener`'s `concurrency`, at most the topic's partitions.
 - **Errors:** `DefaultErrorHandler` with bounded exponential backoff (3 attempts), then `DeadLetterPublishingRecoverer`
-  to `<topic>.dlq` on the record's partition; deserialization failures go there directly.
+  to `<topic>.dlq` on the record's partition; deserialization failures go there directly. Spring's default destination
+  is `<topic>.DLT`, so `<topic>.dlq` needs a custom destination resolver, and the Avro dead-letter template a subject
+  naming strategy that maps `<topic>.dlq` to `<topic>-value` (`DeadLetterSubjects`): both are in the `KafkaConfig`
+  that `keel-spring-boot:wire-kafka` sets up. Never `--no-dlq` a topic a listener reads.
 - Observation on (`spring.kafka.template.observation-enabled` and `spring.kafka.listener.observation-enabled`), so
   `traceparent` rides in the record headers.
 - At-least-once; idempotent consumers (a processed-events row in the handler's transaction). Keys and headers carry

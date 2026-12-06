@@ -15,7 +15,8 @@ that is taken). Call it `<folder>` below.
    `keel add-component "<folder>" --plugin keel-kafka@keel --assets "${CLAUDE_PLUGIN_ROOT}/assets/component"`
    It allocates the broker, broker-for-the-Collector and Schema Registry ports (9092, 9094, 8081, or the next free
    ones) and writes the compose file, `topics.sh` (no topics yet), `schemas/`, `lib/topics-lib.sh` and the runbooks.
-3. Check the declarations: `(cd "<folder>" && sh lib/topics-lib.sh check <app_name>)` → `topics.sh: no problems`, exit 0.
+3. Check the declarations: `(cd "<folder>" && sh lib/topics-lib.sh check <app_name>)` (`<app_name>` is `app_name` in
+   `.keel/project.json`) → `topics.sh: no problems`, exit 0.
 4. Check the compose file: `(cd "<folder>" && docker compose config -q)` → no output, exit 0. Docker is optional
    here: when `docker` is not installed or not running, skip this step and say so in the checkpoint note.
 5. Run `keel-specs check` from the project root → OK.
