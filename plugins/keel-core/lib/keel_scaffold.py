@@ -421,8 +421,10 @@ def receiver_facts(facts: dict) -> Optional[Tuple[str, str]]:
 
 
 def receiver_gap_message(client: str) -> str:
-    return (f"`{client}` was added before Keel recorded a monitor role for it (`database` or `roles.monitor` is "
-            f"missing from `stacks.{client}` in {PROJECT_FILE.as_posix()}): re-add it, or add both facts by hand")
+    return (f"`{client}` has no monitor role recorded (`database` or `roles.monitor` is missing from "
+            f"`stacks.{client}` in {PROJECT_FILE.as_posix()}): run `keel upgrade`, which fills in `roles.monitor`, or "
+            f"add `database` and `roles.monitor` to `stacks.{client}` by hand. The role itself exists in the "
+            f"database only once `{client}/initdb/` creates it and the development volume is recreated")
 
 
 def shared_values(root: Path, project: dict, component: str, assets: Path) -> Dict[str, str]:
@@ -712,23 +714,40 @@ def _backfill_component(root: Path, component: str, assets: Path, persist: bool)
 
 
 def _backfilled(project: dict, component: str, assets: Path) -> dict:
-    """`project` with the component's missing `stacks` and `ports` entries filled from stack.json (not written)."""
+    """`project` with the component's missing `stacks` and `ports` entries filled from stack.json (not written).
+
+    An existing `stacks` record gains the keys stack.json has added since it was recorded (nested ones too, e.g.
+    `wires.otel`, `roles.monitor`); a value the record has is never overwritten. A key the project removed by hand
+    cannot be told from one it never had, so it comes back too. `project` itself is returned when nothing is missing."""
     stacks, ports = project.get("stacks"), project.get("ports")
     stacks = dict(stacks) if isinstance(stacks, dict) else {}
     ports = dict(ports) if isinstance(ports, dict) else {}
-    if component in stacks and component in ports:
-        return project
     try:
         facts = stack_facts(assets)
     except ScaffoldError:
         return project
-    if component not in ports:
+    changed = component not in ports
+    if changed:
         wanted = facts.get("ports")
         ports[component] = dict(wanted) if isinstance(wanted, dict) else {}
-    project = dict(project, ports=ports)
-    if component not in stacks:
-        stacks[component] = _stack_record(facts, component_values(project, component))
-    return dict(project, stacks=stacks)
+    merged = dict(project, ports=ports)
+    record = _stack_record(facts, component_values(merged, component))
+    existing = stacks.get(component)
+    stacks[component] = _merge_missing(existing, record) if isinstance(existing, dict) else record
+    if not changed and stacks[component] == existing:
+        return project
+    return dict(merged, stacks=stacks)
+
+
+def _merge_missing(record: dict, facts: dict) -> dict:
+    """A copy of `record` with the keys of `facts` it lacks, recursively for dicts; existing values win."""
+    merged = dict(record)
+    for key, value in facts.items():
+        if key not in merged:
+            merged[key] = value
+        elif isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _merge_missing(merged[key], value)
+    return merged
 
 
 def _backfill_components(project: dict, skip: str) -> dict:
