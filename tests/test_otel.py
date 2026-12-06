@@ -89,7 +89,9 @@ class OtelComponentTests(unittest.TestCase):
         for path in (OTEL_ASSETS / "skeleton/grafana").rglob("*.json"):
             json.loads(path.read_text())
 
-    def test_obs_ports_skip_taken(self):
+    def test_obs_ports_skip_ports_recorded_in_this_project_only(self):
+        """Allocation is per project: it skips this project's recorded ports, never probes the host or another
+        project (two projects on one machine both get the defaults until one moves a port by hand)."""
         project = self.project()
         project["ports"] = {"other": {"http": 4318}}
         (self.root / ".keel/project.json").write_text(json.dumps(project))
@@ -97,6 +99,11 @@ class OtelComponentTests(unittest.TestCase):
         self.assertEqual(self.project()["ports"]["obs"], {"otlp_grpc": 4317, "otlp_http": 4319, "grafana": 3000})
         compose = (self.root / "obs/docker-compose.yml").read_text()
         self.assertIn('"127.0.0.1:4319:4318"', compose)
+        with tempfile.TemporaryDirectory() as other:
+            sc.new_project(Path(other), dict(VALUES), CORE_ASSETS)
+            sc.add_component(Path(other), "obs", OTEL_ID, OTEL_ASSETS, dict(VALUES))
+            ports = json.loads((Path(other) / ".keel/project.json").read_text())["ports"]["obs"]
+        self.assertEqual(ports, {"otlp_grpc": 4317, "otlp_http": 4318, "grafana": 3000})
 
     def test_images_pinned(self):
         stack = json.loads((OTEL_ASSETS / "stack.json").read_text())
@@ -158,12 +165,19 @@ class OtelComponentTests(unittest.TestCase):
             self.assertFalse(any(re.search(k, key) for k in keys), key)
         samples = ("jane.doe@example.com", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc", "4111 1111 1111 1111",
                    "4111-1111-1111-1111", "4111111111111111", "5555 5555 5555 4444", "2223003122003222",
-                   "3782 822463 10005", "6011111111111117", "card 4012888888881881 declined")
+                   "3782 822463 10005", "6011111111111117", "card 4012888888881881 declined",
+                   "https://api.example.com/cb?access_token=abc123&state=x", "/login?id_token=xyz.def",
+                   "GET /v1?apikey=s3cr3t", "?page=2&api_key=s3cr3t", "url.query: token=s3cr3t",
+                   "refresh_token=abc", "/r?API-KEY=s3cr3t",
+                   "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl",
+                   "jwt eyJhbGciOiJIUzI1NiJ9.e30.abc in a log line")
         for sample in samples:
             self.assertTrue(any(re.search(v, sample) for v in values), sample)
         for harmless in ("order 42", "2026-12-06T10:00:00Z", "trace 4bf92f3577b34da6a3ce929d0e0e4736",
                          "1234567890123456", "1796509055895", "550e8400-e29b-41d4-a716-446655440000",
-                         "id 9007199254740993"):
+                         "id 9007199254740993", "tokens_used=5", "llm.tokens_used=5", "?sort=token&page=2",
+                         "mytoken=abc", "apikeys_count=3", "dGhpcyBpcyBub3QgYSBqd3Q=", "eyJhbGciOiJIUzI1NiJ9",
+                         "version 1.2.3", "ZXhhbXBsZQ.c2Vjb25k.dGhpcmQ"):
             self.assertFalse(any(re.search(v, harmless) for v in values), harmless)
 
     def test_memory_limit_fixed(self):
