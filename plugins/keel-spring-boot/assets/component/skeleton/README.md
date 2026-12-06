@@ -11,6 +11,8 @@ rules and the skills that carry them.
 
 Requires Java 25. Docker is needed once a component adds Testcontainers.
 
-Telemetry (traces, metrics, logs) is exported over OTLP to `${OTLP_HTTP_URL:-http://localhost:4318}`;
-the response `traceId` / `X-Trace-Id` is the OpenTelemetry trace id. With no collector running, requests
-are unaffected. A local collector and dashboards come with the observability component (`keel-otel`).
+Telemetry (traces, metrics, logs) is exported over OTLP HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT` (falling back to
+`OTLP_HTTP_URL`, then `http://localhost:4318`; wiring to `obs` sets the default to its recorded port). Its
+`service.name` is the folder name, `{{component}}` (`OTEL_SERVICE_NAME` overrides it). The response `traceId` /
+`X-Trace-Id` is the OpenTelemetry trace id. With no collector running, requests are unaffected.
+A local collector and dashboards come with the observability component (`keel-otel`).

@@ -611,6 +611,10 @@ class RealServerComponentTests(TempDirTest):
             self.assertIn(dependency, build)
         config = (SPRING_ASSETS / "skeleton/src/main/resources/application.yml").read_text()
         self.assertIn("${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/traces", config)
+        readme = " ".join((SPRING_ASSETS / "skeleton/README.md").read_text().split())
+        self.assertIn("`OTEL_EXPORTER_OTLP_ENDPOINT` (falling back to `OTLP_HTTP_URL`", readme)
+        self.assertIn("`OTEL_SERVICE_NAME` overrides it", readme)
+        self.assertNotIn("${OTLP_HTTP_URL:-", readme)
 
     def test_server_component_is_up_to_date_after_scaffold(self):
         sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
@@ -628,7 +632,8 @@ class RealServerComponentTests(TempDirTest):
         self.assertNotIn("default_branch", json.loads((self.tmp / ".keel/project.json").read_text()))
 
     def test_server_is_named_after_the_app(self):
-        # Acceptance F9: telemetry's service.name comes from spring.application.name.
+        # Acceptance F9: spring.application.name is the app name (telemetry's service.name is the component folder,
+        # `${OTEL_SERVICE_NAME:<folder>}`, with service.namespace the app name).
         sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
         sc.add_component(self.tmp, "server", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
         config = (self.tmp / "server/src/main/resources/application.yml").read_text()

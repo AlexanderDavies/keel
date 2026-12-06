@@ -24,8 +24,9 @@ Read the facts from `.keel/project.json`, never guess them:
 If `ports.<obs>` is absent, stop and report that `<obs>` was not added through `keel add-component`: never invent
 its ports.
 
-The ports are allocated per machine (the next free one when a default is taken), so never assume `4318`: each server
-follows its own project's recorded port. A worked example (`api` wired to `obs`, app `orders`) is in Keel's
+The ports are allocated per project (the next one not already recorded in this project's `ports`), so never assume
+`4318`: each server follows its own project's recorded port. To move one by hand: "Moving an `obs` port" in the
+keel-otel README. A worked example (`api` wired to `obs`, app `orders`) is in Keel's
 `tests/fixtures/wire-otel/`. Its literal values to substitute: `api` (in `${OTEL_SERVICE_NAME:api}`, the test's
 `SERVICE = "api"` and the `CLAUDE.md` note), `orders`, the package, OTLP port `4318`, Grafana port `3000`, and the
 server port `8080` (`${SERVER_PORT:8080}`).

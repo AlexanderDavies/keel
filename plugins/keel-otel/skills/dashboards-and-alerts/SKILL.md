@@ -97,7 +97,8 @@ Latency uses `1 - (rate of the le="0.5" bucket / rate of _count)` and the budget
 ## 5. Runbooks
 
 - **Every alert links a runbook:** `runbook_url: <component>/runbooks/<alert uid>.md`, and the file exists in the same
-  commit as the rule. The README's runbook table lists it.
+  commit as the rule. The README's runbook table lists it. The path is a repository path, so Grafana shows a link
+  that goes nowhere; a team with a repository browser URL can prefix it (`https://…/blob/main/<component>/…`).
 - A runbook says what fired and why it matters (the SLO, the budget spent), what to do (the dashboard panel to open,
   a Tempo search on `service.name`, `http.route` and the time window for a slow or failed trace, the logs by `trace_id`, how to mitigate: roll back, scale, shed load), and ends
   in a project-owned `## Notes` section for what caused it last time.

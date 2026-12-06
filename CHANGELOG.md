@@ -14,13 +14,17 @@
   it one-to-one (a server to at most one database).
 - The definition of done reviews every touched component's stack.
 - Upgrade note: existing projects run `/keel-core:upgrade`, which backfills `stacks` and `ports` for the existing
-  `server/` component (it keeps its default ports). Nothing is asked until the project adds `obs`, and `keel upgrade`
+  `server/` component (it keeps its default ports), and adds to each recorded `stacks.<c>` the facts its stack has
+  gained since (`wires.otel`, `roles.monitor`), never overwriting a recorded value. It cannot tell a fact removed by
+  hand from one never recorded, so a removed fact comes back. Nothing is asked until the project adds `obs`, and `keel upgrade`
   only changes Keel-owned blocks.
 - Shared wiring: `project.json` gains `shared` (`{"<shared folder>": ["<client>", ...]}`; `[]` is just the component).
   `keel wiring record <shared> --all | --to <client> | --none`; `add-component` asks Wire all components / Choose
   components (at most 4) / Just the component, then Send telemetry to `obs` / Not now (records nothing). `--none` now
   commits on both paths. Recording a client rewrites only `obs/collector.yaml`; `keel upgrade` and refresh rewrite all
-  Keel blocks. A Postgres added before the monitor role existed is refused with a message.
+  Keel blocks. A Postgres whose `roles.monitor` is not recorded is refused with a message: run `keel upgrade`, or add
+  `database` and `roles.monitor` to `stacks.<c>` by hand; the role itself exists once the development volume is
+  recreated.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
@@ -47,10 +51,11 @@
   (`grafana/otel-lgtm:0.42.0`) in `obs/`. Ports on 127.0.0.1, allocated: Grafana 3000, OTLP 4317 and 4318. Grafana is
   anonymous Admin, local only; retention is one day.
 - Processors in order: `memory_limiter` (512 MiB), `resource_detection`, `redaction` (secret-named header
-  attributes, emails, brand-prefixed card numbers), `batch`; exporter `otlp_http`. Keel-owned blocks `otel-receivers`
+  attributes, emails, bearer tokens, JWTs, tokens and API keys in query strings, brand-prefixed card numbers), `batch`; exporter `otlp_http`. Keel-owned blocks `otel-receivers`
   and `otel-pipelines` are generated from the recorded clients (a Postgres client is scraped through its monitor role).
 - Dashboards (RED, Collector) and four burn-rate alerts (availability and latency, 99% within 0.5 s), each with a
-  runbook at `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's
+  runbook at `obs/runbooks/<alert>.md` (a repository path: Grafana shows it as a dead link unless a team prefixes
+  its repository browser URL). The latency alert needs the 500ms SLO bucket kept in the server's
   `application.yml` and only sees servers wired through `wire-otel`. Micrometer's OTLP registry emits no exemplars, so traces are reached by Tempo
   search.
 - Skills `telemetry`, `dashboards-and-alerts`, `scaffold` and `refresh`, and a `reviewer` agent. `dev.sh up` waits
