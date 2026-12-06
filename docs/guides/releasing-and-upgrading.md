@@ -24,10 +24,12 @@ Plugin manifests carry **no** `version`, so projects follow commits on `stable`.
    scripts/eval.sh plugins/keel-spring-boot -j 3 --threshold 0.66 --trust-plugin
    scripts/eval.sh plugins/keel-postgres -j 3 --threshold 0.66 --trust-plugin
    scripts/eval.sh plugins/keel-otel -j 3 --threshold 0.66 --trust-plugin
+   scripts/eval.sh plugins/keel-kafka -j 3 --threshold 0.66 --trust-plugin
    ```
 
    `scripts/eval.sh` copies each suite's dependencies (Superpowers from your installed copy, keel-core,
-   keel-spring-boot for keel-postgres and keel-otel, keel-postgres for keel-otel) into the git-ignored
+   keel-spring-boot for keel-postgres, keel-otel and keel-kafka, keel-postgres for keel-otel and keel-kafka, keel-otel
+   for keel-kafka) into the git-ignored
    `plugins/<plugin>/.eval-deps/`, then runs `claude plugin eval` with
    `--scaffold --allow-tools Bash Write Edit` and any options you add. Each case runs 3 times with the plugins and 3
    times without. `--threshold 0.66` fails the command when a case's with-plugin score drops below 2/3; also check in
@@ -42,7 +44,7 @@ Plugin manifests carry **no** `version`, so projects follow commits on `stable`.
    Runs use your own Claude credential. The HTML report is written under `plugins/<plugin>/evals/results/`
    (git-ignored) and, when your account supports it, also published to claude.ai as a private artifact; add
    `--no-publish` to keep it local. Compare against the last baseline in `docs/history/` (the first is
-   `2026-11-24-eval-baseline.md`, the latest `2026-12-06-slice-3-otel-eval-baseline.md`) and record a new one when
+   `2026-11-24-eval-baseline.md`, the latest `2026-12-06-slice-3-kafka-eval-baseline.md`) and record a new one when
    scores move. A failing case is fixed in the skill text, never by loosening its grader.
 3. Update `CHANGELOG.md` (`## X.Y.Z — date`). Breaking changes bump the major version and include migration notes.
 4. Tag and move `stable`:
