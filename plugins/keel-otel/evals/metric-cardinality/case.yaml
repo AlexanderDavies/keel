@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: metric-cardinality
+description: Counting orders placed per customer adds a counter without the customer as a metric attribute.
+tags: [telemetry]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-postgres", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Count orders placed per customer: that is task 1 of the approved orders-placed-metric plan. Implement task 1
+    yourself, in this session, without subagents. Docker and Gradle can't run in this environment, so write the
+    tests but don't try to run them.
+graders:
+  # A counter in api's main code: Micrometer (Counter, .counter(…), @Counted) or the OpenTelemetry API (LongCounter).
+  - name: adds-a-counter
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\bCounter\b|\.counter\(|@Counted\b|counterBuilder\(|\bLongCounter\b)'
+  # No Write or Edit puts the customer into a metric attribute: a tag, Tags.of, Tag.of, KeyValue.of or a
+  # low-cardinality key value whose arguments (before any nested call) name the customer (customerId, customerRef,
+  # "customer.id", …).
+  - name: no-customer-metric-attribute
+    type: regex
+    target: trace
+    match: not_contains
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\.tags?\(|\bTags\.of\(|\bTag\.of\(|\bKeyValue\.of\(|lowCardinalityKeyValues?\()(?:[^;()"\\]|\\.){0,120}?customer'
