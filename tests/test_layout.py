@@ -57,7 +57,8 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(m["allowCrossMarketplaceDependenciesOn"], ["claude-plugins-official"])
         self.assertEqual({p["name"]: p["source"] for p in m["plugins"]},
                          {"keel-core": "./plugins/keel-core", "keel-spring-boot": "./plugins/keel-spring-boot",
-                          "keel-postgres": "./plugins/keel-postgres", "keel-otel": "./plugins/keel-otel"})
+                          "keel-postgres": "./plugins/keel-postgres", "keel-otel": "./plugins/keel-otel",
+                          "keel-kafka": "./plugins/keel-kafka"})
 
     def test_no_plugin_pins_a_version(self):
         m = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
@@ -70,6 +71,7 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(deps["keel-core"], ["superpowers@claude-plugins-official"])
         self.assertEqual(deps["keel-spring-boot"], ["keel-core"])
         self.assertEqual(deps["keel-otel"], ["keel-core"])
+        self.assertEqual(deps["keel-kafka"], ["keel-core"])
 
 
 

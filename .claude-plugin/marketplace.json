@@ -11,6 +11,8 @@
     {"name": "keel-postgres", "source": "./plugins/keel-postgres",
      "description": "Postgres 18 database: local Docker setup with Flyway migrations, schema and migration guides"},
     {"name": "keel-otel", "source": "./plugins/keel-otel",
-     "description": "OpenTelemetry: a local Collector in front of Grafana LGTM, with dashboards and burn-rate alerts as code"}
+     "description": "OpenTelemetry: a local Collector in front of Grafana LGTM, with dashboards and burn-rate alerts as code"},
+    {"name": "keel-kafka", "source": "./plugins/keel-kafka",
+     "description": "Kafka: a local broker and Schema Registry, with topics and Avro schemas as code, checked in CI"}
   ]
 }
