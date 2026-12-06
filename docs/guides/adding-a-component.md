@@ -34,14 +34,17 @@ several components of one stack (two databases, two servers), each in its own fo
    `keel wiring record <c> --to obs`). The answer is recorded in `project.json` under `shared`
    (`{"obs": ["server", "db"]}`; `[]` means just the component) by `keel wiring record obs --all | --to <client> |
    --none`. A server client runs `keel-spring-boot:wire-otel`; a Postgres client gets a generated Collector receiver
-   through its `<app>_monitor` role (a Postgres added before that role existed is refused with a message). Recording
-   a client rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/collector.yaml`.
+   through its `<app>_monitor` role (a Postgres whose `roles.monitor` is not recorded is refused: run `keel upgrade`,
+   which fills it in, or add `database` and `roles.monitor` to `stacks.<c>` by hand; the role itself exists once the
+   development volume is recreated). Recording a client rewrites only the Keel blocks `otel-receivers` and
+   `otel-pipelines` in `obs/collector.yaml`.
 
 ## Ports
 
 Each component records its host ports in `.keel/project.json` under `ports`. The first Spring Boot component gets
 `http` 8080 and the first Postgres `postgres` 5432; each further one takes the next port no component has recorded
-(8081, 5433, …). Edit a recorded port to move a component; later allocations skip it.
+(8081, 5433, …). Allocation is per project: Keel does not check what other projects on the machine use. Edit a
+recorded port to move a component; later allocations skip it. To move an `obs` port, see the keel-otel README.
 
 ## What `obs` runs
 
@@ -52,7 +55,8 @@ Each component records its host ports in `.keel/project.json` under `ports`. The
 
 Grafana is anonymous Admin, so it is reachable from this machine only. Retention is one day, and data goes on
 `dev.sh down`. The Collector (`obs/collector.yaml`) runs `memory_limiter` (512 MiB), `resource_detection`,
-`redaction` (secret-named header attributes, emails, brand-prefixed card numbers) then `batch`, and exports with
+`redaction` (secret-named header attributes, emails, bearer tokens, JWTs, tokens and API keys in query strings,
+brand-prefixed card numbers) then `batch`, and exports with
 `otlp_http` to Grafana LGTM. Four burn-rate alerts (availability and latency, fast and slow; latency is 99% within
 0.5 s) each link `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's `application.yml`, and it only sees servers wired through `wire-otel`. Metrics do not carry exemplars, so find a trace by Tempo search.
 

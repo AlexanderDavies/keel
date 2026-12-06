@@ -45,7 +45,8 @@ A project can hold several components of one stack (two databases, two servers),
      Do the one-to-one wiring and its commit first, then the shared record and its commit.
 7. Record the answer.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
-     (`git add -A && git commit -m "chore: <folder> is just the component for now"`), and that is the end.
+     (`git add -A && git commit -m "chore: <folder> is just the component for now"`); then the shared half, if one
+     was asked.
    - `keel wiring record <folder> --to <partner>` prints `WIRED <db> → <server>`; then load the wire skill that
      `keel wiring candidates` printed for that partner and follow it now, on this same branch (it edits the server's
      build, configuration and integration tests), run the gates it names, commit the wiring as its own commit
@@ -53,8 +54,9 @@ A project can hold several components of one stack (two databases, two servers),
      `keel checkpoint --phase "product design" --step "<db> wired to <server>" --next "<next component or first feature>" --note "<what the wire skill changed>; gates green."`
    - Shared: `keel wiring record <shared> --all`, `--to <client>` (one per chosen client; `keel wiring record <client>
      --to <shared>` does the same) or `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
-     obs/collector.yaml: …` when the generated receivers change. `--none` on a shared folder that already has clients,
-     or a Postgres added before its monitor role exists, prints `ERROR …`: report it, do not retry.
+     obs/collector.yaml: …` when the generated receivers change, or `missing file <path>` when a file it rewrites is
+     gone: report that line to the user. `--none` on a shared folder that already has clients, or a Postgres whose
+     `roles.monitor` is not recorded, prints `ERROR …`: report it, do not retry (`keel upgrade` fills it in).
    - `--none` is committed as above. Otherwise commit the record
      (`git add -A && git commit -m "feat: send telemetry from <clients> to <shared>"`). For each
      chosen client whose skill is not `(receiver)`, load that wire skill, run its gates and commit it as its own

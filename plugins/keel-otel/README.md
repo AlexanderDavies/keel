@@ -19,17 +19,21 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
 ## What the assets set up
 
 - `otel/opentelemetry-collector-contrib` and `grafana/otel-lgtm`, each pinned to an exact tag. Host ports allocated
-  per folder: OTLP gRPC 4317, OTLP HTTP 4318, Grafana 3000 (next free when taken).
+  per project: OTLP gRPC 4317, OTLP HTTP 4318, Grafana 3000 (the next one when this project's `ports` already records
+  it). Keel does not probe the machine, so a second Keel project gets the same defaults: see Moving an `obs` port.
 - Apps reach only the Collector; the backend's OTLP ports stay inside the compose project.
-- `collector.yaml`: OTLP in; `memory_limiter` first, `resource_detection`, `redaction` (emails, bearer tokens and card
-  numbers by value, secret-named keys including header attributes), `batch`; OTLP out to the backend; the
+- `collector.yaml`: OTLP in; `memory_limiter` first, `resource_detection`, `redaction` (emails, bearer tokens, JWTs,
+  tokens and API keys in query strings, and card numbers by value; secret-named keys including header attributes),
+  `batch`; OTLP out to the backend; the
   `health_check` extension.
 - `obs` is a shared component: other components are recorded as its clients (`project.json` `shared`). Each
   infrastructure client gets a generated receiver (Postgres through its `pg_monitor`-only `_monitor` role) and a
   `metrics/infra` pipeline, inside Keel blocks of `collector.yaml`.
 - Provisioned Grafana dashboards (RED per service, the Collector) and four multi-window burn-rate alerts, fast and
   slow for availability and for latency (99% of requests within 0.5 s), each linking its runbook at
-  `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's `application.yml`, and
+  `obs/runbooks/<alert>.md`. Those `runbook_url` values are repository paths, not web links: Grafana shows them as
+  links that go nowhere. A team with a repository browser URL can prefix it (for example
+  `https://github.com/<org>/<repo>/blob/main/obs/runbooks/<alert>.md`). The latency alert needs the 500ms SLO bucket kept in the server's `application.yml`, and
   it only sees servers wired through `wire-otel`.
 - Traces are reached by Tempo search: Micrometer's OTLP registry does not emit exemplars, so metrics do not link to
   traces.
@@ -47,8 +51,28 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
 a component added after `obs`, **Send telemetry to `obs`** or **Not now** (which records nothing). Recording a client
 rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/collector.yaml`; `keel upgrade` and
 `/keel-otel:refresh` rewrite all of the component's Keel blocks. A Spring Boot server is wired with
-`keel-spring-boot:wire-otel`; a Postgres component added before it had the monitor role is refused with a message.
+`keel-spring-boot:wire-otel`; a Postgres component whose `roles.monitor` is not recorded is refused with a message
+(`keel upgrade` fills it in; the role itself exists once the development volume is recreated).
 Existing projects are asked nothing until they add `obs`.
+
+## Moving an `obs` port
+
+Ports are allocated per project, so two Keel projects on one machine can both want 4317, 4318 or 3000. To move one
+(say OTLP HTTP to 4328) in one of them:
+
+1. Change `ports.obs.otlp_http` in `.keel/project.json`.
+2. Change the rendered host port in `obs/docker-compose.yml` (`"127.0.0.1:4328:4318"`; the container port stays).
+3. For OTLP HTTP, change the endpoint default in each wired server's `application.yml`
+   (`${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4328}}`, in all three endpoints). For Grafana,
+   the `CLAUDE.md` notes that name its URL.
+
+Then `../dev.sh down && ../dev.sh up`.
+
+## Open risk: Linux
+
+On Linux the Collector reaches a Postgres client through `host.docker.internal`, mapped to `host-gateway`. That works
+only because keel-postgres publishes its port on all interfaces, not just 127.0.0.1. It is untested on Linux, and
+Keel's CI does not run, so nothing checks it.
 
 To install it by hand:
 

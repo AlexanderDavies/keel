@@ -313,6 +313,7 @@ listed in the changelog.
 | Flyway lock timeout after a Flyway bump | Migrations keep running with `lock_timeout` 5s after Flyway 13 deprecates `FLYWAY_INIT_SQL`/`init-sqls` | Before any Flyway bump, add an e2e assertion that migrations run with `lock_timeout` 5s (a migration storing `current_setting('lock_timeout')`), or move the setting to an `afterConnect` callback |
 | Postgres vacuum and fill-factor tuning | Per-table autovacuum settings and `fillfactor` for very busy, update-heavy tables | Only when measured; `pg_stat_statements` and `pg_stat_user_tables` from the Slice 3 local Postgres show where |
 | Continuous profiling | Profiles (for example Pyroscope) alongside traces, metrics and logs in the local `obs` backend | Only when a product needs it; builds on the keel-otel Collector and LGTM (Slice 3 part 2 design) |
+| Probe host ports when adding a component | `keel add-component` skips ports already in use on the machine (another Keel project's `obs` or database), not only those recorded in this project | `allocate_ports` in `keel_scaffold.py` checks this project's `ports` only, so two projects on one machine get the same defaults; probing makes scaffold tests machine-dependent, so it needs an injectable probe |
 | Production Collector deployment | The Collector deployed beyond local compose (sizing, TLS, authentication, a production backend) | Only when a product ships; `obs/collector.yaml` swaps the backend by `exporters` alone |
 
 ## Open risks

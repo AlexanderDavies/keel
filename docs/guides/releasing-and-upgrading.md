@@ -80,7 +80,8 @@ and rules). When a release changes them, the session-start state says "Keel bloc
 
 1. `/keel-core:upgrade` runs `keel upgrade` for core files and each component's refresh skill
    (`/keel-spring-boot:refresh`).
-2. Only content between markers changes; removed blocks are reported, not re-added.
+2. Only content between markers changes; removed blocks are reported, not re-added. In `.keel/project.json`, each
+   `stacks.<c>` gains the facts its stack has added since (never overwriting a recorded value).
 3. Review the diff, run the gates, commit.
 
 ## Rolling back

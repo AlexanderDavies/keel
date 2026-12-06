@@ -70,7 +70,7 @@ which Kafka will also need (many services, one broker).
 | Decision | Choice | Why |
 |----------|--------|-----|
 | Local stack shape | Two containers: `otel/opentelemetry-collector-contrib` (the project's Collector, config committed) in front of `grafana/otel-lgtm` (Grafana, Tempo, Loki, Prometheus). Apps reach only the Collector's ports | Practices 2 and 3 need a Collector whose pipeline is code the project owns; `otel-lgtm`'s built-in Collector is not meant to be reconfigured, so it only receives from ours |
-| Ports | Collector OTLP gRPC 4317 and HTTP 4318 (what the server already targets), Grafana 3000; allocated like every component's ports, next free if taken | Matches the existing skeleton default; a second project on the same machine gets other ports |
+| Ports | Collector OTLP gRPC 4317 and HTTP 4318 (what the server already targets), Grafana 3000; allocated like every component's ports, per project: the next one not recorded in this project's `ports` | Matches the existing skeleton default. Allocation does not probe the host, so a second project on the same machine gets the same defaults; moving a port is a documented hand edit (keel-otel README), and probing host ports is in the framework design's Later list |
 | `service.name` | The component folder, set by the wire skill through `OTEL_SERVICE_NAME` with the folder as default; `service.namespace` is the app name | Today every service reports the app name, so two services merge into one |
 | Where shared clients are recorded | A new `shared` map in `.keel/project.json`: `{"obs": ["api", "orders-db"]}`. The one-to-one `wiring` map is unchanged | Keeps part 1's rules and data intact; one list per shared component is easy to show and refresh |
 | How a stack says it is shared | `stack.json` gets `"role": "shared"` for `obs`. A stack with `wires` is a server, as today; anything else is infrastructure | Part 1 treats "has `wires`" as "is a server"; a role field avoids Postgres becoming a server when it gains a client role |
@@ -233,10 +233,17 @@ The likeliest ways this breaks for a user, for the plan to pin with tests:
 1. The Collector container has no shell, so a compose health check must use the health-check extension from outside
    (or a sidecar like part 1's `migrated`); `dev.sh up` must still wait on it.
 2. A component added after `obs` while `obs` is down, then wired: the receivers re-render must not need Docker.
-3. Two Keel projects on one machine: allocated OTLP and Grafana ports differ, and each server's endpoint follows its
-   own project's `obs` port.
+3. Two components in one project: allocated OTLP and Grafana ports differ (allocation is per project; two projects
+   on one machine share the defaults until a port is moved by hand), and each server's endpoint follows its own
+   project's `obs` port.
 4. Removing a client folder by hand: `candidates`, state and the receivers block skip folders that no longer exist.
 5. The proof test's bounded wait: long enough for batched export locally, short enough to fail fast in CI.
+
+## Open risks
+
+| Risk | Status |
+|------|--------|
+| On Linux the Collector reaches a Postgres client through `host.docker.internal:host-gateway`, which works only because keel-postgres publishes its port on all interfaces | Untested on Linux, and Keel's CI does not run; tested on Docker Desktop for macOS only |
 
 ## Builder's discretion
 
