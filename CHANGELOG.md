@@ -29,8 +29,11 @@
   the relation, so `keel wiring record kafka --to obs` and `record obs --to kafka` both record `kafka` under
   `shared.obs`. Adding `kafka` while `obs` exists asks Send telemetry to `obs` / Not now (records nothing) as a second
   question in the same call, and adding `obs` while `kafka` exists asks Send `kafka` telemetry to `obs` / Not now:
-  `record obs --all` records only non-shared clients, so Kafka is recorded only on that yes; adding a server while `kafka` exists asks Connect to `kafka` / Not now. The Postgres
-  monitor-role check applies to Postgres clients only.
+  `record obs --all` records only non-shared clients, so Kafka is recorded only on that yes. Adding a server while
+  `kafka` exists asks Connect to `kafka` / Not now. The Postgres monitor-role check applies to Postgres clients only.
+- Review at Definition of Done and in the no-behaviour-change lane also dispatches the reviewer of each shared
+  component a touched folder is a client of, when the change touches what it owns there: a `@KafkaListener` added
+  only under a server reaches `keel-kafka:reviewer`, and new spans or metrics reach `keel-otel:reviewer`.
 - `dev.sh up` prints the last 50 log lines of the containers that exited with an error when a component fails to
   come up. This affects every component; existing projects get it with `keel upgrade`.
 - Existing projects are asked nothing until they add `kafka`.

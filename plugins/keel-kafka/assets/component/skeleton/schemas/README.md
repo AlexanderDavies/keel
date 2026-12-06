@@ -35,7 +35,7 @@ checks it against all of the file's versions in git history.
 | Remove a field that has a default | Yes |
 | Add a field without a default | No |
 | Rename a field, or change its type | No |
-| Add a symbol to an enum | Only when the enum already has a `default`: old consumers read the new symbol as it (the registry accepts the add either way) |
+| Add a symbol to an enum | Only when the enum already has a `default`: old consumers read the new symbol as the `default` (the registry accepts the add either way) |
 | Remove a symbol from an enum | Only with an enum `default`; otherwise the registry and CI reject it |
 
 A breaking change is a new topic (or a versioned event name, such as `order-placed-v2`) with its own schema, plus a
