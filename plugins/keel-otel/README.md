@@ -29,7 +29,8 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
   `metrics/infra` pipeline, inside Keel blocks of `collector.yaml`.
 - Provisioned Grafana dashboards (RED per service, the Collector) and four multi-window burn-rate alerts, fast and
   slow for availability and for latency (99% of requests within 0.5 s), each linking its runbook at
-  `obs/runbooks/<alert>.md`.
+  `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's `application.yml`, and
+  it only sees servers wired through `wire-otel`.
 - Traces are reached by Tempo search: Micrometer's OTLP registry does not emit exemplars, so metrics do not link to
   traces.
 - Host ports bound to 127.0.0.1 only (Grafana in `otel-lgtm` has no login and makes every visitor Admin).

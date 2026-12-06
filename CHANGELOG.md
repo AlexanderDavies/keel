@@ -14,13 +14,13 @@
   it one-to-one (a server to at most one database).
 - The definition of done reviews every touched component's stack.
 - Upgrade note: existing projects run `/keel-core:upgrade`, which backfills `stacks` and `ports` for the existing
-  `server/` component (it keeps its default ports); nothing is asked.
+  `server/` component (it keeps its default ports). Nothing is asked until the project adds `obs`, and `keel upgrade`
+  only changes Keel-owned blocks.
 - Shared wiring: `project.json` gains `shared` (`{"<shared folder>": ["<client>", ...]}`; `[]` is just the component).
   `keel wiring record <shared> --all | --to <client> | --none`; `add-component` asks Wire all components / Choose
   components (at most 4) / Just the component, then Send telemetry to `obs` / Not now (records nothing). `--none` now
   commits on both paths. Recording a client rewrites only `obs/collector.yaml`; `keel upgrade` and refresh rewrite all
   Keel blocks. A Postgres added before the monitor role existed is refused with a message.
-- Existing projects are asked nothing until they add `obs`; `keel upgrade` only changes Keel-owned blocks.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
@@ -34,14 +34,13 @@
 - The architecture skill names `spring-boot-starter-restclient` where it teaches `RestClient.Builder`.
 
 ### keel-postgres (new)
-- Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner` and `<app_name_sql>_app`
-  roles (the app name with `-` replaced by `_`), timeouts (statement 5s, lock 2s, idle in transaction 10s, migration
+- Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner`, `<app_name_sql>_app`
+  and `<app_name_sql>_monitor` (`pg_monitor` only, for the Collector; password `local-only-monitor`) roles (the app
+  name with `-` replaced by `_`), timeouts (statement 5s, lock 2s, idle in transaction 10s, migration
   lock 5s) and `pg_stat_statements`.
 - Skills `migrations`, `schema-and-data`, `scaffold` and `refresh`, and a `reviewer` agent.
 - `dev.sh up` waits for the migrations (the idle `migrated` service).
-
-- New role `<app_name_sql>_monitor` (`pg_monitor` only, password `local-only-monitor`) for the Collector. Recreate a
-  development volume made before this change.
+- Recreate a development volume made before the monitor role existed.
 
 ### keel-otel (new)
 - Your own OpenTelemetry Collector (`otel/opentelemetry-collector-contrib:0.166.0`) in front of Grafana LGTM
@@ -51,7 +50,8 @@
   attributes, emails, brand-prefixed card numbers), `batch`; exporter `otlp_http`. Keel-owned blocks `otel-receivers`
   and `otel-pipelines` are generated from the recorded clients (a Postgres client is scraped through its monitor role).
 - Dashboards (RED, Collector) and four burn-rate alerts (availability and latency, 99% within 0.5 s), each with a
-  runbook at `obs/runbooks/<alert>.md`. Micrometer's OTLP registry emits no exemplars, so traces are reached by Tempo
+  runbook at `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's
+  `application.yml` and only sees servers wired through `wire-otel`. Micrometer's OTLP registry emits no exemplars, so traces are reached by Tempo
   search.
 - Skills `telemetry`, `dashboards-and-alerts`, `scaffold` and `refresh`, and a `reviewer` agent. `dev.sh up` waits
   for the Collector and Grafana.

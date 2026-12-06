@@ -10,7 +10,7 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
     volumes:
       - ./collector.yaml:/etc/otelcol-contrib/collector.yaml:ro
-    # Reaches infrastructure components through their host ports (Docker Desktop, and Linux through host-gateway).
+    # Reaches infrastructure components through their host ports (Docker Desktop; Linux through host-gateway, not yet tested).
     extra_hosts: ["host.docker.internal:host-gateway"]
     # Published on loopback only: apps on this machine reach them, the network does not.
     ports:
