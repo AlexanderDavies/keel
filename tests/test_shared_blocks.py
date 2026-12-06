@@ -367,7 +367,8 @@ class PartOneProjectTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         stacks = json.loads(self.project_file.read_text())["stacks"]
         self.assertEqual(stacks["api"]["wires"], {"postgres": "keel-spring-boot:wire-postgres",
-                                                  "otel": "keel-spring-boot:wire-otel"})
+                                                  "otel": "keel-spring-boot:wire-otel",
+                                                  "kafka": "keel-spring-boot:wire-kafka"})
         self.assertEqual(stacks["orders-db"]["roles"], {"owner": "kept_owner", "app": "order_hub_app",
                                                         "monitor": "order_hub_monitor"})
         self.assertEqual(stacks["orders-db"]["database"], "order_hub")

@@ -137,9 +137,10 @@ class SkillTests(unittest.TestCase):
 
 
 SPRING = PLUGINS / "keel-spring-boot"
-NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres", "wire-otel"}
+NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres", "wire-otel", "wire-kafka"}
 WIRE_FIXTURE = ROOT / "tests" / "fixtures" / "wire-postgres"
 OTEL_FIXTURE = ROOT / "tests" / "fixtures" / "wire-otel"
+KAFKA_FIXTURE = ROOT / "tests" / "fixtures" / "wire-kafka"
 
 
 class SpringBootTests(unittest.TestCase):
@@ -316,6 +317,63 @@ class SpringBootTests(unittest.TestCase):
         self.assertIn("../obs", (OTEL_FIXTURE / "api/CLAUDE.md").read_text())
         ping = next(OTEL_FIXTURE.rglob("PingIntegrationTest.java")).read_text()
         self.assertIn('"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:1"', ping)
+
+    def test_wire_kafka_skill_matches_fixture(self):
+        skill = SPRING / "skills/wire-kafka/SKILL.md"
+        self.assertTrue(skill.exists())
+        text = skill.read_text()
+        self.assertTrue(frontmatter(skill)["description"].startswith("Use when"))
+        self.assertLessEqual(len(text.splitlines()), 150)
+        files = sorted(p.name for p in KAFKA_FIXTURE.rglob("*") if p.is_file())
+        for name in ("build.gradle", "application.yml", "CLAUDE.md", "KafkaConfig.java",
+                     "KafkaWiringIntegrationTest.java"):
+            self.assertIn(name, files)
+        for name in files:
+            self.assertIn(name, text, name)
+        for needle in ("keel wiring record", "ports.<kafka>.kafka", "ports.<kafka>.schema_registry",
+                       "stacks.<kafka>.image", "stacks.<kafka>.registry_image", "tests/fixtures/wire-kafka/",
+                       "specific.avro.reader=false", "PingIntegrationTest"):
+            self.assertIn(needle, text, needle)
+        # Every Gradle line the skill shows (in its groovy blocks) appears verbatim in the fixture's build.gradle.
+        gradle = (KAFKA_FIXTURE / "api/build.gradle").read_text()
+        fixture_lines = {line.strip() for line in gradle.splitlines()}
+        blocks = re.findall(r"```groovy\n(.*?)```", text, re.S)
+        self.assertTrue(blocks)
+        for block in blocks:
+            for line in block.splitlines():
+                if line.strip():
+                    self.assertIn(line.strip(), fixture_lines, line)
+        for needle in ("org.apache.avro:avro-tools:", "transitive = false", "includeGroup 'io.confluent'",
+                       "https://packages.confluent.io/maven/", "generated/sources/avro/main", "../kafka/schemas",
+                       "implementation 'org.springframework.boot:spring-boot-starter-kafka'",
+                       "implementation 'io.confluent:kafka-avro-serializer:8.3.3'",
+                       "testImplementation 'org.springframework.boot:spring-boot-testcontainers'",
+                       "testImplementation 'org.testcontainers:testcontainers-kafka'",
+                       "testImplementation 'org.testcontainers:testcontainers-junit-jupiter'"):
+            self.assertIn(needle, gradle, needle)
+        self.assertIn("1.12.1", gradle)
+        test = next(KAFKA_FIXTURE.rglob("KafkaWiringIntegrationTest.java")).read_text()
+        for needle in ('"apache/kafka:4.3.2"', '"confluentinc/cp-schema-registry:8.3.3"', '"orders.wiring.probe-sent"',
+                       "traceparent", "kafka_dlt-exception-fqcn", ".dlq", "specific.avro.reader=false"):
+            self.assertIn(needle, test, needle)
+        # Every wait is bounded at 30 s and names what was missing.
+        self.assertNotRegex(test, r"Duration\.ofSeconds\((?!30\))\d+\)|\b(?!30\b)\d+, TimeUnit\.SECONDS")
+        self.assertIn("Missing after 30 s: ", test)
+        yml = (KAFKA_FIXTURE / "api/src/main/resources/application.yml").read_text()
+        for needle in ("${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}", "${SCHEMA_REGISTRY_URL:http://localhost:8081}",
+                       "${KAFKA_CONSUMER_GROUP:api}", "acks: all", "enable.idempotence: true",
+                       "delivery.timeout.ms: 30000", "request.timeout.ms: 10000", "auto.register.schemas: false",
+                       "use.latest.version: false", "enable-auto-commit: false", "ack-mode: record",
+                       "auto-offset-reset: earliest", "isolation-level: read_committed",
+                       "org.springframework.kafka.support.serializer.ErrorHandlingDeserializer",
+                       "io.confluent.kafka.serializers.KafkaAvroDeserializer", "specific.avro.reader: true"):
+            self.assertIn(needle, yml, needle)
+        self.assertEqual(yml.count("observation-enabled: true"), 2)
+        config = next(KAFKA_FIXTURE.rglob("KafkaConfig.java")).read_text()
+        for needle in ("DeadLetterPublishingRecoverer", '".dlq"', "new ExponentialBackOff(200L, 2.0)",
+                       "byte[].class", "Object.class"):
+            self.assertIn(needle, config, needle)
+        self.assertIn("../kafka", (KAFKA_FIXTURE / "api/CLAUDE.md").read_text())
 
     def test_references_linked_from_skills_exist(self):
         for path in [f for plugin in plugin_dirs() for f in skill_files(plugin)]:

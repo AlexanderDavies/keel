@@ -157,7 +157,14 @@ class AddComponentTests(TempDirTest):
         project = json.loads((root / ".keel/project.json").read_text())
         self.assertEqual(project["stacks"]["api"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
-                                                           "otel": "keel-spring-boot:wire-otel"}})
+                                                           "otel": "keel-spring-boot:wire-otel",
+                                                           "kafka": "keel-spring-boot:wire-kafka"}})
+
+    def test_server_wires_kafka(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["stacks"]["api"]["wires"]["kafka"], "keel-spring-boot:wire-kafka")
 
     def test_server_telemetry_defaults(self):
         root = self.project()
@@ -710,7 +717,8 @@ class ComponentFolderTests(TempDirTest):
         project = json.loads(project_path.read_text())
         self.assertEqual(project["stacks"]["server"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
-                                                           "otel": "keel-spring-boot:wire-otel"}})
+                                                           "otel": "keel-spring-boot:wire-otel",
+                                                           "kafka": "keel-spring-boot:wire-kafka"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertFalse([line for line in report if "missing" in line or "needs migration" in line], report)
 
@@ -735,7 +743,8 @@ class ComponentFolderTests(TempDirTest):
         project = json.loads(project_path.read_text())
         self.assertEqual(project["stacks"]["server"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
-                                                           "otel": "keel-spring-boot:wire-otel"}})
+                                                           "otel": "keel-spring-boot:wire-otel",
+                                                           "kafka": "keel-spring-boot:wire-kafka"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertEqual(kc.candidates(root, "db"), [("server", "keel-spring-boot:wire-postgres")])
         kc.record_wiring(root, "db", "server")
