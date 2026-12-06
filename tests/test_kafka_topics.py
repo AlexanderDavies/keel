@@ -441,5 +441,86 @@ class TopicsLib(unittest.TestCase):
                 self.assertNotIn("order-shipped-value", result.stderr)
 
 
+    def history_repo(self, topics):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        self.git(repo, "init", "-q")
+        return repo, self.component(topics, {}, root=repo)
+
+    def commit(self, repo, message):
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", message)
+
+    def loaded_and_checked(self, calls):
+        """Field counts of the schemas loaded into the registry, then of the one checked."""
+        loads = [len(c["schema"]["fields"]) for c in calls if c["method"] == "POST" and "/compatibility/" not in c["url"]]
+        checks = [len(c["schema"]["fields"]) for c in calls if "/compatibility/" in c["url"]]
+        return loads, checks
+
+    def test_history_check_follows_a_rename_before_base(self):
+        repo, comp = self.history_repo("topic shop.orders.order-placed --partitions 6 --value b.avsc\n")
+        (comp / "schemas" / "a.avsc").write_text(self.schema_version(1))
+        self.commit(repo, "v1")
+        (comp / "schemas" / "a.avsc").write_text(self.schema_version(2))
+        self.commit(repo, "v2")
+        self.git(repo, "mv", "kafka/schemas/a.avsc", "kafka/schemas/b.avsc")
+        self.commit(repo, "rename")
+        (comp / "schemas" / "b.avsc").write_text(self.schema_version(3))
+        self.commit(repo, "v3")
+        self.git(repo, "tag", "base")
+        (comp / "schemas" / "b.avsc").write_text(self.schema_version(4))
+        self.stub_conf({"responses": [["POST", "/compatibility/", 200, '{"is_compatible":true,"messages":[]}']]})
+        for shell in SHELLS:
+            with self.subTest(shell=shell[0]):
+                result = self.run_lib(shell, comp, "history-check", REGISTRY, "base")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                # v2 is registered twice (before and after the rename): the registry keeps one version for both.
+                self.assertEqual(self.loaded_and_checked(self.calls("curl")), ([1, 2, 2, 3], [4]))
+
+    def test_history_check_follows_a_value_moved_to_a_new_file(self):
+        repo, comp = self.history_repo("topic shop.orders.order-placed --partitions 6 --key orderId --value a.avsc\n")
+        for n in (1, 2):
+            (comp / "schemas" / "a.avsc").write_text(self.schema_version(n))
+            self.commit(repo, "v%d" % n)
+        self.git(repo, "tag", "base")
+        (comp / "topics.sh").write_text("topic shop.orders.order-placed --partitions 6 --value b.avsc\n")
+        (comp / "schemas" / "a.avsc").unlink()
+        (comp / "schemas" / "b.avsc").write_text(self.schema_version(3))
+        self.stub_conf({"responses": [["POST", "/compatibility/", 200, '{"is_compatible":true,"messages":[]}']]})
+        for shell in SHELLS:
+            with self.subTest(shell=shell[0]):
+                result = self.run_lib(shell, comp, "history-check", REGISTRY, "base")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("checking it against the history of schemas/a.avsc", result.stdout)
+                calls = self.calls("curl")
+                self.assertEqual(self.loaded_and_checked(calls), ([1, 2], [3]))
+                self.assertTrue(all("shop.orders.order-placed-value" in c["url"] for c in calls))
+
+    def test_history_check_fails_closed(self):
+        repo, comp = self.history_repo("topic shop.orders.order-placed --partitions 6 --value a.avsc\n")
+        (comp / "schemas" / "a.avsc").write_text(self.schema_version(1))
+        self.commit(repo, "v1")
+        self.git(repo, "tag", "base")
+        cases = [
+            # A registry error while loading history fails, naming the subject; nothing is checked.
+            ([["POST", "/compatibility/", 200, '{"is_compatible":true}'], ["POST", "/subjects/", 500, "boom"]], 1),
+            # Versions loaded but the check finds none: fail.
+            ([["POST", "/compatibility/", 404, '{"error_code":40401}']], 1),
+            # Every historic version invalid (422, skipped): nothing to check, pass.
+            ([["POST", "/compatibility/", 404, '{"error_code":40401}'], ["POST", "/subjects/", 422, "invalid"]], 0),
+        ]
+        for shell in SHELLS:
+            for responses, code in cases:
+                with self.subTest(shell=shell[0], responses=responses):
+                    self.stub_conf({"responses": responses})
+                    result = self.run_lib(shell, comp, "history-check", REGISTRY, "base")
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    if code:
+                        self.assertIn("shop.orders.order-placed-value", result.stderr)
+                    if responses[-1][2] == 500:
+                        self.assertIn("status 500", result.stderr)
+                        self.assertEqual(self.loaded_and_checked(self.calls("curl"))[1], [])
+
+
 if __name__ == "__main__":
     unittest.main()

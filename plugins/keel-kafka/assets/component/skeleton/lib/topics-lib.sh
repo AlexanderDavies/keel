@@ -302,58 +302,97 @@ _set_compatibility() {
     fi
 }
 
+# _versions_at_base <file in schemas/>: one <commit>:<path at that commit> per line, oldest first. `git log --follow`
+# drops history across a rename when given --reverse, so the newest-first log is reversed here.
+_versions_at_base() {
+    git log --follow --format='commit %H' --name-only "$_base" -- "schemas/$1" >"$_tmp/log" || return 1
+    awk '/^commit / { c = substr($0, 8); next } NF { n++; v[n] = c ":" $0 } END { for (i = n; i > 0; i--) print v[i] }' \
+        "$_tmp/log"
+}
+
+# _value_at_base <topic>: the --value the topic had in topics.sh at <base_ref>, if any.
+_value_at_base() {
+    [ -s "$_tmp/topics-at-base.sh" ] || return 0
+    (
+        topic() {
+            [ "${1:-}" = "$_vb_topic" ] || return 0
+            while [ $# -gt 1 ]; do
+                if [ "$1" = --value ]; then echo "$2"; return 0; fi
+                shift
+            done
+        }
+        _vb_topic=$1
+        . "$_tmp/topics-at-base.sh"
+    ) 2>/dev/null </dev/null | head -n 1
+}
+
 _history_topic() {
     [ "$6" != - ] || return 0
     _ht_subject="$1-value"
-    if ! _ht_log=$(git log --follow --reverse --format='commit %H' --name-only "$_base" -- "schemas/$6"); then
-        echo "could not read the history of schemas/$6 at $_base" >&2
+    _ht_file=$6
+    if ! _ht_versions=$(_versions_at_base "$_ht_file"); then
+        echo "could not read the history of schemas/$_ht_file at $_base" >&2
         exit 1
     fi
-    if [ -z "$_ht_log" ]; then
-        echo "$_ht_subject: schemas/$6 has no history at $_base"
+    if [ -z "$_ht_versions" ]; then
+        # A topic whose --value moved to a new file is checked against the old file's history.
+        _ht_old=$(_value_at_base "$1")
+        case $_ht_old in
+        ''|"$_ht_file"|*[!A-Za-z0-9._-]*) ;;
+        *.avsc)
+            if ! _ht_versions=$(_versions_at_base "$_ht_old"); then
+                echo "could not read the history of schemas/$_ht_old at $_base" >&2
+                exit 1
+            fi
+            [ -z "$_ht_versions" ] ||
+                echo "$_ht_subject: schemas/$_ht_file is new; checking it against the history of schemas/$_ht_old" ;;
+        esac
+    fi
+    if [ -z "$_ht_versions" ]; then
+        echo "$_ht_subject: schemas/$_ht_file has no history at $_base"
         return 0
     fi
     _set_compatibility "$_ht_subject" NONE
+    _ht_loaded=0
     _ht_ifs=$IFS
     IFS='
 '
-    _ht_commit=
-    for _ht_line in $_ht_log; do
-        case $_ht_line in
-        'commit '*) _ht_commit=${_ht_line#commit } ;;
+    for _ht_version in $_ht_versions; do
+        # A commit that deleted the file has nothing to load.
+        git cat-file -e "$_ht_version" 2>/dev/null || continue
+        _registry_call POST "/subjects/$_ht_subject/versions" "$(git show "$_ht_version" | _schema_body)"
+        case $_status in
+        2*) _ht_loaded=$((_ht_loaded + 1)) ;;
+        422) echo "skipped $_ht_version: the registry finds it invalid: $(cat "$_tmp/answer")" >&2 ;;
         *)
-            # The path at that commit (it follows renames); a commit that deleted the file has nothing to load.
-            git cat-file -e "$_ht_commit:$_ht_line" 2>/dev/null || continue
-            _ht_body=$(git show "$_ht_commit:$_ht_line" | _schema_body)
-            _registry_call POST "/subjects/$_ht_subject/versions" "$_ht_body"
-            case $_status in
-            2*) ;;
-            *) echo "skipped $_ht_line at $_ht_commit (status $_status): $(cat "$_tmp/answer")" >&2 ;;
-            esac ;;
+            echo "could not load $_ht_version into $_ht_subject (status $_status):" \
+                "$(cat "$_tmp/answer" "$_tmp/error")" >&2
+            _failed=1
+            IFS=$_ht_ifs
+            return 0 ;;
         esac
     done
     IFS=$_ht_ifs
     _set_compatibility "$_ht_subject" BACKWARD_TRANSITIVE
-    if [ ! -f "schemas/$6" ]; then
-        echo "topic $1: schemas/$6 not found" >&2
+    if [ ! -f "schemas/$_ht_file" ]; then
+        echo "topic $1: schemas/$_ht_file not found" >&2
         _failed=1
         return 0
     fi
-    _registry_call POST "/compatibility/subjects/$_ht_subject/versions?verbose=true" "$(_schema_body <"schemas/$6")"
-    case $_status in
-    200)
-        if _is_incompatible "$(cat "$_tmp/answer")"; then
-            echo "schema $6 for $_ht_subject is incompatible with its history at $_base:" >&2
-            _print_messages "$(cat "$_tmp/answer")" >&2
-            _failed=1
-        else
-            echo "$_ht_subject: compatible with its history at $_base"
-        fi ;;
-    404) echo "$_ht_subject: no version at $_base could be loaded, nothing to check" ;;
-    *)
+    _registry_call POST "/compatibility/subjects/$_ht_subject/versions?verbose=true" \
+        "$(_schema_body <"schemas/$_ht_file")"
+    if [ "$_status" = 404 ] && [ "$_ht_loaded" -eq 0 ]; then
+        echo "$_ht_subject: no version at $_base is a valid schema, nothing to check"
+    elif [ "$_status" = 200 ] && _is_incompatible "$(cat "$_tmp/answer")"; then
+        echo "schema $_ht_file for $_ht_subject is incompatible with its history at $_base:" >&2
+        _print_messages "$(cat "$_tmp/answer")" >&2
+        _failed=1
+    elif [ "$_status" = 200 ]; then
+        echo "$_ht_subject: compatible with its history at $_base"
+    else
         echo "could not check $_ht_subject (status $_status): $(cat "$_tmp/answer" "$_tmp/error")" >&2
-        _failed=1 ;;
-    esac
+        _failed=1
+    fi
 }
 
 _mode_history_check() {
@@ -366,6 +405,7 @@ _mode_history_check() {
     fi
     _tmp=$(mktemp -d) || exit 1
     trap 'rm -rf "$_tmp"' EXIT
+    git show "$_base:$(git rev-parse --show-prefix)topics.sh" >"$_tmp/topics-at-base.sh" 2>/dev/null || :
     _each _history_topic
     exit $_failed
 }
