@@ -22,7 +22,7 @@ hook), and root `CLAUDE.md` repeats the table so subagents have it too.
 | Implementing | `superpowers:subagent-driven-development` with the stack implementer of each component folder (`keel-spring-boot:implementer` for a Spring Boot folder; a Postgres folder goes to its wired server's implementer); its final whole-branch review is skipped, because `/keel-core:definition-of-done` reviews the whole branch |
 | Small behaviour change | `/keel-core:small-change` |
 | No behaviour change | `/keel-core:no-behaviour-change` (TDD, then code and stack review) |
-| Review | `superpowers:requesting-code-review` (code quality) + `keel-core:spec-reviewer` (spec ↔ plan ↔ code) + the stack reviewer of each touched component (`keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`) and of each shared component a touched folder is a client of, when the change touches its part (Kafka producers and consumers, telemetry) — each a fresh subagent with a fixed brief |
+| Review | `superpowers:requesting-code-review` (code quality) + `keel-core:spec-reviewer` (spec ↔ plan ↔ code) + the stack reviewer of each touched component (`keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`) and of each shared component a touched folder is a recorded client of, when the change touches its part (Kafka producers, consumers, listeners or configuration; spans, metrics, logs or propagation) — each a fresh subagent with a fixed brief |
 | Finishing | `/keel-core:definition-of-done` → `superpowers:finishing-a-development-branch` |
 | Checkpoint | `/keel-core:checkpoint` |
 | Upgrade notice | `/keel-core:upgrade` |

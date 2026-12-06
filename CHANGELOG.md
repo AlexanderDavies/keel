@@ -37,8 +37,9 @@
 - `dev.sh up` prints the last 50 log lines of the containers that exited with an error when a component fails to
   come up. This affects every component; existing projects get it with `keel upgrade`.
 - Existing projects are asked nothing until they add `kafka`.
-- `add-component` with no `AskUserQuestion` (a headless run) or with the wiring answers given up front records them
-  without asking again, and its report opens with each wiring question and all its options, the answer marked.
+- `add-component` does not ask again a wiring question the user already answered in the conversation, and still asks
+  every one they did not (with no `AskUserQuestion`, as in a headless run, it records nothing for an unanswered one).
+  Its report opens with each wiring question and all its options, the answer marked.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a

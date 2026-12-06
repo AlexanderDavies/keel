@@ -471,7 +471,7 @@ class SharedQuestionTests(unittest.TestCase):
             self.assertIn(needle, text, needle)
         # Headless runs and pre-answered questions still show every question and its options, in the report.
         flat = " ".join(text.split())
-        for needle in ("No `AskUserQuestion` tool (a headless run), or the user gave the answers up front",
+        for needle in ("Answers the user gave in this conversation: do not ask those again", "Ask every question they did not answer", "record nothing for an unanswered question",
                        "Your reply that reports it opens with every question from step 6",
                        "all its option labels as written in step 6"):
             self.assertIn(needle, flat, needle)
