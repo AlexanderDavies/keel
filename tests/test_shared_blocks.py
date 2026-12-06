@@ -167,16 +167,21 @@ class SharedBlocksTests(unittest.TestCase):
         for client in ("billing-db", "orders-db"):
             with self.assertRaises(sc.ScaffoldError) as caught:
                 self.record([client])
-            self.assertIn(f"`{client}` was added before Keel recorded a monitor role", str(caught.exception))
-            self.assertIn("re-add it", str(caught.exception))
+            message = str(caught.exception)
+            self.assertIn(f"`{client}` has no monitor role recorded", message)
+            self.assertIn("run `keel upgrade`", message)
+            self.assertIn(f"add `database` and `roles.monitor` to `stacks.{client}` by hand", message)
+            self.assertIn("development volume is recreated", message)
+            self.assertNotIn("re-add", message)
         self.assertEqual((self.root / ".keel/project.json").read_bytes(), before)
 
         self.edit_project(lambda project: project.update(shared={"obs": ["billing-db", "orders-db"]}))
         self.refresh()
         receivers = self.blocks()["otel-receivers"]
         self.assertNotIn("postgresql/", receivers)
-        self.assertIn("# skipped: `billing-db` was added before Keel recorded a monitor role", receivers)
-        self.assertIn("# skipped: `orders-db` was added before", receivers)
+        self.assertIn("# skipped: `billing-db` has no monitor role recorded", receivers)
+        self.assertIn("# skipped: `orders-db` has no monitor role recorded", receivers)
+        self.assertNotIn("re-add", receivers)
         self.assertEqual(self.blocks()["otel-pipelines"], "\n")
         self.assertNotRegex(self.collector.read_text(), r"username: *\n|databases: \[\]")
         check_indentation(self, self.collector.read_text())
@@ -225,6 +230,74 @@ class SharedBlocksTests(unittest.TestCase):
         sc.upgrade(self.root, sc.component_sources(self.root, "obs", assets))  # refresh still renders everything
         self.assertIn("new obs", claude.read_text())
         self.assertIn("new rules", rules.read_text())
+
+
+SPRING_ASSETS = ROOT / "plugins" / "keel-spring-boot" / "assets" / "component"
+
+
+class PartOneProjectTests(unittest.TestCase):
+    """A project recorded by Slice 3 part 1: its `stacks` predate `wires.otel` and `roles.monitor`."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.project_file = self.root / ".keel/project.json"
+        sc.new_project(self.root, dict(VALUES), CORE_ASSETS)
+        sc.add_component(self.root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        sc.add_component(self.root, "orders-db", "keel-postgres@keel", PG_ASSETS, dict(VALUES))
+        project = json.loads(self.project_file.read_text())
+        del project["stacks"]["api"]["wires"]["otel"]
+        del project["stacks"]["orders-db"]["roles"]["monitor"]
+        project["stacks"]["orders-db"]["roles"]["owner"] = "kept_owner"  # a value the project set: never overwritten
+        self.project_file.write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_keel(self, *args):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sc.main([*args, "--root", str(self.root)])
+        return code, buffer.getvalue()
+
+    def upgrade(self):
+        return self.run_keel("upgrade", "--assets", str(CORE_ASSETS), "--component", "api", str(SPRING_ASSETS),
+                             "--component", "orders-db", str(PG_ASSETS))
+
+    def test_upgrade_fills_missing_facts_then_obs_offers_and_records_both(self):
+        code, out = self.upgrade()
+        self.assertEqual(code, 0, out)
+        stacks = json.loads(self.project_file.read_text())["stacks"]
+        self.assertEqual(stacks["api"]["wires"], {"postgres": "keel-spring-boot:wire-postgres",
+                                                  "otel": "keel-spring-boot:wire-otel"})
+        self.assertEqual(stacks["orders-db"]["roles"], {"owner": "kept_owner", "app": "order_hub_app",
+                                                        "monitor": "order_hub_monitor"})
+        self.assertEqual(stacks["orders-db"]["database"], "order_hub")
+        settled = self.project_file.read_bytes()
+        self.assertEqual(self.upgrade()[0], 0)
+        self.assertEqual(self.project_file.read_bytes(), settled)  # nothing missing: project.json is not rewritten
+
+        sc.add_component(self.root, "obs", "keel-otel@keel", OTEL_ASSETS, dict(VALUES))
+        self.assertEqual(kc.candidates(self.root, "obs"),
+                         [("api", "keel-spring-boot:wire-otel"), ("orders-db", "(receiver)")])
+        plugins = self.root / "plugins-layout"
+        (plugins / "keel-core").mkdir(parents=True)
+        (plugins / "keel-otel" / "assets").mkdir(parents=True)
+        (plugins / "keel-otel" / "assets" / "component").symlink_to(OTEL_ASSETS)
+        with mock.patch.object(sc, "CORE_ROOT", plugins / "keel-core"):
+            code, out = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual(code, 0, out)
+        self.assertIn("CLIENT api \u2192 obs\nCLIENT orders-db \u2192 obs\n", out)
+        self.assertNotIn("ERROR", out)
+        self.assertIn("postgresql/orders-db:", sc.blocks((self.root / "obs/collector.yaml").read_text())["otel-receivers"])
+
+    def test_merge_adds_missing_keys_only(self):
+        facts = {"kind": "x", "wires": {"a": "1", "b": "2"}, "roles": {"m": "{{app_name_sql}}_m"}, "list": [1]}
+        record = {"kind": "mine", "wires": {"a": "kept"}, "roles": "not a dict", "extra": True}
+        self.assertEqual(sc._merge_missing(record, facts),
+                         {"kind": "mine", "wires": {"a": "kept", "b": "2"}, "roles": "not a dict", "extra": True,
+                          "list": [1]})
+        self.assertEqual(record, {"kind": "mine", "wires": {"a": "kept"}, "roles": "not a dict", "extra": True})
 
 
 if __name__ == "__main__":
