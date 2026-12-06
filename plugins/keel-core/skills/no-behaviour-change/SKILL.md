@@ -71,7 +71,11 @@ feature lane. Keel's gate checks the diff. Placeholders in the command blocks: `
    ```
 6. `review` - code review and stack review only (no spec review): `superpowers:requesting-code-review` and the stack
    reviewer of each component the change touches (folder -> plugin in `.keel/project.json`, e.g.
-   `keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`), each its own subagent. Record one combined `stack` verdict:
+   `keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`), and the reviewer
+   of each shared component a touched folder is a recorded client of (`keel state`, e.g. events via `kafka/`) when the
+   change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka configuration for
+   `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`. One subagent per
+   reviewer. Record one combined `stack` verdict:
    `approve` only when every dispatched stack reviewer approved, otherwise the first non-approve verdict. With no stack
    reviewer to dispatch (no component touched, or its plugin has no reviewer), record `stack` as `approve` and name any
    reviewer-less component in the code reviewer's brief so that review covers it. Brief, fixed and nothing else: `Change: no behaviour change`, `Plan: none`, `Base: <base>`, `Head: <git rev-parse HEAD>`. Pass the spec

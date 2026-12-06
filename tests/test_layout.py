@@ -493,6 +493,13 @@ class SharedQuestionTests(unittest.TestCase):
         self.assertIn("keel-kafka", self.skill("keel-core", "plan-inputs"))
         for name in ("definition-of-done", "no-behaviour-change"):
             self.assertIn("keel-kafka:reviewer", self.skill("keel-core", name), name)
+            # A change only in a client folder (a @KafkaListener under api/) still reaches the shared reviewer.
+            flat_dod = " ".join(self.skill("keel-core", name).split())
+            for needle in ("reviewer of each shared component a touched folder is a recorded client of",
+                           "Kafka producers, consumers, listeners or Kafka configuration for `keel-kafka:reviewer`",
+                           "spans, metrics, logs or context propagation for `keel-otel:reviewer`",
+                           "One subagent per reviewer"):
+                self.assertIn(needle, flat_dod, (name, needle))
         for plugin, name in (("keel-core", "add-component"), ("keel-core", "upgrade"), ("keel-core", "plan-inputs"),
                              ("keel-core", "definition-of-done"), ("keel-core", "no-behaviour-change"),
                              ("keel-kafka", "scaffold")):

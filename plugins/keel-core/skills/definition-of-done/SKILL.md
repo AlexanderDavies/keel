@@ -57,8 +57,7 @@ are `finish`. The small-change lane has no plan pins, ledger or archive.
    ```bash small-change
    keel-specs coverage --since <base>
    ```
-2. `review-loop` - run the reviewers (code, spec, stack), each its own subagent, in parallel, with this fixed brief and
-   nothing else:
+2. `review-loop` - run the reviewers (code, spec, stack), each its own subagent, in parallel, with this fixed brief only:
    ```
    Change: <change folder name, or "small change">
    Plan:   <docs/plans/<change>.md, or "none">
@@ -68,10 +67,13 @@ are `finish`. The small-change lane has no plan pins, ledger or archive.
    - `superpowers:requesting-code-review` (code), with the spec and plan paths as its DESCRIPTION and no summary of the work;
    - `keel-core:spec-reviewer` (spec);
    - the stack reviewer of each component the change touches (folder -> plugin in `.keel/project.json`, e.g.
-     `keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`), one subagent each. Record one combined `stack` verdict:
-     `approve` only when every dispatched stack reviewer approved, otherwise the first non-approve verdict.
-     With no stack reviewer to dispatch (no component touched, or its plugin has no reviewer), record `stack` as `approve`
-     and name any reviewer-less component in the code reviewer's brief so that review covers it.
+     `keel-spring-boot:reviewer`, `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`), and the
+     reviewer of each shared component a touched folder is a recorded client of (`keel state`, e.g. events via `kafka/`)
+     when the change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka configuration
+     for `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`. One subagent per
+     reviewer. Record one combined `stack` verdict: `approve` only when every dispatched stack reviewer approved,
+     otherwise the first non-approve verdict. With no stack reviewer to dispatch (no component touched, or its plugin
+     has no reviewer), record `stack` as `approve` and name any reviewer-less component in the code reviewer's brief.
    Set each model by tier, per Model Selection in `superpowers:subagent-driven-development`. Record every verdict (it
    records the reviewed tree too, so a later squash or rebase keeps the review valid):
    ```bash
