@@ -9,7 +9,8 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
 | Kind | Name | Purpose |
 |------|------|---------|
 | Assets | `assets/component/` | What `keel add-component` writes: `docker-compose.yml`, `collector.yaml`, Grafana dashboards and alert rules, `CLAUDE.md`, rules, CI job, `dev.sh` entry |
-| Assets | `assets/component/receivers/` | Receiver templates for infrastructure clients (Postgres), rendered into `collector.yaml` by `keel wiring record` |
+| Assets | `assets/component/receivers/` | Receiver templates for infrastructure clients (Postgres, Kafka), rendered into `collector.yaml` by `keel wiring record` |
+| Assets | `assets/component/alerts/` | Alert templates for infrastructure clients (Kafka), rendered into `grafana/alerting/infra.yaml` by `keel wiring record` |
 | Skill | `telemetry` | Names, units and cardinality for traces, metrics and logs; context propagation; changing the Collector pipeline |
 | Skill | `dashboards-and-alerts` | Dashboards, SLOs, burn-rate alerts and runbooks as code |
 | Skill | `scaffold` | User-run (`/keel-otel:scaffold <folder>`): adds the OpenTelemetry component, commits and checkpoints |
@@ -27,8 +28,13 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
   `batch`; OTLP out to the backend; the
   `health_check` extension.
 - `obs` is a shared component: other components are recorded as its clients (`project.json` `shared`). Each
-  infrastructure client gets a generated receiver (Postgres through its `pg_monitor`-only `_monitor` role) and a
+  infrastructure client gets a generated receiver (Postgres through its `pg_monitor`-only `_monitor` role; Kafka's
+  `kafka_metrics` receiver, broker, topic and consumer-group metrics through the broker's Collector listener) and a
   `metrics/infra` pipeline, inside Keel blocks of `collector.yaml`.
+- A Kafka client also gets two Grafana alerts in the Keel block of `grafana/alerting/infra.yaml`: consumer lag above
+  1000 for 10 minutes, and any dead-letter (`.dlq`) topic receiving messages. Each links its runbook in the Kafka
+  component (`<kafka folder>/runbooks/consumer-lag.md`, `dead-letters.md`). With no such client the block is
+  `groups: []`.
 - Provisioned Grafana dashboards (RED per service, the Collector) and four multi-window burn-rate alerts, fast and
   slow for availability and for latency (99% of requests within 0.5 s), each linking its runbook at
   `obs/runbooks/<alert>.md`. Those `runbook_url` values are repository paths, not web links: Grafana shows them as
@@ -49,11 +55,19 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
 `keel wiring record <client> --to obs` or `keel wiring record obs --none`. `/keel-core:add-component` asks it as
 **Wire all components**, **Choose components** (at most four; type more folders) or **Just the component**, and, for
 a component added after `obs`, **Send telemetry to `obs`** or **Not now** (which records nothing). Recording a client
-rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/collector.yaml`; `keel upgrade` and
+rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/collector.yaml` and `otel-infra-alerts` in
+`obs/grafana/alerting/infra.yaml`; `keel upgrade` and
 `/keel-otel:refresh` rewrite all of the component's Keel blocks. A Spring Boot server is wired with
 `keel-spring-boot:wire-otel`; a Postgres component whose `roles.monitor` is not recorded is refused with a message
 (`keel upgrade` fills it in; the role itself exists once the development volume is recreated).
-Existing projects are asked nothing until they add `obs`.
+Existing projects are asked nothing until they add `obs`. A Kafka component is a client of `obs`
+(`keel wiring record kafka --to obs`, or the reverse order); it needs no monitor role.
+
+An `obs` folder made during development, before Kafka support, lacks `grafana/alerting/infra.yaml`: copy this
+plugin's `assets/component/skeleton/grafana/alerting/infra.yaml` to `<folder>/grafana/alerting/infra.yaml` as it is,
+then run `keel upgrade`, which renders its Keel block. Until then `keel upgrade` and `keel wiring record` report
+`missing file <folder>/grafana/alerting/infra.yaml` (for example `missing file obs/grafana/alerting/infra.yaml`) and
+render everything else.
 
 ## Moving an `obs` port
 

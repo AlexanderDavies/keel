@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import keel_scaffold as sc  # noqa: E402
 CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
 PG_ASSETS = ROOT / "plugins" / "keel-postgres" / "assets" / "component"
 OTEL_ASSETS = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
+KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
 VALUES = {"app_name": "order-hub", "AppName": "OrderHub", "base_pkg": "com.example.orderhub",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
 PIPELINE = ("    metrics/infra:\n"
@@ -27,6 +29,11 @@ PIPELINE = ("    metrics/infra:\n"
             "      processors: [memory_limiter, batch]\n"
             "      exporters: [otlp_http]\n")
 PROJECT_PROCESSOR = "processors:\n  attributes/mine:\n    actions: []\n"
+KAFKA_RECEIVER = ("  kafka_metrics/kafka:\n"
+                  '    brokers: ["host.docker.internal:9094"]\n'
+                  "    scrapers: [brokers, topics, consumers]\n"
+                  "    collection_interval: 15s\n")
+COLLECTOR_REPORT = "updated obs/collector.yaml: otel-receivers, otel-pipelines"
 
 
 def check_indentation(test, text):
@@ -54,6 +61,7 @@ class SharedBlocksTests(unittest.TestCase):
             sc.add_component(self.root, folder, "keel-postgres@keel", PG_ASSETS, dict(VALUES))
         sc.add_component(self.root, "obs", "keel-otel@keel", OTEL_ASSETS, dict(VALUES))
         self.collector = self.root / "obs" / "collector.yaml"
+        self.infra = self.root / "obs" / "grafana" / "alerting" / "infra.yaml"
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -87,6 +95,96 @@ class SharedBlocksTests(unittest.TestCase):
 
     def blocks(self):
         return sc.blocks(self.collector.read_text())
+
+    def add_kafka(self):
+        sc.add_component(self.root, "kafka", "keel-kafka@keel", KAFKA_ASSETS, dict(VALUES))
+
+    def test_receivers_postgres_and_kafka(self):
+        self.add_kafka()
+        self.assertEqual(json.loads((self.root / ".keel/project.json").read_text())["ports"]["kafka"]["kafka_collector"],
+                         9094)
+        self.record(["orders-db"])
+        self.record(["kafka"])
+        self.assertEqual(json.loads((self.root / ".keel/project.json").read_text())["shared"]["obs"],
+                         ["orders-db", "kafka"])
+        text = self.collector.read_text()
+        self.assertEqual(self.blocks()["otel-receivers"], self.receiver("orders-db") + KAFKA_RECEIVER)
+        self.assertEqual(self.blocks()["otel-pipelines"], PIPELINE.format(
+            ids="        - postgresql/orders-db\n        - kafka_metrics/kafka\n"))
+        self.assertNotIn("skipped", text)
+        self.assertNotIn("monitor role", text)
+        check_indentation(self, text)
+
+    def test_kafka_alone_has_no_postgres_gap(self):
+        self.add_kafka()
+        _, report = kc.record_shared(self.root, "obs", ["kafka"], assets=OTEL_ASSETS)
+        self.assertEqual(report, [COLLECTOR_REPORT, "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts"])
+        self.assertEqual(self.blocks(), {"otel-receivers": KAFKA_RECEIVER,
+                                         "otel-pipelines": PIPELINE.format(ids="        - kafka_metrics/kafka\n")})
+
+    def test_alerts_block_zero_and_one(self):
+        self.assertEqual(self.record([]), [])
+        self.assertEqual(sc.blocks(self.infra.read_text()), {"otel-infra-alerts": "groups: []\n"})
+        self.assertTrue(self.infra.read_text().startswith("apiVersion: 1\n# "))
+        self.record(["orders-db"])  # a Postgres client has no alert template
+        self.assertEqual(sc.blocks(self.infra.read_text()), {"otel-infra-alerts": "groups: []\n"})
+        mine = "# my own note, outside the block\n"
+        self.infra.write_text(self.infra.read_text().replace("apiVersion: 1\n", "apiVersion: 1\n" + mine, 1))
+        self.collector.write_text(self.collector.read_text().replace("processors:\n", PROJECT_PROCESSOR, 1))
+
+        self.add_kafka()
+        _, report = kc.record_shared(self.root, "obs", ["kafka"], assets=OTEL_ASSETS)
+        self.assertEqual(report, [COLLECTOR_REPORT, "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts"])
+        text = self.infra.read_text()
+        self.assertIn(mine, text)
+        block = sc.blocks(text)["otel-infra-alerts"]
+        self.assertTrue(block.startswith("groups:\n  - orgId: 1\n    name: kafka-kafka\n    folder: order-hub\n"
+                                         "    interval: 1m\n    rules:\n"), block)
+        for line in block.splitlines()[1:]:
+            self.assertTrue(line == "" or line.startswith("  "), line)
+        self.assertEqual(re.findall(r"(?m)^      - uid: (\S+)$", block), ["kafka-consumer-lag", "kafka-dead-letters"])
+        self.assertEqual(re.findall(r"(?m)^          runbook_url: (\S+)$", block),
+                         ["kafka/runbooks/consumer-lag.md", "kafka/runbooks/dead-letters.md"])
+        for path in ("kafka/runbooks/consumer-lag.md", "kafka/runbooks/dead-letters.md"):
+            self.assertTrue((self.root / path).is_file(), path)
+        self.assertIn('\n                max by (group, topic) (kafka_consumer_group_lag_sum_ratio{topic=~"order-hub\\\\..*"})'
+                      ' > 1000\n', block)
+        self.assertIn("\n                sum by (topic) (increase(kafka_partition_current_offset_ratio"
+                      '{topic=~"order-hub\\\\..*\\\\.dlq"}[10m])) > 0\n', block)
+        self.assertEqual(re.findall(r"(?m)^        for: (\S+)$", block), ["10m", "0m"])
+        self.assertEqual(re.findall(r"(?m)^        noDataState: (\S+)$", block), ["OK", "OK"])
+        self.assertNotIn("{{", block)
+
+        self.assertEqual(self.refresh(), [])
+        self.assertEqual(self.infra.read_text(), text)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sc.main(["upgrade", "--root", str(self.root), "--assets", str(CORE_ASSETS),
+                            "--component", "obs", str(OTEL_ASSETS)])
+        self.assertEqual(code, 0, buffer.getvalue())
+        self.assertEqual(self.infra.read_text(), text)
+        self.assertIn(PROJECT_PROCESSOR, self.collector.read_text())
+
+        shutil.rmtree(self.root / "kafka")
+        self.assertEqual(self.refresh(), ["updated obs/collector.yaml: otel-receivers, otel-pipelines",
+                                          "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts"])
+        self.assertEqual(sc.blocks(self.infra.read_text()), {"otel-infra-alerts": "groups: []\n"})
+        self.assertIn(mine, self.infra.read_text())
+
+    def test_missing_infra_yaml_reported(self):
+        self.infra.unlink()
+        self.add_kafka()
+        _, report = kc.record_shared(self.root, "obs", ["orders-db", "kafka"], assets=OTEL_ASSETS)
+        self.assertEqual(report, [COLLECTOR_REPORT, "missing file obs/grafana/alerting/infra.yaml"])
+        self.assertEqual(self.blocks()["otel-receivers"], KAFKA_RECEIVER + self.receiver("orders-db"))
+        self.assertFalse(self.infra.exists())
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sc.main(["upgrade", "--root", str(self.root), "--assets", str(CORE_ASSETS),
+                            "--component", "obs", str(OTEL_ASSETS)])
+        self.assertEqual(code, 0, buffer.getvalue())
+        self.assertIn("missing file obs/grafana/alerting/infra.yaml\n", buffer.getvalue())
+        self.assertFalse(self.infra.exists())
 
     def test_blocks_zero_one_two_clients(self):
         self.assertEqual(self.record([]), [])
