@@ -148,7 +148,9 @@ class PaymentsClientConfig {
 }
 ```
 
-Never `RestClient.create()` inside an adapter — it can't be configured, observed, or tested.
+Never `RestClient.create()` inside an adapter — it can't be configured, observed, or tested. The injected
+`RestClient.Builder` is Boot's, observed (so `traceparent` propagates); in Boot 4 it comes from
+`org.springframework.boot:spring-boot-starter-restclient`, which the web starter does not include.
 
 ### 4.3 Composition rules
 - Domain classes (factories, domain services) are plain Java, registered as beans in a `common/config`
