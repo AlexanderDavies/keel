@@ -17,8 +17,10 @@ applies `migrations/`, the single source of truth for the schema. It depends on 
 ## What the assets set up
 
 - Postgres 18 pinned to an exact patch tag, Flyway pinned to an exact tag, host port allocated per folder (5432, then 5433, ...).
-- Two roles: `<app_name_sql>_owner` (owns the schema, used by Flyway) and `<app_name_sql>_app` (DML only, used by the
-  server), where `<app_name_sql>` is the app name with `-` replaced by `_`. Local-only passwords.
+- Three roles: `<app_name_sql>_owner` (owns the schema, used by Flyway), `<app_name_sql>_app` (DML only, used by the
+  server) and `<app_name_sql>_monitor` (`pg_monitor` only, scraped by the `keel-otel` Collector; password
+  `local-only-monitor`), where `<app_name_sql>` is the app name with `-` replaced by `_`. Local-only passwords. A
+  development volume created before the monitor role existed must be recreated (`dev.sh down`, remove the volume).
 - `pg_stat_statements` loaded, statements over 200 ms logged, `lock_timeout` set for migrations, and Flyway's lock
   held per session so `CREATE INDEX CONCURRENTLY` migrations work.
 - A CI job that runs `flyway migrate` then `flyway validate` against a throwaway Postgres service container.
