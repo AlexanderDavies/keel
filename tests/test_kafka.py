@@ -200,6 +200,81 @@ class KafkaComponentTests(unittest.TestCase):
             self.assertIn(needle, readme, needle)
 
 
+KAFKA = ROOT / "plugins" / "keel-kafka"
+SPRING_SKILLS = ROOT / "plugins" / "keel-spring-boot" / "skills"
+
+
+def split_frontmatter(path):
+    """(frontmatter text, body) of a skill or agent file."""
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", path.read_text(), re.DOTALL)
+    return match.group(1), match.group(2)
+
+
+class KafkaSkillsTests(unittest.TestCase):
+    def skill(self, name):
+        return split_frontmatter(KAFKA / "skills" / name / "SKILL.md")
+
+    def test_kafka_skills_and_reviewer(self):
+        for name in ("topics-and-schemas", "producers-and-consumers", "scaffold", "refresh"):
+            meta, text = self.skill(name)
+            self.assertRegex(meta, r"(?m)^name: " + name + "$", name)
+            self.assertRegex(meta, r"(?m)^description: Use when ", name)
+            self.assertLessEqual(len(text.splitlines()), 150, name)
+        topics = self.skill("topics-and-schemas")[1]
+        for needle in ("BACKWARD_TRANSITIVE", "default", "tombstone", ".dlq", "topic ", "kafka/topics.sh",
+                       "--partitions <n> --value <file.avsc>", "--retention <N>d|<N>h|-1", "--cleanup delete|compact",
+                       "--key <field>", "--no-dlq", "14d", "auto.register.schemas=false", "history-check",
+                       "keel-kafka:producers-and-consumers"):
+            self.assertIn(needle, topics, needle)
+        producers = self.skill("producers-and-consumers")[1]
+        for needle in ("acks=all", "idempotent", "outbox", "span link", "dead-letter", "enable.idempotence=true",
+                       "delivery.timeout.ms", "request.timeout.ms", "enable.auto.commit=false", "read_committed",
+                       "traceparent", "keel-otel:telemetry", "keel-kafka:topics-and-schemas", "TLS", "SASL", "ACL",
+                       "redelivered", "byte for byte"):
+            self.assertIn(needle, producers, needle)
+        self.assertNotIn("kafka-console-producer", producers)
+
+        meta, scaffold = self.skill("scaffold")
+        self.assertRegex(meta, r"(?m)^disable-model-invocation: true$")
+        for needle in ("$ARGUMENTS", "--plugin keel-kafka@keel", '"${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "docker compose config -q", "topics-lib.sh check", "keel-specs check", "git commit",
+                       "keel checkpoint", "keel wiring candidates <folder>", "as in `/keel-core:add-component`"):
+            self.assertIn(needle, scaffold, needle)
+        meta, refresh = self.skill("refresh")
+        # /keel-core:upgrade invokes each refresh skill itself, so (as keel-otel's and keel-postgres's) it stays
+        # model-invocable.
+        self.assertNotIn("disable-model-invocation", meta)
+        for needle in ("keel-kafka@keel", 'keel upgrade --component <folder> "${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "`removed by project: <id> in <file>`", "lib/topics-lib.sh"):
+            self.assertIn(needle, refresh, needle)
+        self.assertNotIn("missing block", refresh)
+
+        meta, reviewer = split_frontmatter(KAFKA / "agents/reviewer.md")
+        self.assertRegex(meta, r"(?m)^name: reviewer$")
+        self.assertRegex(meta, r"(?m)^description: Use when ")
+        self.assertEqual(re.findall(r"(?m)^  - (keel-kafka:[\w-]+)$", meta),
+                         ["keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers"])
+        self.assertNotIn("Agent", re.search(r"(?m)^tools: (.*)$", meta).group(1))
+        rows = re.findall(r"(?m)^\| (\d+) \|", reviewer)
+        self.assertEqual(rows, [str(n) for n in range(1, 23)])
+
+        for path in sorted(SPRING_SKILLS.rglob("*.md")):
+            text = path.read_text()
+            for stale in ("queue/create-topics.sh", "src/main/avro", "ConfluentKafkaContainer"):
+                self.assertNotIn(stale, text, f"{path.relative_to(ROOT)}: {stale}")
+        events = (SPRING_SKILLS / "events-and-messaging/SKILL.md").read_text()
+        section = events.split("### 11.5")[1]
+        for needle in ("kafka/topics.sh", "../kafka/schemas", "${KAFKA_CONSUMER_GROUP:<folder>}",
+                       "keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers", "never committed"):
+            self.assertIn(needle, section, needle)
+        testing = (SPRING_SKILLS / "testing/SKILL.md").read_text()
+        self.assertIn("`KafkaContainer` (`apache/kafka:4.3.2`)", testing)
+        self.assertIn("confluentinc/cp-schema-registry:8.3.3", testing)
+        resilience = (SPRING_SKILLS / "resilience/SKILL.md").read_text()
+        self.assertIn("`delivery.timeout.ms=30000` with `request.timeout.ms=10000`", resilience)
+        self.assertIn("spring-boot-starter-kafka", (SPRING_SKILLS / "tooling-and-release/SKILL.md").read_text())
+
+
 def docker_missing():
     if shutil.which("docker") is None:
         return "requires the docker CLI on PATH"
