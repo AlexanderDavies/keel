@@ -485,6 +485,10 @@ class SharedQuestionTests(unittest.TestCase):
                        "feat: connect <clients> to <kafka>", "feat: send telemetry from <clients> to <obs>"):
             self.assertIn(needle, flat, needle)
         self.assertNotIn("name every candidate", flat)
+        # R15: obs added after kafka asks about kafka separately; `--all` takes only own clients.
+        for needle in ("**Send `<kafka>` telemetry to `<obs>`**", "keel wiring record <kafka> --to <obs>",
+                       "`--all` records only the own clients"):
+            self.assertIn(needle, flat, needle)
         self.assertIn("/keel-kafka:refresh", self.skill("keel-core", "upgrade"))
         self.assertIn("keel-kafka", self.skill("keel-core", "plan-inputs"))
         for name in ("definition-of-done", "no-behaviour-change"):

@@ -530,6 +530,35 @@ class SharedOfSharedTests(unittest.TestCase):
         self.assertEqual((everyone.returncode, everyone.stdout), (0, "CLIENT api → kafka\n"), everyone.stderr)
         self.assertEqual(self.saved()["shared"], {"kafka": ["api"]})
 
+    def test_obs_all_records_only_own_clients(self):
+        # R15 / I1: `--all` on obs leaves a shared client (kafka) to its own explicit record, so "Not now" records nothing.
+        self.project(folders=["obs", "kafka", "api"])
+        self.assertEqual(kc.candidates(self.root, "obs"), [("kafka", "(receiver)"), ("api", self.OTEL)])
+        everyone = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((everyone.returncode, everyone.stdout), (0, "CLIENT api → obs\n"), everyone.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api"]})
+        self.assertNotIn("kafka", (self.root / "obs" / "collector.yaml").read_text())
+        self.assertEqual(kc.candidates(self.root, "obs"), [("kafka", "(receiver)")])
+        again = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((again.returncode, again.stdout), (0, "no new clients for `obs`\n"), again.stderr)
+        explicit = self.run_keel("wiring", "record", "kafka", "--to", "obs")
+        self.assertEqual(explicit.returncode, 0, explicit.stdout + explicit.stderr)
+        self.assertTrue(explicit.stdout.startswith("CLIENT kafka → obs\n"), explicit.stdout)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "kafka"]})
+
+    def test_obs_all_with_only_a_shared_candidate_records_just_the_component(self):
+        self.project(folders=["obs", "kafka"])
+        done = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": []})
+
+    def test_existing_kafka_under_obs_stays(self):
+        self.project(folders=["obs", "kafka", "api"], shared={"obs": ["kafka"]})
+        done = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((done.returncode, done.stdout.splitlines()[0]), (0, "CLIENT api → obs"), done.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": ["kafka", "api"]})
+        self.assertIn("telemetry to `obs/`", "\n".join(kc.state_lines(self.root)))
+
     def test_record_refuses_two_shared_neither_receiving(self):
         self.project(receivers={"postgres": "receivers/postgresql.yaml"})
         self.layout(obs_receivers_kafka=False)

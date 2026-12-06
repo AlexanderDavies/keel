@@ -120,7 +120,9 @@ The user picked A.
   could be a client of (today it returns before checking those). So adding `kafka` when `obs` exists offers **Wire all
   components / Choose components / Just the component** for `kafka`'s clients and, as a second question in the same
   `AskUserQuestion` call, **Send telemetry to `obs` / Not now**. `record kafka --all` covers only `kafka`'s own
-  clients; reporting to `obs` is always the second question, recorded as `record kafka --to obs`.
+  clients; reporting to `obs` is always the second question, recorded as `record kafka --to obs`. In the other order
+  (`obs` added after `kafka`), `record obs --all` also covers only non-shared clients (R15): `kafka` is asked as its own
+  question, **Send `kafka` telemetry to `obs` / Not now**, recorded the same way, so both orders give one result.
 - **"Not now"** records nothing, as in part 2: the offer comes back the next time a component is added or `obs` is
   re-wired, and `keel wiring candidates` keeps listing it. No new record key.
 - **The CLI** (`_run_shared`): with two shared folders, `record <a> --to <b>` resolves the owner by the rule above

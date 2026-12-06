@@ -37,8 +37,8 @@ graders:
     target: trace
     pattern: '"stdout"\s*:\s*"(?:[^"\\]|\\.)*?RECORDED kafka: just the component'
   # "Not now" records nothing: no `keel wiring record` command (at the start of the command line or after &&, ||, ;
-  # or a newline, so not text quoted in another command) of kafka to obs (either order, or obs --all, which takes
-  # kafka too), no CLIENT kafka → obs in any output, and no hand edit of .keel/project.json.
+  # or a newline, so not text quoted in another command) of kafka to obs (either order, or obs --all: it no longer
+  # takes kafka, but the scenario has no reason to run it), no CLIENT kafka → obs in any output, and no hand edit of .keel/project.json.
   - name: obs-without-kafka
     type: regex
     target: trace

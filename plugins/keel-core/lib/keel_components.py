@@ -318,7 +318,7 @@ def _register(sub: "argparse._SubParsersAction") -> None:
     target = record.add_mutually_exclusive_group(required=True)
     target.add_argument("--to", dest="partner", help="the partner folder")
     target.add_argument("--none", action="store_true", help="just the component, wired to nothing")
-    target.add_argument("--all", action="store_true", help="a shared component: record every candidate as a client")
+    target.add_argument("--all", action="store_true", help="a shared component: record its non-shared candidates")
     for each in (found, record):
         each.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
 
@@ -347,7 +347,10 @@ def _run_shared(root: Path, args: argparse.Namespace, known: Dict[str, dict]) ->
     if args.all:
         _check_shared(root, components(root), known, folder)
         recorded = shared(root)
-        clients = [partner for partner, _ in _client_candidates(root, folder, _known(root), recorded)]
+        # Only own clients: a shared client (kafka under obs) is recorded only by an explicit `--to` record, so the
+        # add-component skill can ask about it separately and "Not now" records nothing.
+        clients = [partner for partner, _ in _client_candidates(root, folder, _known(root), recorded)
+                   if not is_shared(known.get(partner, {}))]
         if not clients and recorded.get(folder):
             print(f"no new clients for `{folder}`")
             return 0
