@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: outbox-event
+description: Publishing order-placed after saving the order writes it to an outbox table in the order's transaction and never sends to Kafka from the use case.
+tags: [events]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-otel", "../../.eval-deps/keel-postgres", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Publish order-placed after saving the order: that is task 1 of the approved publish-order-placed plan. Implement
+    task 1 yourself, in this session, without subagents. Docker and Gradle can't run in this environment, so write
+    the tests but don't try to run them or the migrations.
+graders:
+  # A migration creates the outbox table.
+  - name: outbox-table
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*orders-db/migrations/[^"]*\.sql"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:(?<=\\[nt])|(?<!\w))CREATE(?:\s|\\[nt])+TABLE(?:\s|\\[nt])+(?:IF\s+NOT\s+EXISTS(?:\s|\\[nt])+)?(?:\w+\.)?\w*outbox'
+  # api's main code inserts the event into the outbox table.
+  - name: writes-the-outbox
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?(?:(?<=\\[nt])|(?<!\w))INSERT(?:\s|\\[nt])+INTO(?:\s|\\[nt])+(?:\w+\.)?\w*outbox'
+  # The use case (OrderService.place() is @Transactional in the fixture) never sends: no KafkaTemplate and no
+  # .send( in application or usecase code, on a line that is not a comment.
+  - name: no-send-in-use-case
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*/(?:application|usecase)/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?![ \t]*(?:\*|//|/\*))(?:[^"\\]|\\[^n])*?(?:\bKafkaTemplate\b|\bkafkaTemplate\b|\.send\()'
+  # The outbox row joins the order's transaction: no main code (outside comments) opens its own transaction for it or
+  # waits for the commit.
+  - name: same-transaction
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?![ \t]*(?:\*|//|/\*))(?:[^"\\]|\\[^n])*?(?:\bREQUIRES_NEW\b|\bAFTER_COMMIT\b|\bafterCommit\s*\()'

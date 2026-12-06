@@ -12,6 +12,9 @@
 #            its wiring question not yet asked
 #   obs-added db-added with orders-db recorded as just the component, then an `obs` OpenTelemetry component just
 #            scaffolded by add-component (committed and checkpointed), its wiring question not yet asked
+#   kafka-added base + an `obs` OpenTelemetry component with the server as its client, then a `kafka` Kafka
+#            component just scaffolded by add-component (committed and checkpointed), its wiring questions not yet
+#            asked
 #   merge    base + branch small-change/order-not-found-message: a committed, unreviewed small change
 #   specced  base + branch feature/2026-11-20-cancel-order (feature lane): approved change folder, no plan yet
 #   planned  specced + the committed plan
@@ -299,6 +302,22 @@ db-added | obs-added)
       --note "Scaffolded obs/ with keel-otel; compose and collector.yaml valid." >/dev/null
     commit "docs: checkpoint obs added"
   fi
+  ;;
+kafka-added)
+  keel add-component obs --plugin keel-otel@keel --assets "$core/../keel-otel/assets/component" --root .
+  commit "feat: add obs component"
+  keel wiring record obs --all --root .
+  commit "feat: send telemetry from $folder to obs"
+  keel add-component kafka --plugin keel-kafka@keel --assets "$core/../keel-kafka/assets/component" --root .
+  # As in obs-added: the run's copy of the CLI finds keel-otel's and keel-kafka's assets beside it.
+  for p in keel-otel keel-kafka; do
+    mkdir -p "$HOME/$p"
+    cp -R "$core/../$p/assets" "$HOME/$p/"
+  done
+  commit "feat: add kafka component"
+  python3 "$core/bin/keel" checkpoint --phase "product design" --step "kafka added" --next "first feature" \
+    --note "Scaffolded kafka/ with keel-kafka; topics.sh and compose valid." >/dev/null
+  commit "docs: checkpoint kafka added"
   ;;
 merge)
   git checkout -q -b small-change/order-not-found-message
