@@ -9,7 +9,7 @@ time, then keel-core. keel-spring-boot, keel-postgres and keel-otel were not re-
 
 Fifteen cases ran: four in keel-kafka and eleven in keel-core. Each ran 3 times with the plugins (with-arm) and 3 times
 without them (without-arm). The recorded runs cost $45.24; the smoke runs before them cost $6.33, and one rerun of
-`wiring-kafka-obs-question` after a skill edit cost $0.59, so $52.16 in all (breakdown under Cost).
+`wiring-kafka-obs-question` after a skill edit cost $0.59, so $52.16 in all (breakdown under Cost). The rerun of 2026-12-07 cost $7.65 more ($59.81 for this baseline).
 
 On 2026-12-06 one case was below the bar, `wiring-kafka-obs-question` (0/3 with-arm), and `wiring-shared-question`'s
 3/3 was found to be a false pass. Both are fixed in the 2026-12-07 rerun (see
@@ -270,3 +270,9 @@ component`) but never lists the options; that of `wiring-shared-question` record
 | Recorded: `handoff-product-design-to-add-component` (3 with-arm, 3 without-arm) | $2.77 |
 | Reruns | $0.00 |
 | **Total** | **$7.65** |
+
+After this rerun, a review refined add-component's step 6 and 7 wording without re-running the cases: a question the
+user did not answer is still asked (headless: nothing is recorded for it, and the report says so), a wiring described
+only in `docs/specs/product.md` is not an answer, and the report example gives the label for each order (kafka just
+added, obs just added). Every case above answers all its questions in the prompt, so the behaviour they measure is
+unchanged; no eval covers a partly answered request or adding obs after kafka.

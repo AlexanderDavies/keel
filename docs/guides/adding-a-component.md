@@ -44,7 +44,8 @@ several components of one stack (two databases, two servers), each in its own fo
    `keel-spring-boot:wire-kafka`); adding a server while `kafka` exists asks **Connect to `kafka`** or **Not now**.
    When `obs` also exists, adding `kafka` asks a second question in the same call, **Send telemetry to `obs`** or
    **Not now** (records nothing). Adding `obs` while `kafka` exists asks the same thing the other way round: the first
-   question names only the servers (`keel wiring record obs --all` records only non-shared clients), and a second asks
+   question names only obs's own clients, servers and databases, never `kafka` (`keel wiring record obs --all`
+   records only non-shared clients), and a second asks
    **Send `kafka` telemetry to `obs`** or **Not now**; only a yes records `kafka`, with
    `keel wiring record kafka --to obs`. Either order gives the same result for the same answers.
    A shared component can be a client of another: the one whose stack lists the

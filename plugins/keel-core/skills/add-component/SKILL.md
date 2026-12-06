@@ -55,14 +55,17 @@ A project can hold several components of one stack (two databases, two servers),
      **Not now** records nothing for the shared half (send it later with `keel wiring record <c> --to <shared>`); the
      one-to-one half follows its own answer: `--none` for Just the component, the wire skill for Wire to <partner>.
      Do the one-to-one wiring and its commit first, then the shared record and its commit.
-   - No `AskUserQuestion` tool (a headless run), or the user gave the answers up front: do not ask again; take
-     their answers and record them (step 7). The questions are then shown only in your report.
+   - Answers the user gave in this conversation: do not ask those again; take them and record them (step 7). Ask every
+     question they did not answer. With no `AskUserQuestion` tool (a headless run), record nothing for an unanswered
+     question and say so in the report. A wiring described only in `docs/specs/product.md` is not an answer.
 7. Record the answer. Your reply that reports it opens with every question from step 6 as it would have been put:
    the question, then all its option labels as written in step 6 (each partner or client named), the answer marked.
    Do this even when no `AskUserQuestion` was shown or the user answered up front, so they can check the options:
    ```
-   Which components use `<shared>`? **Wire all components** (<clients>) / **Choose components** / **Just the component** ← your answer
-   Send `<shared>` telemetry to `<obs>`? **Send telemetry to `<obs>`** / **Not now** ← your answer
+   Which components use `<shared>`? **Wire all components** (<clients>) / **Choose components** (<clients>) /
+     **Just the component** ← your answer
+   Send telemetry to `<obs>`? (kafka just added) **Send telemetry to `<obs>`** / **Not now** ← your answer
+   Send `<kafka>` telemetry to `<obs>`? (obs just added) **Send `<kafka>` telemetry to `<obs>`** / **Not now**
    ```
    Then what was recorded and committed.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
