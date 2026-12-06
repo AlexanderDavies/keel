@@ -22,7 +22,7 @@ is automatic; moving down is the user's `! keel lane set <lower lane>`. `keel ga
 | `/keel-core:help` | Where the project is and what to do next (`keel state`) |
 | `/keel-core:new-project` | Create a Keel project in an empty folder |
 | `/keel-core:product-design` | Brainstorm or revise the product: invariants, components, roadmap |
-| `/keel-core:add-component` | Enable a stack plugin, choose the component's folder, scaffold it, and ask whether to wire it to a partner ("Just the component" or "Wire to <partner>"), or, for a shared component such as `obs`, which components send it telemetry |
+| `/keel-core:add-component` | Enable a stack plugin, choose the component's folder, scaffold it, and ask whether to wire it to a partner ("Just the component" or "Wire to <partner>"), or, for a shared component (`obs`, `kafka`), which components send it telemetry or events, and whether `kafka` reports to `obs` |
 | `/keel-core:change-spec` | Write up a brainstormed feature: design, deltas, contracts |
 | `/keel-core:plan-inputs` | Pins, scenario coverage and per-task stack skills for a plan |
 | `/keel-core:small-change` | Small behaviour change without a written design |
@@ -52,7 +52,7 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 | Command | Does |
 |---------|------|
 | `keel new-project` · `add-component` · `enable-plugin` · `upgrade` | Scaffolding and Keel-owned block upgrades |
-| `keel suggest-component` · `keel wiring candidates\|record` | A free folder name for a stack; the partners a component can be wired to, and the recorded answer (one server to one database; for a shared component, `record <shared> --all\|--to\|--none`, recorded in `shared`) |
+| `keel suggest-component` · `keel wiring candidates\|record` | A free folder name for a stack; the partners a component can be wired to, and the recorded answer (one server to one database; for a shared component, `record <shared> --all\|--to\|--none`, recorded in `shared`; `record kafka --to obs` and `record obs --to kafka` both record `kafka` under `obs`) |
 | `keel state` · `keel checkpoint` | Project state and session memory |
 | `keel lane set` · `keel review record` · `keel gate` | Record the lane and reviews; check the lane's steps (CI runs the same gate) |
 | `keel preference get\|set isolation` | The project's worktree-or-branch choice, asked once and then remembered |
@@ -63,10 +63,15 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 Each component lives in a folder you name (default `server`, `db`, ...), and one project can hold several components
 of the same stack. `.keel/project.json` records them under `components`, with `ports` allocated per component,
 `stacks` facts and `wiring`. Stack rules are path-scoped under `.claude/rules/<folder>/`, and the session-start state
-lists each component's folder and stack. A shared component (`obs`) is recorded in `shared` as its folder and the
-clients that send to it. `keel upgrade` adds to each `stacks.<c>` the facts its stack has gained since it was
+lists each component's folder and stack. A shared component (`obs`, `kafka`) is recorded in `shared` as its folder and
+its clients, and a shared component can be a client of another (`kafka` of `obs`). `keel state` shows them as `clients:`.
+`keel upgrade` adds to each `stacks.<c>` the facts its stack has gained since it was
 recorded (for example `wires.otel`, `roles.monitor`), never overwriting a recorded value. The definition of done
 reviews every touched component's stack.
+
+`dev.sh up` (written into the project, refreshed by `keel upgrade`) prints the last 50 log lines of the containers
+that exited with an error when a component fails to come up, so a failed one-shot (migrations, topics) says why. This
+applies to every component.
 
 Assets: `assets/project/` (what `new-project` writes), `assets/templates/` (design, delta, capability, plan header,
 contract), `assets/routing.md` (the routing table).

@@ -25,6 +25,14 @@
   Keel blocks. A Postgres whose `roles.monitor` is not recorded is refused with a message: run `keel upgrade`, or add
   `database` and `roles.monitor` to `stacks.<c>` by hand; the role itself exists once the development volume is
   recreated.
+- A shared component can report to another: when the second's stack lists the first's kind in `receivers`, it owns
+  the relation, so `keel wiring record kafka --to obs` and `record obs --to kafka` both record `kafka` under
+  `shared.obs`. Adding `kafka` while `obs` exists asks Send telemetry to `obs` / Not now (records nothing) as a second
+  question in the same call; adding a server while `kafka` exists asks Connect to `kafka` / Not now. The Postgres
+  monitor-role check applies to Postgres clients only.
+- `dev.sh up` prints the last 50 log lines of the containers that exited with an error when a component fails to
+  come up. This affects every component; existing projects get it with `keel upgrade`.
+- Existing projects are asked nothing until they add `kafka`.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
@@ -36,6 +44,13 @@
 - `/keel-spring-boot:wire-otel` adds the convention bean (`http.server.request.duration`),
   `deployment.environment.name`, `service.version` and a proof test against LGTM.
 - The architecture skill names `spring-boot-starter-restclient` where it teaches `RestClient.Builder`.
+- `/keel-spring-boot:wire-kafka` wires a server to a Kafka component, test-first with a proof test against a real
+  broker and registry (round trip, `traceparent` header, undecodable and exhausted records on `.dlq`). Avro classes are
+  generated at build time from `../kafka/schemas` by `avro-tools` (`generateAvro`, with a separate task that deletes
+  the output when no schema is left; nothing generated is committed); `checkstyleMain` covers only `src/main/java`.
+  The dead-letter recoverer has a `byte[]` template for undecodable records, and the Avro template maps the subject
+  `<topic>.dlq-value` to `<topic>-value`. The `events-and-messaging` skill points to `kafka/topics.sh` and
+  `../kafka/schemas`; the `testing` skill's Kafka row uses `KafkaContainer` on the `apache/kafka` image.
 
 ### keel-postgres (new)
 - Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner`, `<app_name_sql>_app`
@@ -61,7 +76,38 @@
 - Skills `telemetry`, `dashboards-and-alerts`, `scaffold` and `refresh`, and a `reviewer` agent. `dev.sh up` waits
   for the Collector and Grafana.
 
+### keel-kafka (new)
+- Local Kafka in `kafka/`: `apache/kafka:4.3.2` (KRaft, one node) and `confluentinc/cp-schema-registry:8.3.3`, which is
+  under the Confluent Community License (local development only; plaintext, no authentication). Ports on 127.0.0.1,
+  allocated: broker 9092, broker for the Collector 9094, registry 8081. Broker data in a named volume; every `VOLUME`
+  path of both images is mounted explicitly, so no anonymous volume is left behind.
+- Topics as code in `topics.sh` (project-owned), each with a `<topic>.dlq`; Avro schemas in `schemas/`, the only copy.
+  `lib/topics-lib.sh` (Keel-owned, the component's `block_files`) has modes `check`, `list`, `apply`, `register` and
+  `history-check`. `apply` never deletes a topic and exits 1 on a partition mismatch; registration checks
+  compatibility first. Every subject is `BACKWARD_TRANSITIVE`; `dev.sh up` returns after `setup` applies topics and
+  schemas, and shows why when it fails.
+- CI job: `check`, then each schema's history at the comparison base is replayed into a throwaway registry and the
+  working copy must be compatible with every version. The base is the PR base, the push's `before`, or the merge-base
+  with `origin/<default branch>`; with none, the job skips the check with a notice.
+- Dead letters keep the original bytes with the reason in headers. Keel ships no replay tool: a project-owned one
+  replays byte for byte (the runbook says how).
+- Skills `topics-and-schemas`, `producers-and-consumers`, `scaffold` and `refresh`, and a `reviewer` agent.
+- Reports to `obs`: `keel-otel` gains the `kafka_metrics` receiver and two alerts, consumer lag and dead letters, in
+  `obs/grafana/alerting/infra.yaml`, each linking a runbook in `kafka/runbooks/`.
+- Existing projects are asked nothing until they add `kafka`.
+
+### keel-otel
+- `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
+  `obs` folders made before this change lack it: copy `grafana/alerting/infra.yaml` from the plugin's
+  `assets/component/skeleton/` into the folder, or `keel upgrade` and `keel wiring record` report
+  `missing file grafana/alerting/infra.yaml`.
+- Receiver and alert templates are rendered per client kind (`receivers`, `client_alerts` in `stack.json`).
+
 ### Repository
+- Evals: keel-kafka suite and the keel-core `wiring-kafka-obs-question` case; baseline
+  `docs/history/2026-12-06-slice-3-kafka-eval-baseline.md`. Two problems are open: `wiring-kafka-obs-question` is
+  below its bar (0 of 3 with the plugins), and the part 2 `wiring-shared-question` grader was found to pass falsely
+  (it accepts the skill's own text), so its recorded pass means nothing.
 - Evals: keel-otel suite and the keel-core `wiring-shared-question` case; baseline
   `docs/history/2026-12-06-slice-3-otel-eval-baseline.md`.
 - Eval `trigger-change-spec` no longer requires brainstorming when the prompt settles the design up front.
