@@ -1,0 +1,251 @@
+"""The keel-kafka component assets: ports, rendering, pinned images, loopback ports, the setup gate, the CI job, and
+(KEEL_E2E=1 with Docker) the local stack itself."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "plugins" / "keel-core" / "lib"))
+
+import keel_scaffold as sc  # noqa: E402
+
+KEEL = ROOT / "plugins" / "keel-core" / "bin" / "keel"
+CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
+KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
+KAFKA_ID = "keel-kafka@keel"
+BROKER_IMAGE = "apache/kafka:4.3.2"
+REGISTRY_IMAGE = "confluentinc/cp-schema-registry:8.3.3"
+VALUES = {"app_name": "order-hub", "AppName": "OrderHub", "base_pkg": "com.example.orderhub",
+          "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
+
+
+def compose_service(compose, service):
+    match = re.search(rf"(?ms)^  {service}:\n(.*?)(?=^  \S|^\S|\Z)", compose)
+    return match.group(1) if match else ""
+
+
+class KafkaComponentTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        sc.new_project(self.root, dict(VALUES), CORE_ASSETS)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def add(self, folder="kafka"):
+        return sc.add_component(self.root, folder, KAFKA_ID, KAFKA_ASSETS, dict(VALUES))
+
+    def project(self):
+        return json.loads((self.root / ".keel/project.json").read_text())
+
+    def test_add_kafka_ports_and_render(self):
+        written = self.add()
+        project = self.project()
+        self.assertEqual(project["ports"]["kafka"], {"kafka": 9092, "kafka_collector": 9094, "schema_registry": 8081})
+        self.assertEqual(project["stacks"]["kafka"]["role"], "shared")
+        self.assertEqual(project["stacks"]["kafka"]["client_label"], "events via")
+        compose = (self.root / "kafka/docker-compose.yml").read_text()
+        self.assertIn("name: order-hub-kafka\n", compose)
+        for mapping in ('"127.0.0.1:9092:9092"', '"127.0.0.1:9094:9094"', '"127.0.0.1:8081:8081"'):
+            self.assertIn(mapping, compose)
+        self.assertIn("HOST://localhost:9092", compose)
+        self.assertIn("COLLECTOR://host.docker.internal:9094", compose)
+        for name in ("topics.sh", "lib/topics-lib.sh", "README.md", "CLAUDE.md", "schemas/README.md",
+                     "runbooks/consumer-lag.md", "runbooks/dead-letters.md"):
+            self.assertTrue((self.root / "kafka" / name).is_file(), name)
+        self.assertTrue((self.root / ".claude/rules/kafka/kafka.md").read_text().startswith(
+            '---\npaths: ["kafka/**"]\n'))
+        self.assertIn("  kafka\n", (self.root / "dev.sh").read_text())
+        self.assertIn("  kafka:\n", (self.root / ".github/workflows/keel.yml").read_text())
+        self.assertIn("| kafka | Kafka (broker + Schema Registry) | keel-kafka |",
+                      (self.root / "docs/specs/product.md").read_text())
+        self.assertIn("docker volume rm order-hub-kafka_kafka-data", (self.root / "kafka/README.md").read_text())
+        for path in written:
+            if path.is_file() and (self.root / "kafka" in path.parents or self.root / ".claude/rules" in path.parents):
+                self.assertNotIn("{{", path.read_text(), path)
+        for path in (self.root / ".github/workflows/keel.yml", self.root / "dev.sh", self.root / "docs/specs/product.md"):
+            self.assertIsNone(sc.PLACEHOLDER.search(path.read_text()), path)  # keel.yml keeps GitHub's ${{ }}
+
+        # The Keel-owned helper is refreshed by `keel upgrade`; the project's topics.sh is never touched.
+        lib, topics = self.root / "kafka/lib/topics-lib.sh", self.root / "kafka/topics.sh"
+        self.assertIn("kafka-topics-lib", sc.blocks(lib.read_text()))
+        declared = topics.read_text() + "topic order-hub.orders.order-placed --partitions 3 --value order-placed.avsc\n"
+        topics.write_text(declared)
+        lib.write_text(lib.read_text().replace("DLQ_RETENTION_MS=1209600000", "DLQ_RETENTION_MS=1"))
+        report = sc.upgrade(self.root, sc.component_sources(self.root, "kafka", KAFKA_ASSETS))
+        self.assertIn("updated kafka/lib/topics-lib.sh: kafka-topics-lib", report)
+        self.assertEqual(lib.read_text(), (KAFKA_ASSETS / "skeleton/lib/topics-lib.sh").read_text())
+        self.assertEqual(topics.read_text(), declared)
+
+    def test_registry_port_skips_one_a_server_recorded(self):
+        project = self.project()
+        project["ports"] = {"api": {"http": 8081}}
+        (self.root / ".keel/project.json").write_text(json.dumps(project))
+        self.add()
+        self.assertEqual(self.project()["ports"]["kafka"],
+                         {"kafka": 9092, "kafka_collector": 9094, "schema_registry": 8082})
+        self.assertIn('"127.0.0.1:8082:8081"', (self.root / "kafka/docker-compose.yml").read_text())
+
+    def test_images_pinned_and_loopback(self):
+        stack = json.loads((KAFKA_ASSETS / "stack.json").read_text())
+        self.assertEqual(stack["image"], BROKER_IMAGE)
+        self.assertEqual(stack["registry_image"], REGISTRY_IMAGE)
+        found = 0
+        for path in KAFKA_ASSETS.rglob("*"):
+            if path.is_file():
+                text = path.read_text()
+                self.assertNotIn(":latest", text, path)
+                for image in re.findall(r"(?:apache/kafka|confluentinc/cp-[\w-]+)(?::[\w.-]+)?", text):
+                    found += 1
+                    self.assertIn(image, (BROKER_IMAGE, REGISTRY_IMAGE), path)
+        self.assertGreaterEqual(found, 4)
+        compose = (KAFKA_ASSETS / "skeleton/docker-compose.yml").read_text()
+        published = re.findall(r'(?m)^      - "([^" ]*:\d+)"$', compose)
+        self.assertEqual(len(published), 3, published)
+        for mapping in published:
+            self.assertTrue(mapping.startswith("127.0.0.1:{{port_"), mapping)
+        self.assertIn('KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"', compose)
+        self.assertIn("SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward_transitive", compose)
+        broker = compose_service(compose, "broker")
+        self.assertIn("kafka-broker-api-versions.sh --bootstrap-server broker:29092", broker)
+        self.assertIn("kafka-data:/var/lib/kafka/data", broker)
+        self.assertRegex(compose, r"(?m)^volumes:\n  kafka-data:$")
+
+    def test_setup_gates_ready(self):
+        compose = (KAFKA_ASSETS / "skeleton/docker-compose.yml").read_text()
+        ready, setup = compose_service(compose, "ready"), compose_service(compose, "setup")
+        self.assertRegex(ready, r"depends_on:\n      setup:\n        condition: service_completed_successfully")
+        self.assertRegex(setup, r"broker:\n        condition: service_healthy")
+        self.assertRegex(setup, r"registry:\n        condition: service_healthy")
+        self.assertIn('restart: "no"', setup)
+        self.assertIn("./:/kafka:ro", setup)
+        self.assertIn("sh lib/topics-lib.sh check {{app_name}} && sh lib/topics-lib.sh apply broker:29092 && "
+                      "sh lib/topics-lib.sh register http://registry:8081", setup)
+        registry = compose_service(compose, "registry")
+        self.assertRegex(registry, r"broker:\n        condition: service_healthy")
+        self.assertIn("exec 3<>/dev/tcp/localhost/8081", registry)
+
+    def test_ci_job_history(self):
+        job = (KAFKA_ASSETS / "ci-job.yml").read_text()
+        self.assertTrue(job.startswith("  {{component}}:\n"))
+        self.assertIn("fetch-depth: 0", job)
+        self.assertIn("sh lib/topics-lib.sh check {{app_name}}", job)
+        self.assertIn("docker compose up -d --wait broker registry", job)
+        self.assertIn("sh lib/topics-lib.sh history-check http://localhost:{{port_schema_registry}}", job)
+        self.assertIn("github.event.pull_request.base.sha", job)
+        self.assertIn("github.event.before", job)
+        self.assertRegex(job, r"if: always\(\)\n\s+(?:working-directory: \{\{component\}\}\n\s+)?run: docker compose "
+                              r"down -v")
+
+    def test_ci_job_base_resolution(self):
+        """The job's base step: the PR base, the push's before, else origin/<default>, else no base (skipped)."""
+        job = (KAFKA_ASSETS / "ci-job.yml").read_text()
+        script = re.search(r"(?ms)- name: Resolve the schema history base\n.*?run: \|\n(.*?)(?=^      - )", job)
+        self.assertIsNotNone(script, job)
+        body = "\n".join(line[10:] for line in script.group(1).splitlines())
+        with tempfile.TemporaryDirectory() as repo:
+            git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "one"], check=True)
+            first = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+            def base(**env):
+                with tempfile.NamedTemporaryFile("r") as out:
+                    full = dict(os.environ, EVENT="push", PR_BASE="", PUSH_BEFORE="", DEFAULT_BRANCH="main",
+                                GITHUB_OUTPUT=out.name)
+                    full.update(env)
+                    result = subprocess.run(["bash", "-c", body], cwd=repo, env=full, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return dict(line.split("=", 1) for line in out.read().splitlines())
+
+            self.assertEqual(base(EVENT="pull_request", PR_BASE=first), {"base": first})
+            self.assertEqual(base(PUSH_BEFORE=first), {"base": first})
+            self.assertEqual(base(PUSH_BEFORE="0" * 40), {"base": ""})
+            self.assertEqual(base(PUSH_BEFORE="1" * 40), {"base": ""})
+            subprocess.run(git + ["update-ref", "refs/remotes/origin/main", first], check=True)
+            self.assertEqual(base(PUSH_BEFORE="0" * 40), {"base": "origin/main"})
+            self.assertEqual(base(PUSH_BEFORE="1" * 40), {"base": "origin/main"})
+
+    def test_rules_digest(self):
+        rules = (KAFKA_ASSETS / "rules/kafka.md").read_text()
+        self.assertTrue(rules.startswith('---\npaths: ["{{component}}/**"]\n---\n'))
+        self.assertIn("kafka-rules", sc.blocks(rules))
+        for needle in ("keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers", "BACKWARD_TRANSITIVE",
+                       "topics.sh", ".dlq"):
+            self.assertIn(needle, rules, needle)
+        readme = (KAFKA_ASSETS / "skeleton/README.md").read_text()
+        for needle in ("../dev.sh up", "docker volume rm {{app_name}}-{{component}}_kafka-data",
+                       "Confluent Community License", "TLS", "SASL", "ACL", "--delete"):
+            self.assertIn(needle, readme, needle)
+
+
+def docker_missing():
+    if shutil.which("docker") is None:
+        return "requires the docker CLI on PATH"
+    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        return "requires a running Docker daemon (docker info failed)"
+    return None
+
+
+E2E = os.environ.get("KEEL_E2E") == "1"
+DOCKER_MISSING = docker_missing() if E2E else None
+SCHEMA = {"type": "record", "name": "OrderPlaced", "namespace": "stackup.events",
+          "fields": [{"name": "orderId", "type": "string"}]}
+
+
+@unittest.skipUnless(E2E, "set KEEL_E2E=1 to run")
+@unittest.skipIf(DOCKER_MISSING is not None, DOCKER_MISSING or "")
+class KafkaStackE2ETest(unittest.TestCase):
+    def test_stack_up(self):
+        root = Path(tempfile.mkdtemp(prefix="keel-kafka-e2e-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        subprocess.run(["python3", str(KEEL), "new-project", "--name", "stackup", "--root", str(root)], check=True,
+                       capture_output=True)
+        subprocess.run(["python3", str(KEEL), "add-component", "kafka", "--plugin", KAFKA_ID, "--assets",
+                        str(KAFKA_ASSETS), "--root", str(root)], check=True, capture_output=True)
+        compose = ["docker", "compose", "-f", str(root / "kafka/docker-compose.yml")]
+        # Last in, first out: dev.sh down, then the volume, then the folder.
+        self.addCleanup(subprocess.run, ["docker", "volume", "rm", "-f", "stackup-kafka_kafka-data"],
+                        capture_output=True)
+        self.addCleanup(subprocess.run, compose + ["down", "-v", "--remove-orphans"], capture_output=True)
+        self.addCleanup(subprocess.run, ["./dev.sh", "down"], cwd=root, capture_output=True)
+
+        topic = "stackup.orders.order-placed"
+        with (root / "kafka/topics.sh").open("a") as topics:
+            topics.write(f"topic {topic} --partitions 3 --key orderId --value order-placed.avsc\n")
+        schema = root / "kafka/schemas/order-placed.avsc"
+        schema.write_text(json.dumps(SCHEMA, indent=2) + "\n")
+
+        up = subprocess.run(["./dev.sh", "up"], cwd=root, capture_output=True, text=True, timeout=300)
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+        listed = subprocess.run(compose + ["exec", "-T", "broker", "/opt/kafka/bin/kafka-topics.sh",
+                                           "--bootstrap-server", "broker:29092", "--list"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn(topic, listed.stdout.split())
+        self.assertIn(topic + ".dlq", listed.stdout.split())
+        port = json.loads((root / ".keel/project.json").read_text())["ports"]["kafka"]["schema_registry"]
+        url = f"http://localhost:{port}/config/{topic}-value?defaultToGlobal=true"
+        with urllib.request.urlopen(url, timeout=10) as answer:
+            self.assertEqual(json.loads(answer.read())["compatibilityLevel"], "BACKWARD_TRANSITIVE")
+
+        renamed = dict(SCHEMA, fields=[{"name": "orderNumber", "type": "string"}])
+        schema.write_text(json.dumps(renamed, indent=2) + "\n")
+        started = time.monotonic()
+        up = subprocess.run(["./dev.sh", "up"], cwd=root, capture_output=True, text=True, timeout=180)
+        self.assertLess(time.monotonic() - started, 120)
+        self.assertNotEqual(up.returncode, 0, up.stdout + up.stderr)
+        self.assertIn(f"{topic}-value", up.stdout + up.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

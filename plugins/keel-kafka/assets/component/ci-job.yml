@@ -1,0 +1,42 @@
+  {{component}}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Check topics.sh and schemas
+        working-directory: {{component}}
+        run: sh lib/topics-lib.sh check {{app_name}}
+      # The PR base, or the push's `before`. When that is not a commit here (a new branch's all zeros, a force-push),
+      # the default branch; with neither (a first push) there is no history to check against.
+      - name: Resolve the schema history base
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          is_commit() { [ -n "$1" ] && git rev-parse --verify --quiet "$1^{commit}" >/dev/null; }
+          if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
+          case "$base" in *[!0]*) ;; *) base="" ;; esac
+          if ! is_commit "$base"; then
+            if is_commit "origin/$DEFAULT_BRANCH"; then base="origin/$DEFAULT_BRANCH"; else base=""; fi
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Start the broker and registry
+        working-directory: {{component}}
+        run: docker compose up -d --wait broker registry
+      - name: Check each schema against its history (BACKWARD_TRANSITIVE)
+        working-directory: {{component}}
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "::notice::no base commit (first push): the schema history check starts with the next change"
+            exit 0
+          fi
+          sh lib/topics-lib.sh history-check http://localhost:{{port_schema_registry}} "$BASE"
+      - name: Stop the broker and registry
+        if: always()
+        working-directory: {{component}}
+        run: docker compose down -v
