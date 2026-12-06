@@ -23,6 +23,9 @@ KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
 KAFKA_ID = "keel-kafka@keel"
 BROKER_IMAGE = "apache/kafka:4.3.2"
 REGISTRY_IMAGE = "confluentinc/cp-schema-registry:8.3.3"
+# The VOLUMEs each image declares (`docker inspect --format '{{json .Config.Volumes}}' <image>`).
+IMAGE_VOLUMES = {BROKER_IMAGE: ("/etc/kafka/secrets", "/mnt/shared/config", "/var/lib/kafka/data"),
+                 REGISTRY_IMAGE: ("/etc/schema-registry/secrets",)}
 VALUES = {"app_name": "order-hub", "AppName": "OrderHub", "base_pkg": "com.example.orderhub",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
 
@@ -119,6 +122,25 @@ class KafkaComponentTests(unittest.TestCase):
         self.assertIn("kafka-broker-api-versions.sh --bootstrap-server broker:29092", broker)
         self.assertIn("kafka-data:/var/lib/kafka/data", broker)
         self.assertRegex(compose, r"(?m)^volumes:\n  kafka-data:$")
+
+    def test_image_volumes_all_mounted(self):
+        """Each path an image declares as VOLUME is mounted (named volume or tmpfs) in every service that uses the
+        image; otherwise Docker makes an anonymous volume that `dev.sh down` leaves behind."""
+        compose = (KAFKA_ASSETS / "skeleton/docker-compose.yml").read_text()
+        services = re.findall(r"(?m)^  (\w+):\n", compose[compose.index("\nservices:"):compose.index("\nvolumes:")])
+        self.assertEqual(services, ["broker", "registry", "setup", "ready"])
+        checked = set()
+        for service in services:
+            body = compose_service(compose, service)
+            image = re.search(r"(?m)^    image: (\S+)$", body).group(1)
+            mounts = set(re.findall(r"(?m)^      - (?:[\w-]+:)?(/[\w/.-]+)$", body))
+            for path in IMAGE_VOLUMES[image]:
+                self.assertIn(path, mounts, (service, path))
+            checked.add(image)
+        self.assertEqual(checked, set(IMAGE_VOLUMES))
+        broker = compose_service(compose, "broker")
+        self.assertIn("      - kafka-data:/var/lib/kafka/data\n", broker)
+        self.assertNotIn("/var/lib/kafka/data", broker[broker.index("tmpfs:"):broker.index("healthcheck:")])
 
     def test_setup_gates_ready(self):
         compose = (KAFKA_ASSETS / "skeleton/docker-compose.yml").read_text()
@@ -283,6 +305,11 @@ def docker_missing():
     return None
 
 
+def volume_names():
+    return subprocess.run(["docker", "volume", "ls", "-q"], capture_output=True, text=True, check=True,
+                          timeout=60).stdout.split()
+
+
 E2E = os.environ.get("KEEL_E2E") == "1"
 DOCKER_MISSING = docker_missing() if E2E else None
 SCHEMA = {"type": "record", "name": "OrderPlaced", "namespace": "stackup.events",
@@ -312,6 +339,7 @@ class KafkaStackE2ETest(unittest.TestCase):
         schema = root / "kafka/schemas/order-placed.avsc"
         schema.write_text(json.dumps(SCHEMA, indent=2) + "\n")
 
+        volumes_before = set(volume_names())
         up = subprocess.run(["./dev.sh", "up"], cwd=root, capture_output=True, text=True, timeout=300)
         self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
         listed = subprocess.run(compose + ["exec", "-T", "broker", "/opt/kafka/bin/kafka-topics.sh",
@@ -332,6 +360,11 @@ class KafkaStackE2ETest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 120)
         self.assertNotEqual(up.returncode, 0, up.stdout + up.stderr)
         self.assertIn(f"{topic}-value", up.stdout + up.stderr)
+
+        # `dev.sh down` keeps only the named data volume: nothing anonymous is left behind.
+        down = subprocess.run(["./dev.sh", "down"], cwd=root, capture_output=True, text=True, timeout=120)
+        self.assertEqual(down.returncode, 0, down.stdout + down.stderr)
+        self.assertEqual(set(volume_names()) - volumes_before, {"stackup-kafka_kafka-data"})
 
 
 if __name__ == "__main__":

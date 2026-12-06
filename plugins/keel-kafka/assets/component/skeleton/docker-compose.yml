@@ -1,6 +1,8 @@
 name: {{app_name}}-{{component}}
 
 # Local development only: plaintext listeners, no authentication. See README.md for what production needs.
+# Both images declare VOLUMEs. Every one is mounted below (the named volume, or tmpfs), so none becomes an anonymous
+# volume that `../dev.sh down` would leave behind.
 services:
   broker:
     image: apache/kafka:4.3.2
@@ -28,6 +30,9 @@ services:
       - "127.0.0.1:{{port_kafka_collector}}:9094"
     volumes:
       - kafka-data:/var/lib/kafka/data
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server broker:29092 > /dev/null"]
       interval: 5s
@@ -45,6 +50,8 @@ services:
       SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward_transitive
     ports:
       - "127.0.0.1:{{port_schema_registry}}:8081"
+    tmpfs:
+      - /etc/schema-registry/secrets
     healthcheck:
       # The image has no curl or wget.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8081"]
@@ -65,6 +72,10 @@ services:
     working_dir: /kafka
     volumes:
       - ./:/kafka:ro
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+      - /var/lib/kafka/data
     depends_on:
       broker:
         condition: service_healthy
@@ -78,6 +89,10 @@ services:
     image: apache/kafka:4.3.2
     entrypoint: ["sleep", "infinity"]
     init: true
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+      - /var/lib/kafka/data
     depends_on:
       setup:
         condition: service_completed_successfully
