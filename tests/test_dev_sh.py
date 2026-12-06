@@ -60,6 +60,21 @@ class DevShTest(unittest.TestCase):
         for shell in SHELLS:
             self.assertNotEqual(self.run_dev(shell, "up").returncode, 0, shell)
 
+    def test_failed_up_prints_logs_of_failed_containers(self):
+        script = self.bin / "docker"
+        script.write_text("#!/bin/sh\n"
+                          "case \"$4\" in\n"
+                          "  up) exit 3 ;;\n"
+                          "  ps) printf 'broker 0\\nsetup 1\\n' ;;\n"
+                          "  logs) shift 4; echo \"logs of: $*\" ;;\n"
+                          "esac\n")
+        script.chmod(0o755)
+        self.add_component("kafka", compose=True)
+        for shell in SHELLS:
+            r = self.run_dev(shell, "up")
+            self.assertEqual(r.returncode, 3, (shell, r.stderr))
+            self.assertIn("logs of: --no-color --tail 50 setup\n", r.stderr, shell)
+
     def test_missing_compose_file_is_skipped(self):
         self.fake_docker(1)
         self.add_component("api", compose=False)

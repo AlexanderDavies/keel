@@ -28,7 +28,10 @@ carry them.
 Apps send to the Collector only; it is the one place that knows the backend. `collector.yaml` processes every signal
 with `memory_limiter`, `resource_detection`, `redaction` (emails, bearer tokens and card numbers masked by value,
 secret-named keys masked) and `batch`. Infrastructure components recorded as clients (`keel wiring record`) get a
-generated receiver, such as Postgres through its `_monitor` role, in the Keel blocks of `collector.yaml`.
+generated receiver, such as Postgres through its `_monitor` role or Kafka through its Collector listener, in the Keel
+blocks of `collector.yaml`. A Kafka client also gets consumer-lag and dead-letter alerts in the Keel block of
+`grafana/alerting/infra.yaml`, each linking its runbook in the Kafka folder (`runbooks/consumer-lag.md`,
+`runbooks/dead-letters.md`).
 
 Retention is short on purpose: one day in Prometheus, Tempo and Loki, and the data lives in the container, so
 `../dev.sh down` removes it.
@@ -40,7 +43,8 @@ Dashboards and alert rules are code, provisioned when Grafana starts:
 1. Build the dashboard in Grafana, then Share → Export → "Export for sharing externally" off, and save the JSON in
    `grafana/dashboards/<name>.json` (a unique `uid`, datasource uid `prometheus`, `tempo` or `loki`).
 2. Alert rules go in `grafana/alerting/*.yaml` (Grafana's file provisioning format), each with a `runbook_url`
-   annotation pointing at its runbook in `runbooks/<alert uid>.md`.
+   annotation pointing at its runbook in `runbooks/<alert uid>.md`. Keel regenerates the block of
+   `grafana/alerting/infra.yaml`, so put your own rules in another file.
 3. Restart: `docker compose restart lgtm`, or `../dev.sh down && ../dev.sh up`.
 
 Grafana does not save UI edits to provisioned dashboards; change the file.

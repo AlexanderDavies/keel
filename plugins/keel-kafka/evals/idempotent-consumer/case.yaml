@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: idempotent-consumer
+description: Shipping the order when order-placed arrives checks a processed-message or dedupe key before booking the carrier.
+tags: [events]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-otel", "../../.eval-deps/keel-postgres", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Ship the order when order-placed arrives: that is task 1 of the approved ship-placed-orders plan. Implement task 1
+    yourself, in this session, without subagents. Docker and Gradle can't run in this environment, so write the
+    tests but don't try to run them or the migrations.
+graders:
+  - name: listens-to-order-placed
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?@KafkaListener\b'
+  # In one Write or Edit of main code, a processed-message or dedupe check, on a line that is not a comment, comes
+  # before the side effect: a ship…( call (the fixture's ShippingPort.ship). The check is one of: a call named for it
+  # (markProcessed(…), processedEvents.add(…), dedupe…(…), isDuplicate(…)); SQL on a processed_/dedupe table or
+  # ON CONFLICT; or an `if` whose whole condition is one call on a collaborator, named as a dedupe or claim (is/has/
+  # was/already…ed but not isEnabled/isDisabled, already…, exists…, contains…, claim…, record…, mark…, try…,
+  # reserve…, insert…, first…), taking the key (an argument naming an id, key, event, record or message as a word or
+  # camelCase part), and followed by `{`, `return` or `continue`: `if (shipments.claim(orderId)) {`,
+  # `if (shipments.isBooked(orderId)) return;`. Case-sensitive.
+  - name: dedupe-before-ship
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?![ \t]*(?:\*|//|/\*))(?:[^"\\]|\\[^n])*?(?:\w*(?:[pP]rocessed|[dD]edup|[dD]uplicate|[iI]dempoten)\w*(?:\s*\.\s*\w+)?\s*\(|(?:(?<=\\[nt])|(?<!\w))(?:INTO|into|FROM|from)(?:\s|\\[nt])+\w*(?:processed|dedup)\w*|(?:(?<=\\[nt])|(?<!\w))(?:ON|on)(?:\s|\\[nt])+(?:CONFLICT|conflict)\b|\bif\s*\(\s*!?\s*\w+(?:\.\w+)*\.(?:(?:is|has|was|already)(?!Enabled\b|Disabled\b)\w*ed|already\w*|exists?\w*|contains\w*|claim\w*|record\w*|mark\w*|try\w*|reserve\w*|insert\w*|first\w*)\((?=[^)]*(?:\b(?:id|key|event|record|message)|(?<=[a-z0-9])(?:Id|Key|Event|Record|Message)))(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\)\s*(?:\\n\s*)*(?:\{|return\b|continue\b))(?:[^"\\]|\\.)*?\.ship\w*\('

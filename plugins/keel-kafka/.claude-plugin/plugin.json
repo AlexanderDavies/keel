@@ -1,0 +1,11 @@
+{
+  "name": "keel-kafka",
+  "description": "Keel stack plugin for local Kafka: a single-node broker and Schema Registry, with topics and Avro schemas as code",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}

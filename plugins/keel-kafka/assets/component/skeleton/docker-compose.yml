@@ -1,0 +1,101 @@
+name: {{app_name}}-{{component}}
+
+# Local development only: plaintext listeners, no authentication. See README.md for what production needs.
+# Both images declare VOLUMEs. Every one is mounted below (the named volume, or tmpfs), so none becomes an anonymous
+# volume that `../dev.sh down` would leave behind.
+services:
+  broker:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker:9093
+      # HOST for apps on this machine, COLLECTOR for the telemetry Collector (another compose project, reaching the
+      # host through host.docker.internal), INTERNAL for the registry and setup. Each advertises the address its
+      # clients use, so HOST and COLLECTOR advertise their host ports.
+      KAFKA_LISTENERS: HOST://0.0.0.0:9092,COLLECTOR://0.0.0.0:9094,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:{{port_kafka}},COLLECTOR://host.docker.internal:{{port_kafka_collector}},INTERNAL://broker:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,COLLECTOR:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Topics come only from topics.sh.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "127.0.0.1:{{port_kafka}}:9092"
+      - "127.0.0.1:{{port_kafka_collector}}:9094"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server broker:29092 > /dev/null"]
+      interval: 5s
+      timeout: 20s
+      retries: 20
+      start_period: 10s
+
+  registry:
+    image: confluentinc/cp-schema-registry:8.3.3
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://broker:29092
+      # Every subject defaults to BACKWARD_TRANSITIVE (setup's wget cannot PUT a per-subject config).
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward_transitive
+    ports:
+      - "127.0.0.1:{{port_schema_registry}}:8081"
+    tmpfs:
+      - /etc/schema-registry/secrets
+    healthcheck:
+      # The image has no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8081"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  # Checks topics.sh and schemas/, creates the topics (never deletes one) and registers each value schema once the
+  # registry finds it compatible. Exits 0 when all of that succeeded.
+  setup:
+    image: apache/kafka:4.3.2
+    entrypoint: ["sh", "-c"]
+    command:
+      - "sh lib/topics-lib.sh check {{app_name}} && sh lib/topics-lib.sh apply broker:29092 && sh lib/topics-lib.sh register http://registry:8081"
+    working_dir: /kafka
+    volumes:
+      - ./:/kafka:ro
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+      - /var/lib/kafka/data
+    depends_on:
+      broker:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    restart: "no"
+
+  # `docker compose up --wait` counts a started one-shot as ready. This idle service starts only once setup exits 0,
+  # so `../dev.sh up` returns after the topics and schemas are applied and fails when one fails.
+  ready:
+    image: apache/kafka:4.3.2
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+      - /var/lib/kafka/data
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  kafka-data:

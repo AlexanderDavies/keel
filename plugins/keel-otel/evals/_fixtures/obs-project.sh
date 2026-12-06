@@ -6,6 +6,7 @@
 #
 # Usage: obs-project.sh <mode>
 #   wired     the project with obs wired, on `main`
+#   persisted the same on keel-postgres's `persisted` project (an `orders` table and a JDBC `OrderRepo` adapter)
 # The other modes add an approved change and its one-task plan on a feature branch (lane `feature`, checkpoint
 # "plan approved"). Their plans name the component folders but no stack skill:
 #   health    drop the health-check spans in the Collector (task 1: obs/collector.yaml)
@@ -19,7 +20,9 @@ mode=${1:?mode}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 plugins=$(cd "$here/../../.." && pwd)
 core=$plugins/keel-core
-bash "$plugins/keel-postgres/evals/_fixtures/orders-db-project.sh" wired
+base=wired
+[ "$mode" = persisted ] && base=persisted
+bash "$plugins/keel-postgres/evals/_fixtures/orders-db-project.sh" "$base"
 keel() { python3 "$core/bin/keel" "$@" >/dev/null; }
 put() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
 commit() { git add -A; git commit -q -m "$1"; }
@@ -130,7 +133,7 @@ EOF
 }
 
 case "$mode" in
-wired) ;;
+wired | persisted) ;;
 health)
   design='## Why
 `../dev.sh up` and the container health checks call api'\''s `/actuator/health` every few seconds. Their traces bury

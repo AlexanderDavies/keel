@@ -55,7 +55,8 @@ scenarios and parses pinned-thread traces.
 
 ### 19.2 Toolchain gotchas — verify on every major upgrade
 - **Boot 4 split autoconfiguration into modules:** without `spring-boot-flyway` migrations silently don't run;
-  without `spring-boot-kafka` Kafka isn't configured; OTel needs its own modules (§15.5). Test each.
+  without `spring-boot-starter-kafka` (or the `spring-boot-kafka` module) Kafka isn't configured; OTel needs its
+  own modules (§15.5). Test each.
 - `TestRestTemplate` is gone — `RestTestClient`.
 - Boot 4 uses **Jackson 3** (`tools.jackson`); don't add a Jackson 2 `ObjectMapper` bean.
 - **JaCoCo** must read your JDK's class files (Java 25 → ≥ 0.8.13). Formatter versions must support the JDK.

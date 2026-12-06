@@ -1,11 +1,16 @@
 """The keel-otel component assets: ports, rendering, pinned images, the health gate, the pipeline, a valid config."""
+import contextlib
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,10 +22,11 @@ import keel_scaffold as sc  # noqa: E402
 CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
 PG_ASSETS = ROOT / "plugins" / "keel-postgres" / "assets" / "component"
 OTEL_ASSETS = ROOT / "plugins" / "keel-otel" / "assets" / "component"
+KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
+FIXTURE = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
 OTEL_ID = "keel-otel@keel"
 COLLECTOR_IMAGE = "otel/opentelemetry-collector-contrib:0.166.0"
 BACKEND_IMAGE = "grafana/otel-lgtm:0.42.0"
-FIXTURE_RECEIVER = ROOT / "tests" / "fixtures" / "assets" / "shared-otel" / "receivers" / "postgresql.yaml"
 VALUES = {"app_name": "order-hub", "AppName": "OrderHub", "base_pkg": "com.example.orderhub",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
 METRIC = "http_server_request_duration_seconds"
@@ -193,7 +199,22 @@ class OtelComponentTests(unittest.TestCase):
             self.assertTrue(mapping.startswith("127.0.0.1:{{port_"), mapping)
 
     def test_receiver_template_matches_fixture(self):
-        self.assertEqual((OTEL_ASSETS / "receivers/postgresql.yaml").read_text(), FIXTURE_RECEIVER.read_text())
+        for name in ("receivers/postgresql.yaml", "receivers/kafka_metrics.yaml", "alerts/kafka.yaml",
+                     "skeleton/grafana/alerting/infra.yaml"):
+            self.assertEqual((OTEL_ASSETS / name).read_text(), (FIXTURE / name).read_text(), name)
+        stack, fixture = (json.loads((path / "stack.json").read_text()) for path in (OTEL_ASSETS, FIXTURE))
+        for key in ("receivers", "client_alerts", "block_files"):
+            self.assertEqual(stack[key], fixture[key], key)
+        self.assertEqual(stack["receivers"], {"postgres": "receivers/postgresql.yaml",
+                                              "kafka": "receivers/kafka_metrics.yaml"})
+        self.assertEqual(stack["client_alerts"], {"kafka": "alerts/kafka.yaml"})
+        self.assertEqual(stack["block_files"], ["collector.yaml", "grafana/alerting/infra.yaml"])
+        self.assertEqual((OTEL_ASSETS / "receivers/kafka_metrics.yaml").read_text(),
+                         'kafka_metrics/{{component}}:\n  brokers: ["host.docker.internal:{{port_kafka_collector}}"]\n'
+                         "  scrapers: [brokers, topics, consumers]\n  collection_interval: 15s\n")
+        infra = (OTEL_ASSETS / "skeleton/grafana/alerting/infra.yaml").read_text()
+        self.assertTrue(infra.startswith("apiVersion: 1\n# "))
+        self.assertTrue(infra.endswith("\n# keel:begin otel-infra-alerts\n{{shared_alerts}}\n# keel:end otel-infra-alerts\n"))
         collector = (OTEL_ASSETS / "skeleton/collector.yaml").read_text()
         self.assertIn("\n  # keel:begin otel-receivers\n{{shared_receivers}}\n  # keel:end otel-receivers\n", collector)
         self.assertIn("\n    # keel:begin otel-pipelines\n{{shared_pipeline}}\n    # keel:end otel-pipelines\n",
@@ -249,10 +270,51 @@ class OtelComponentTests(unittest.TestCase):
         self.assertIn(COLLECTOR_IMAGE, job)
         self.assertIn("validate --config=/etc/otelcol-contrib/collector.yaml", job)
 
+    def test_obs_record_backfilled(self):
+        self.add("obs")
+        project = self.project()
+        old = project["stacks"]["obs"]
+        old["receivers"] = {"postgres": "receivers/kept.yaml"}  # a value the project has: never overwritten
+        del old["client_alerts"]
+        old["block_files"] = ["collector.yaml"]
+        old["client_label"] = "kept label"
+        (self.root / ".keel/project.json").write_text(json.dumps(project, indent=2, sort_keys=True) + "\n")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sc.main(["upgrade", "--root", str(self.root), "--assets", str(CORE_ASSETS),
+                            "--component", "obs", str(OTEL_ASSETS)])
+        self.assertEqual(code, 0, buffer.getvalue())
+        obs = self.project()["stacks"]["obs"]
+        self.assertEqual(obs["receivers"], {"postgres": "receivers/kept.yaml", "kafka": "receivers/kafka_metrics.yaml"})
+        self.assertEqual(obs["client_alerts"], {"kafka": "alerts/kafka.yaml"})
+        self.assertEqual(obs["block_files"], ["collector.yaml"])
+        self.assertEqual(obs["client_label"], "kept label")
+        self.assertEqual({k: v for k, v in obs.items() if k not in ("receivers", "client_alerts", "block_files",
+                                                                     "client_label")},
+                         {k: v for k, v in old.items() if k not in ("receivers", "block_files", "client_label")})
+
+    def test_record_kafka_renders_real_receiver_and_alerts(self):
+        self.add("kafka", "keel-kafka@keel", KAFKA_ASSETS)
+        self.add("obs")
+        self.assertEqual(sc.blocks((self.root / "obs/grafana/alerting/infra.yaml").read_text()),
+                         {"otel-infra-alerts": "groups: []\n"})
+        added, report = kc.record_shared(self.root, "obs", ["kafka"])
+        self.assertEqual(added, ["kafka"])
+        self.assertEqual(report, ["updated obs/collector.yaml: otel-receivers, otel-pipelines",
+                                  "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts"])
+        collector = (self.root / "obs/collector.yaml").read_text()
+        self.assertIn('  kafka_metrics/kafka:\n    brokers: ["host.docker.internal:9094"]\n', collector)
+        self.assertIn("        - kafka_metrics/kafka\n", collector)
+        infra = (self.root / "obs/grafana/alerting/infra.yaml").read_text()
+        self.assertEqual(re.findall(r"(?m)^      - uid: (\S+)$", infra), ["kafka-consumer-lag", "kafka-dead-letters"])
+        readme = (OTEL_ASSETS / "skeleton/README.md").read_text() + (OTEL / "README.md").read_text()
+        self.assertIn("grafana/alerting/infra.yaml", readme)
+
     @unittest.skipUnless(docker_available(), "needs Docker")
     def test_collector_validates(self):
         self.add("orders-db", "keel-postgres@keel", PG_ASSETS)
         self.add("billing-db", "keel-postgres@keel", PG_ASSETS)
+        self.add("kafka", "keel-kafka@keel", KAFKA_ASSETS)
         self.add("obs")
         config = self.root / "obs/collector.yaml"
         self.assertNotIn("postgresql/", config.read_text())
@@ -262,6 +324,47 @@ class OtelComponentTests(unittest.TestCase):
         self.assertIn("postgresql/orders-db:", text)
         self.assertIn("postgresql/billing-db:", text)
         self.validate(config)
+        kc.record_shared(self.root, "obs", ["kafka"], OTEL_ASSETS)
+        text = config.read_text()
+        self.assertIn("kafka_metrics/kafka:", text)
+        self.assertIn("        - postgresql/billing-db\n        - postgresql/orders-db\n        - kafka_metrics/kafka\n",
+                      text)
+        self.validate(config)
+
+    @unittest.skipUnless(docker_available(), "needs Docker")
+    def test_grafana_provisions_infra_alerts(self):
+        """Grafana loads infra.yaml with no Kafka client (`groups: []`) and with one (its two rules)."""
+        self.add("kafka", "keel-kafka@keel", KAFKA_ASSETS)
+        self.add("obs")
+        alerting = self.root / "alerting"
+        alerting.mkdir()
+        infra = self.root / "obs/grafana/alerting/infra.yaml"
+        (alerting / "infra-empty.yaml").write_text(infra.read_text())
+        kc.record_shared(self.root, "obs", ["kafka"], OTEL_ASSETS)
+        shutil.copy(infra, alerting / "infra.yaml")
+        name = f"keel-test-lgtm-{os.getpid()}"
+        started = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::3000", "-v",
+                                  f"{alerting}:/otel-lgtm/grafana/conf/provisioning/alerting:ro", BACKEND_IMAGE],
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
+        port = subprocess.run(["docker", "port", name, "3000/tcp"], capture_output=True, text=True,
+                              timeout=30).stdout.split(":")[-1].strip()
+        url = f"http://127.0.0.1:{port}/api/v1/provisioning/alert-rules"
+        rules, deadline = None, time.monotonic() + 180
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(url, timeout=5) as response:
+                    rules = json.loads(response.read().decode("utf-8"))
+                if rules:
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(2)
+        logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True).stderr[-3000:]
+        self.assertIsNotNone(rules, logs)
+        self.assertEqual(sorted(rule["uid"] for rule in rules), ["kafka-consumer-lag", "kafka-dead-letters"], logs)
+        self.assertEqual({rule["ruleGroup"] for rule in rules}, {"kafka-kafka"})
 
     def validate(self, config):
         result = subprocess.run(["docker", "run", "--rm", "-v", f"{config}:/etc/otelcol-contrib/collector.yaml:ro",

@@ -1,0 +1,4 @@
+kafka_metrics/{{component}}:
+  brokers: ["host.docker.internal:{{port_kafka_collector}}"]
+  scrapers: [brokers, topics, consumers]
+  collection_interval: 15s

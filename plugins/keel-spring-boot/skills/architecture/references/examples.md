@@ -51,7 +51,6 @@ server/
 │   │   │   │   └── query/         # Query use cases + projection records
 │   │   │   ├── domain/event/      # Event orchestrator + processors (infra-aware)
 │   │   │   └── common/            # config/, exception/, observability/
-│   │   ├── avro/                  # .avsc schemas (registered by CI)
 │   │   └── resources/application.yml
 │   ├── test/                      # Unit tests + ArchUnit
 │   ├── integrationTest/           # @SpringBootTest + Testcontainers + WireMock (§18)
@@ -61,6 +60,8 @@ server/
 
 Migrations live in the wired Postgres component's `migrations/` and are consumed by the server's Flyway — never
 copied (§9.1).
+Avro schemas live in the Kafka component's `schemas/`; the server generates classes from `../kafka/schemas` at build
+time and commits none (§11.5).
 
 ### 2.2 Packages
 

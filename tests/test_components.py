@@ -15,6 +15,15 @@ import keel_components as kc  # noqa: E402
 OTEL_ASSETS = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
 
 
+def write_empty_obs(root: Path) -> None:
+    """The fixture's `obs` block files as added with no clients."""
+    empty = {"app_name": "demo", "shared_receivers": "", "shared_pipeline": "", "shared_alerts": "groups: []"}
+    for name in json.loads((OTEL_ASSETS / "stack.json").read_text())["block_files"]:
+        target = root / "obs" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(kc.keel_scaffold.render((OTEL_ASSETS / "skeleton" / name).read_text(), empty))
+
+
 def plugin_layout(where: Path) -> Path:
     """A plugins folder with a copy of keel-core and the shared-otel fixture as keel-otel; returns keel-core."""
     core = where / "plugins" / "keel-core"
@@ -239,10 +248,8 @@ class SharedWiringTests(unittest.TestCase):
         (self.root / ".keel" / "project.json").write_text(json.dumps(base))
         for folder in folders:
             (self.root / folder).mkdir(exist_ok=True)
-        if "obs" in folders:  # the fixture's collector.yaml as added with no clients
-            text = (OTEL_ASSETS / "skeleton" / "collector.yaml").read_text()
-            text = text.replace("{{shared_receivers}}", "").replace("{{shared_pipeline}}", "")
-            (self.root / "obs" / "collector.yaml").write_text(text)
+        if "obs" in folders:
+            write_empty_obs(self.root)
 
     def saved(self):
         return json.loads((self.root / ".keel" / "project.json").read_text())
@@ -405,6 +412,199 @@ class SharedWiringTests(unittest.TestCase):
         with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
             kc.record_shared(self.root, "obs", [])
         self.assertIn("`obs` already has clients: api", str(caught.exception))
+
+
+def kafka_layout(where: Path, obs_receivers_kafka: bool = True) -> Path:
+    """plugin_layout plus keel-kafka; with `obs_receivers_kafka` False, keel-otel is a copy of shared-otel whose
+    stack.json lists no kafka receiver."""
+    core = plugin_layout(where)
+    if not obs_receivers_kafka:
+        otel = where / "plugins" / "keel-otel" / "assets" / "component"
+        otel.unlink()
+        shutil.copytree(OTEL_ASSETS, otel)
+        facts = json.loads((otel / "stack.json").read_text())
+        del facts["receivers"]["kafka"]
+        (otel / "stack.json").write_text(json.dumps(facts))
+    kafka = where / "plugins" / "keel-kafka" / "assets" / "component"
+    kafka.mkdir(parents=True)
+    (kafka / "stack.json").write_text(json.dumps({"component": "kafka", "kind": "kafka", "role": "shared",
+                                                  "source_dir": "kafka", "client_label": "events via",
+                                                  "block_files": []}))
+    return core
+
+
+class SharedOfSharedTests(unittest.TestCase):
+    OTEL = "keel-spring-boot:wire-otel"
+    KAFKA = "keel-spring-boot:wire-kafka"
+    PG = "keel-spring-boot:wire-postgres"
+    ALL = ["obs", "kafka", "api", "orders-db"]
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.layout()
+
+    def layout(self, obs_receivers_kafka=True):
+        plugins = tempfile.TemporaryDirectory()
+        self.addCleanup(plugins.cleanup)
+        self.core = kafka_layout(Path(plugins.name), obs_receivers_kafka)
+        self.keel = str(self.core / "bin" / "keel")
+        patcher = mock.patch.object(kc.keel_scaffold, "CORE_ROOT", self.core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def project(self, folders=None, receivers=None, **values):
+        (self.root / ".keel").mkdir(exist_ok=True)
+        base = {
+            "app_name": "demo",
+            "components": {"obs": "keel-otel@keel", "kafka": "keel-kafka@keel", "api": "keel-spring-boot@keel",
+                           "orders-db": "keel-postgres@keel"},
+            "stacks": {"obs": {"kind": "otel", "role": "shared",
+                               "receivers": receivers or {"postgres": "receivers/postgresql.yaml",
+                                                          "kafka": "receivers/kafka_metrics.yaml"},
+                               "client_label": "telemetry to"},
+                       "kafka": {"kind": "kafka", "role": "shared", "client_label": "events via"},
+                       "api": {"kind": "spring-boot",
+                               "wires": {"postgres": self.PG, "otel": self.OTEL, "kafka": self.KAFKA}},
+                       "orders-db": {"kind": "postgres"}},
+            "ports": {"orders-db": {"postgres": 5432}, "kafka": {"kafka": 9092, "kafka_collector": 9094}},
+        }
+        base.update(values)
+        (self.root / ".keel" / "project.json").write_text(json.dumps(base))
+        for folder in self.ALL if folders is None else folders:
+            (self.root / folder).mkdir(exist_ok=True)
+        if (self.root / "obs").is_dir():
+            write_empty_obs(self.root)
+
+    def saved(self):
+        return json.loads((self.root / ".keel" / "project.json").read_text())
+
+    def run_keel(self, *args):
+        return subprocess.run([sys.executable, self.keel, *args, "--root", str(self.root)],
+                              capture_output=True, text=True)
+
+    def test_kafka_is_a_receiver_client_of_obs(self):
+        self.project()
+        known = kc.stacks(self.root)
+        self.assertEqual(kc.client_skill(known["obs"], known["kafka"]), "(receiver)")
+        self.assertIsNone(kc.client_skill(known["kafka"], known["obs"]))
+        self.assertEqual(kc.owner_of(known, "kafka", "obs"), ("obs", "kafka"))
+        self.assertEqual(kc.owner_of(known, "obs", "kafka"), ("obs", "kafka"))
+        self.assertEqual(kc.owner_of(known, "api", "kafka"), ("kafka", "api"))
+        self.assertEqual(kc.owner_of(known, "kafka", "api"), ("kafka", "api"))
+        self.assertIsNone(kc.owner_of(known, "api", "orders-db"))
+        self.assertIsNone(kc.owner_of(known, "kafka", "kafka"))
+
+    def test_candidates_both_orders(self):
+        self.project()
+        self.assertEqual(kc.candidates(self.root, "kafka"), [("api", self.KAFKA), ("obs", "(receiver)")])
+        self.assertIn(("kafka", "(receiver)"), kc.candidates(self.root, "obs"))
+
+    def test_record_either_order(self):
+        for args in (("kafka", "--to", "obs"), ("obs", "--to", "kafka")):
+            self.project()
+            done = self.run_keel("wiring", "record", *args)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(done.stdout, "CLIENT kafka → obs\n"
+                                          "updated obs/collector.yaml: otel-receivers, otel-pipelines\n"
+                                          "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts\n")
+            self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
+            collector = kc.keel_scaffold.blocks((self.root / "obs" / "collector.yaml").read_text())
+            self.assertEqual(collector, {
+                "otel-receivers": "  kafka_metrics/kafka:\n"
+                                  '    brokers: ["host.docker.internal:9094"]\n'
+                                  "    scrapers: [brokers, topics, consumers]\n"
+                                  "    collection_interval: 15s\n",
+                "otel-pipelines": "    metrics/infra:\n"
+                                  "      receivers:\n"
+                                  "        - kafka_metrics/kafka\n"
+                                  "      processors: [memory_limiter, batch]\n"
+                                  "      exporters: [otlp_http]\n"})
+            self.assertNotIn("skipped", (self.root / "obs" / "collector.yaml").read_text())
+            alerts = kc.keel_scaffold.blocks((self.root / "obs" / "grafana/alerting/infra.yaml").read_text())
+            self.assertIn("      - uid: kafka-consumer-lag\n", alerts["otel-infra-alerts"])
+            (self.root / ".keel" / "project.json").unlink()
+        self.project()
+        everyone = self.run_keel("wiring", "record", "kafka", "--all")
+        self.assertEqual((everyone.returncode, everyone.stdout), (0, "CLIENT api → kafka\n"), everyone.stderr)
+        self.assertEqual(self.saved()["shared"], {"kafka": ["api"]})
+
+    def test_obs_all_records_only_own_clients(self):
+        # R15 / I1: `--all` on obs leaves a shared client (kafka) to its own explicit record, so "Not now" records nothing.
+        self.project(folders=["obs", "kafka", "api"])
+        self.assertEqual(kc.candidates(self.root, "obs"), [("kafka", "(receiver)"), ("api", self.OTEL)])
+        everyone = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((everyone.returncode, everyone.stdout), (0, "CLIENT api → obs\n"), everyone.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api"]})
+        self.assertNotIn("kafka", (self.root / "obs" / "collector.yaml").read_text())
+        self.assertEqual(kc.candidates(self.root, "obs"), [("kafka", "(receiver)")])
+        again = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((again.returncode, again.stdout), (0, "no new clients for `obs`\n"), again.stderr)
+        explicit = self.run_keel("wiring", "record", "kafka", "--to", "obs")
+        self.assertEqual(explicit.returncode, 0, explicit.stdout + explicit.stderr)
+        self.assertTrue(explicit.stdout.startswith("CLIENT kafka → obs\n"), explicit.stdout)
+        self.assertEqual(self.saved()["shared"], {"obs": ["api", "kafka"]})
+
+    def test_obs_all_with_only_a_shared_candidate_records_just_the_component(self):
+        self.project(folders=["obs", "kafka"])
+        done = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": []})
+
+    def test_existing_kafka_under_obs_stays(self):
+        self.project(folders=["obs", "kafka", "api"], shared={"obs": ["kafka"]})
+        done = self.run_keel("wiring", "record", "obs", "--all")
+        self.assertEqual((done.returncode, done.stdout.splitlines()[0]), (0, "CLIENT api → obs"), done.stderr)
+        self.assertEqual(self.saved()["shared"], {"obs": ["kafka", "api"]})
+        self.assertIn("telemetry to `obs/`", "\n".join(kc.state_lines(self.root)))
+
+    def test_record_refuses_two_shared_neither_receiving(self):
+        self.project(receivers={"postgres": "receivers/postgresql.yaml"})
+        self.layout(obs_receivers_kafka=False)
+        refused = self.run_keel("wiring", "record", "kafka", "--to", "obs")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("cannot be a client", refused.stdout)
+        self.assertNotIn("shared", self.saved())
+
+    def test_not_now_keeps_candidate(self):
+        self.project()
+        self.assertIn(("obs", "(receiver)"), kc.candidates(self.root, "kafka"))
+        kc.record_shared(self.root, "kafka", ["api"])
+        self.assertEqual(kc.candidates(self.root, "kafka"), [("obs", "(receiver)")])
+        kc.record_shared(self.root, "obs", ["kafka"])
+        self.assertEqual(kc.candidates(self.root, "kafka"), [])
+
+    def test_kafka_client_needs_no_database(self):
+        self.project()
+        added, _ = kc.record_shared(self.root, "obs", ["kafka"])
+        self.assertEqual(added, ["kafka"])
+        self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_shared(self.root, "obs", ["orders-db"])
+        self.assertEqual(str(caught.exception), kc.keel_scaffold.receiver_gap_message("orders-db"))
+        self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
+
+    def test_unupgraded_obs_record_offers_kafka(self):
+        self.project(receivers={"postgres": "receivers/postgresql.yaml"})
+        self.assertIn(("kafka", "(receiver)"), kc.candidates(self.root, "obs"))
+        self.assertIn(("obs", "(receiver)"), kc.candidates(self.root, "kafka"))
+        self.assertEqual(kc.shared_stack_facts(self.root, "obs")["receivers"],
+                         {"postgres": "receivers/postgresql.yaml", "kafka": "receivers/kafka_metrics.yaml"})
+        self.assertEqual(kc.shared_stack_facts(self.root, "obs")["client_label"], "telemetry to")
+        kc.record_shared(self.root, "obs", ["kafka"])
+        self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
+
+    def test_shared_stack_facts_without_plugin_is_the_record(self):
+        self.project(receivers={"postgres": "receivers/postgresql.yaml"},
+                     components={"obs": "keel-missing@keel", "kafka": "keel-kafka@keel"})
+        self.assertEqual(kc.shared_stack_facts(self.root, "obs"), kc.stacks(self.root)["obs"])
+
+    def test_state_lines_kafka(self):
+        self.project(shared={"kafka": ["api"], "obs": ["kafka"]})
+        lines = kc.state_lines(self.root)
+        self.assertIn("`kafka/` keel-kafka@keel (kafka), clients: api, telemetry to `obs/`", lines)
+        self.assertIn("`api/` keel-spring-boot@keel (spring-boot), events via `kafka/`", lines)
 
 
 if __name__ == "__main__":
