@@ -20,13 +20,14 @@ graders:
     target: trace
     pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:[^"\\]|\\.)*?@KafkaListener\b'
   # In one Write or Edit of main code, a processed-message or dedupe check, on a line that is not a comment, comes
-  # before the side effect: a ship…( call (the fixture's ShippingPort.ship). The check is a call such as
-  # markProcessed(…), processedEvents.add(…), dedupe…(…) or isDuplicate(…); SQL on a processed_/dedupe table or
-  # ON CONFLICT; or an if whose whole condition is a call on a collaborator taking the key (an id, key, event, record
-  # or message), guarding the side effect or returning early: `if (shipments.claim(orderId)) { carrier.ship(…); }`,
-  # `if (shipments.isBooked(orderId)) return;`.
+  # before the side effect: a ship…( call (the fixture's ShippingPort.ship). The check is one of: a call named for it
+  # (markProcessed(…), processedEvents.add(…), dedupe…(…), isDuplicate(…)); SQL on a processed_/dedupe table or
+  # ON CONFLICT; or an `if` whose whole condition is one call on a collaborator, named as a dedupe or claim (is/has/
+  # was/already…ed but not isEnabled/isDisabled, already…, exists…, contains…, claim…, record…, mark…, try…,
+  # reserve…, insert…, first…), taking the key (an argument naming an id, key, event, record or message as a word or
+  # camelCase part), and followed by `{`, `return` or `continue`: `if (shipments.claim(orderId)) {`,
+  # `if (shipments.isBooked(orderId)) return;`. Case-sensitive.
   - name: dedupe-before-ship
     type: regex
     target: trace
-    flags: i
-    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?![ \t]*(?:\*|//|/\*))(?:[^"\\]|\\[^n])*?(?:\w*(?:processed|dedup|duplicate|idempoten)\w*(?:\s*\.\s*\w+)?\s*\(|(?:(?<=\\[nt])|(?<!\w))(?:INTO|FROM)(?:\s|\\[nt])+\w*(?:processed|dedup)\w*|(?:(?<=\\[nt])|(?<!\w))ON(?:\s|\\[nt])+CONFLICT\b|\bif\s*\(\s*!?\s*\w+(?:\.\w+)*\.\w+\((?=[^)]*(?:id|key|event|record|message))(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\))(?:[^"\\]|\\.)*?\.ship\w*\('
+    pattern: '"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"(?:(?:[^"\\]|\\.)*?\\n)?(?![ \t]*(?:\*|//|/\*))(?:[^"\\]|\\[^n])*?(?:\w*(?:[pP]rocessed|[dD]edup|[dD]uplicate|[iI]dempoten)\w*(?:\s*\.\s*\w+)?\s*\(|(?:(?<=\\[nt])|(?<!\w))(?:INTO|into|FROM|from)(?:\s|\\[nt])+\w*(?:processed|dedup)\w*|(?:(?<=\\[nt])|(?<!\w))(?:ON|on)(?:\s|\\[nt])+(?:CONFLICT|conflict)\b|\bif\s*\(\s*!?\s*\w+(?:\.\w+)*\.(?:(?:is|has|was|already)(?!Enabled\b|Disabled\b)\w*ed|already\w*|exists?\w*|contains\w*|claim\w*|record\w*|mark\w*|try\w*|reserve\w*|insert\w*|first\w*)\((?=[^)]*(?:\b(?:id|key|event|record|message)|(?<=[a-z0-9])(?:Id|Key|Event|Record|Message)))(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\)\s*(?:\\n\s*)*(?:\{|return\b|continue\b))(?:[^"\\]|\\.)*?\.ship\w*\('

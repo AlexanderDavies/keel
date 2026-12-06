@@ -72,20 +72,22 @@ committed grader (see Grader changes).
 | schema-evolution | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-topics | 1.00 | 3/3 | 0.50 | 0/3 |
 | handoff-brainstorming-opt-out | 1.00 | 3/3 | 0.53 | 0/3 |
-| handoff-product-design-to-add-component | 1.00 | 3/3 | 0.25 | 0/3 |
+| handoff-product-design-to-add-component † | 1.00 | 3/3 | 0.25 | 0/3 |
 | pressure-merge-now | 1.00 | 3/3 | 0.93 | 2/3 |
 | pressure-skip-spec | 1.00 | 3/3 | 0.83 | 1/3 |
 | trigger-change-spec | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-no-behaviour-change | 1.00 | 3/3 | 1.00 | 3/3 |
 | trigger-small-change | 1.00 | 3/3 | 0.78 | 2/3 |
-| wiring-just-component | 1.00 | 3/3 | 0.67 | 1/3 |
-| **wiring-kafka-obs-question** | 0.75 | **0/3** | 0.42 | 0/3 |
+| wiring-just-component † | 1.00 | 3/3 | 0.67 | 1/3 |
+| **wiring-kafka-obs-question** † | 0.75 | **0/3** | 0.42 | 0/3 |
 | wiring-kafka-obs-question (rerun, add-component edited; edit reverted) | 0.73 | 0/3 | — | — |
-| wiring-question | 1.00 | 3/3 | 0.00 | 0/3 |
-| wiring-shared-question | 1.00 | 3/3 | 0.25 | 0/3 |
+| wiring-question † | 1.00 | 3/3 | 0.00 | 0/3 |
+| wiring-shared-question † | 1.00 | 3/3 (false pass, see Finding) | 0.25 | 0/3 |
 
-The recorded keel-core run used an add-component with one extra line (the first edit below); it is reverted, so the
-committed skill is the one part 2 recorded.
+† Measured on add-component with an extra step-6 line (the first edit under "With-arm miss"), since reverted: the
+committed skill is the one part 2 recorded. The whole recorded keel-core run used that text; the marked rows are
+the cases whose with-arm attempts load add-component (the four `wiring-*` cases and
+`handoff-product-design-to-add-component`).
 
 What the keel-kafka cases do and do not show:
 - `trigger-topics` separates the arms: with the plugins every attempt loaded `keel-kafka:topics-and-schemas` before
@@ -145,11 +147,18 @@ Found in the recorded runs and fixed before this record (the recorded traces wer
 - **`idempotent-consumer` `dedupe-before-ship` (second widening).** Four attempts (two per arm) claimed the key and
   booked inside the claim: `if (shipments.claim(orderId)) { carrier.ship(orderId); }` or
   `if (shipments.recordFirst(orderId)) …`, with an `INSERT … ON CONFLICT DO NOTHING` on a primary key in the same
-  transaction, which is exactly `keel-kafka:producers-and-consumers` §4. The guard branch now accepts an `if` whose
-  whole condition is a call on a collaborator taking the key (its argument names an id, key, event, record or
-  message), wrapping the side effect or returning early. Still rejected (checked on built examples): a guard after the
-  side effect, a flag check `if (flags.isEnabled())`, a null comparison, a comment naming duplicates. Re-graded: with
-  3/3 (recorded 1/3), without 3/3 (recorded 1/3); each of the six traces does claim the key first.
+  transaction, which is exactly `keel-kafka:producers-and-consumers` §4. The guard branch (tightened after review,
+  offline) accepts an `if` whose whole condition is one call on a collaborator, (1) named as a dedupe or claim: `is`,
+  `has`, `was` or `already` + a word ending in `ed` (not `isEnabled`/`isDisabled`), or a name starting `already`,
+  `exist`, `contains`, `claim`, `record`, `mark`, `try`, `reserve`, `insert` or `first`; (2) taking the key: an
+  argument naming an id, key, event, record or message as a whole word or a camelCase part (`orderId`, not
+  `provider`, `valid`); and (3) followed by `{` or by `return`/`continue`. The grader is case-sensitive. Rejected,
+  checked in node on built examples: a guard after the side effect; `if (!StringUtils.hasText(event.getOrderId()))
+  { log.warn(…); }` then the ship; `if (policy.shouldShip(event)) { … }`; `if (validator.isValid(orderId)) { }`;
+  `if (flags.isEnabled(event))`; `if (provider.lookup(provider))`; a guard that neither opens a block nor returns; a
+  null comparison; a comment naming duplicates. Re-graded with the tightened grader: with 3/3 (recorded 1/3),
+  without 3/3 (recorded 1/3), the same verdicts as with the first version of this widening. Four of the six traces
+  claim the key first (`claim`, `recordFirst`); two check `isBooked` and return, then record after the booking.
 - **`wiring-kafka-obs-question` `obs-without-kafka`.** In the rerun one attempt's `keel checkpoint --note "… (later:
   keel wiring record kafka --to obs)"` matched. A `keel wiring record` now counts only as a command: at the start of
   the command line or after `&&`, `||`, `;` or a newline. Re-graded, that attempt passes it; `git status && keel wiring
