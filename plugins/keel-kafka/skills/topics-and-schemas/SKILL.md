@@ -12,8 +12,9 @@ description: Use when declaring or changing a Kafka topic, its key, partitions o
 ## 1. Topics are code
 
 - **Every topic is one line in `kafka/topics.sh`**, project-owned; nothing else creates topics. The broker runs with
-  `auto.create.topics.enable=false`, so a producer or consumer naming an undeclared topic fails instead of creating
-  one with default settings.
+  `auto.create.topics.enable=false`, so nothing creates a topic with default settings: a producer sending to an
+  undeclared topic fails (after `max.block.ms`), and a consumer keeps polling with `UNKNOWN_TOPIC_OR_PARTITION`
+  warnings and reads nothing.
 - The line calls the `topic` function from Keel's `lib/topics-lib.sh`:
 
   ```
@@ -27,7 +28,7 @@ description: Use when declaring or changing a Kafka topic, its key, partitions o
   | `--retention <N>d\|<N>h\|-1` | How long messages are kept; `-1` is forever | `7d` |
   | `--cleanup delete\|compact` | Drop old segments, or keep the latest value per key | `delete` |
   | `--key <field>` | The value field the key is taken from (documents it; `compact` needs it) | none |
-  | `--no-dlq` | No dead-letter topic | a `<topic>.dlq` |
+  | `--no-dlq` | No dead-letter topic: only for a topic no wired consumer reads (a wired consumer's dead letter would have nowhere to go, and its partition would stall) | a `<topic>.dlq` |
 
 - Each topic gets `<topic>.dlq` (same partitions, retention `14d`) unless `--no-dlq`; it holds the original bytes of
   every message a consumer set aside, with the reason in its headers.
@@ -63,7 +64,7 @@ description: Use when declaring or changing a Kafka topic, its key, partitions o
   entity's id, or the subject id (`sub`) for user-scoped events.
 - **Size partitions up front**: the most consumers that may ever read the topic in parallel, with headroom (6 is a
   sane start; 1 only when global order truly matters). Raising the count later moves keys between partitions and
-  breaks per-key order, so `apply` refuses it; it is a new topic plus a migration (§6).
+  breaks per-key order, so `apply` refuses it; it is a new topic plus a migration (§7).
 - Watch for hot keys: one key with most of the traffic pins one partition and one consumer.
 
 ## 4. Retention and compaction
@@ -109,7 +110,8 @@ the working copy is incompatible with any of them.
 | Remove a field that has a `default` | Yes |
 | Add a field without a `default` | No |
 | Rename a field or change its type | No |
-| Add an enum symbol | Only when the enum has a `default` symbol |
+| Add an enum symbol | Only when the enum already has a `default` symbol: it protects old consumers, which read the new symbol as the default (the registry accepts the add either way) |
+| Remove an enum symbol | Only when the enum has a `default` symbol (the registry and CI reject it otherwise) |
 | Make a field optional | As `["null", <type>]` with `"default": null` (null first) |
 
 - Deploy consumers before producers when a new field matters to them; the default covers the gap either way.

@@ -89,6 +89,15 @@ class KafkaComponentTests(unittest.TestCase):
         self.assertEqual(lib.read_text(), (KAFKA_ASSETS / "skeleton/lib/topics-lib.sh").read_text())
         self.assertEqual(topics.read_text(), declared)
 
+    def test_runbooks_name_the_alerts_for_any_folder(self):
+        # The obs alert uids are `<kafka folder>-consumer-lag` and `-dead-letters`; the obs folder is not always `obs`.
+        self.add("events")
+        for name, uid in (("consumer-lag", "events-consumer-lag"), ("dead-letters", "events-dead-letters")):
+            text = (self.root / "events/runbooks" / f"{name}.md").read_text()
+            self.assertIn(f"Alert `{uid}`", text, name)
+            self.assertNotIn(f"`kafka-{name}`", text, name)
+            self.assertNotIn("`obs/grafana", text, name)
+
     def test_registry_port_skips_one_a_server_recorded(self):
         project = self.project()
         project["ports"] = {"api": {"http": 8081}}
@@ -285,9 +294,10 @@ class KafkaSkillsTests(unittest.TestCase):
             for stale in ("queue/create-topics.sh", "src/main/avro", "ConfluentKafkaContainer"):
                 self.assertNotIn(stale, text, f"{path.relative_to(ROOT)}: {stale}")
         events = (SPRING_SKILLS / "events-and-messaging/SKILL.md").read_text()
-        section = events.split("### 11.5")[1]
+        section = re.split(r"(?m)^#{1,3} ", events.split("### 11.5", 1)[1], maxsplit=1)[0]
         for needle in ("kafka/topics.sh", "../kafka/schemas", "${KAFKA_CONSUMER_GROUP:<folder>}",
-                       "keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers", "never committed"):
+                       "keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers", "never committed",
+                       "`<topic>.DLT`", "DeadLetterSubjects", "keel-spring-boot:wire-kafka` sets up"):
             self.assertIn(needle, section, needle)
         testing = (SPRING_SKILLS / "testing/SKILL.md").read_text()
         self.assertIn("`KafkaContainer` (`apache/kafka:4.3.2`)", testing)

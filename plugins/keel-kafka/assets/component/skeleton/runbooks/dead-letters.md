@@ -1,9 +1,10 @@
 # Dead letters
 
-Alert `kafka-dead-letters` in `obs/grafana/alerting/infra.yaml` (generated when this component reports to `obs`): a
-`<topic>.dlq` topic received messages (`kafka_partition_current_offset_ratio` rose). A consumer could not decode a
-record, or failed to handle it after its retries, and set it aside. Nothing was lost: the original bytes are on the
-dead-letter topic, with the reason in its headers.
+Alert `{{component}}-dead-letters` in the telemetry component's `grafana/alerting/infra.yaml` (`obs/` by default;
+generated when this component reports to it): a `<topic>.dlq` topic received messages
+(`kafka_partition_current_offset_ratio` rose). A consumer could not decode a record, or failed to handle it after its
+retries, and set it aside. Nothing was lost: the original bytes are on the dead-letter topic, with the reason in its
+headers.
 
 ## What to do
 

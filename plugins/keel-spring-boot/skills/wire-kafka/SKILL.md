@@ -22,8 +22,9 @@ Read the facts from `.keel/project.json`, never guess them:
 
 If `ports.<kafka>` is absent, stop and report that `<kafka>` was not added through `keel add-component`: never invent
 its ports. A worked example (`api` wired to `kafka`, app `orders`) is in Keel's `tests/fixtures/wire-kafka/`. Its
-literal values to substitute: `api` (`${KAFKA_CONSUMER_GROUP:api}`), `orders` (the topic `orders.wiring.probe-sent`,
-the namespace `orders.wiring`), the package, the ports `9092` and `8081`, and `../kafka`.
+literal values to substitute: `api` (`${KAFKA_CONSUMER_GROUP:api}`), `orders` (`<app>` in the topic
+`orders.wiring.probe-sent`, `<app_pkg>` in the namespace `orders.wiring`), the package, the ports `9092` and `8081`,
+and `kafka` in every `../kafka`, the Gradle snippets below included (`../<kafka>/schemas`).
 
 ## 1. Build (`build.gradle`)
 
@@ -87,8 +88,7 @@ Generated classes carry `@AvroGenerated`, which JaCoCo skips, so coverage is unc
 
 ## 2. Red: the wiring test
 
-`<server>/src/integrationTest/java/<pkg path>/KafkaWiringIntegrationTest.java` (`extends IntegrationTestBase` if that
-class exists):
+`<server>/src/integrationTest/java/<pkg path>/KafkaWiringIntegrationTest.java` (`extends IntegrationTestBase` if any):
 
 - `@SpringBootTest(properties = "spring.kafka.consumer.properties.specific.avro.reader=false")`. The probe is a
   `GenericRecord` from a test schema with no generated class, so this test's context alone reads values
@@ -103,8 +103,7 @@ class exists):
 - The app's `KafkaTemplate` sends `p-1`: it arrives with a `traceparent` header. It sends `fails`, and a raw producer
   sends the bytes `{1, 2, 3}` as `undecodable`. Reading both topics as bytes: the undecodable record is on `.dlq`
   byte for byte with `kafka_dlt-exception-fqcn` ending `DeserializationException`; `fails` is on `.dlq` with the
-  same bytes as on the topic and `kafka_dlt-exception-cause-fqcn` `IllegalStateException`, after exactly 3
-  deliveries.
+  same bytes as on the topic and `kafka_dlt-exception-cause-fqcn` `IllegalStateException`, after exactly 3 deliveries.
 - Every wait is `Duration.ofSeconds(30)`; a timeout fails with `Missing after 30 s: ` and what was missing.
 
 Run `./gradlew integrationTest` in `<server>`: it fails (no group id, no Avro serializer yet). Keep the output.
@@ -129,7 +128,8 @@ has two templates, both built from `KafkaProperties.buildProducerProperties()`: 
 `ByteArraySerializer` (undecodable records are republished as their raw bytes) and `Object.class` with the Avro
 serializer and `value.subject.name.strategy` = a nested `DeadLetterSubjects` that maps `<topic>.dlq` to
 `<topic>-value`. Without it the Avro template looks up `<topic>.dlq-value`, which nothing registers, the dead letter
-is never written and the partition retries forever. Green: the test passes.
+is never written and the partition retries forever; the same without `<topic>.dlq` (no topic is auto-created), so
+never `--no-dlq` a topic a wired consumer reads. Green: the test passes.
 
 ## 5. Check, notes and commit
 

@@ -1,8 +1,9 @@
 # Consumer lag
 
-Alert `kafka-consumer-lag` in `obs/grafana/alerting/infra.yaml` (generated when this component reports to `obs`): a
-consumer group's lag on a topic (`kafka_consumer_group_lag_sum_ratio`, summed over partitions) has stayed above the
-threshold for 10 minutes. Events are waiting longer than usual before they are handled.
+Alert `{{component}}-consumer-lag` in the telemetry component's `grafana/alerting/infra.yaml` (`obs/` by default;
+generated when this component reports to it): a consumer group's lag on a topic (`kafka_consumer_group_lag_sum_ratio`,
+summed over partitions) has stayed above the threshold for 10 minutes. Events are waiting longer than usual before
+they are handled.
 
 ## What to do
 

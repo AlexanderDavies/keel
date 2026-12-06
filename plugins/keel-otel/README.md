@@ -61,7 +61,9 @@ rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/coll
 `keel-spring-boot:wire-otel`; a Postgres component whose `roles.monitor` is not recorded is refused with a message
 (`keel upgrade` fills it in; the role itself exists once the development volume is recreated).
 Existing projects are asked nothing until they add `obs`. A Kafka component is a client of `obs`
-(`keel wiring record kafka --to obs`, or the reverse order); it needs no monitor role.
+(`keel wiring record kafka --to obs`, or the reverse order); it needs no monitor role. `keel wiring record obs --all`
+records only non-shared clients, never Kafka: when `obs` is added after Kafka, `add-component` asks
+**Send `kafka` telemetry to `obs`** / **Not now** as a separate question.
 
 An `obs` folder made during development, before Kafka support, lacks `grafana/alerting/infra.yaml`: copy this
 plugin's `assets/component/skeleton/grafana/alerting/infra.yaml` to `<folder>/grafana/alerting/infra.yaml` as it is,
@@ -87,6 +89,10 @@ Then `../dev.sh down && ../dev.sh up`.
 On Linux the Collector reaches a Postgres client through `host.docker.internal`, mapped to `host-gateway`. That works
 only because keel-postgres publishes its port on all interfaces, not just 127.0.0.1. It is untested on Linux, and
 Keel's CI does not run, so nothing checks it.
+
+Kafka does not work there yet: keel-kafka publishes its Collector port (9094 by default) on 127.0.0.1 only, so on
+Linux the Collector cannot reach it through `host-gateway`. The `kafka_metrics` scrapes fail, and the consumer-lag
+and dead-letter alerts have no data; their no-data state is OK, so they stay silent rather than firing.
 
 To install it by hand:
 

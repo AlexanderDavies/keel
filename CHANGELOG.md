@@ -28,7 +28,8 @@
 - A shared component can report to another: when the second's stack lists the first's kind in `receivers`, it owns
   the relation, so `keel wiring record kafka --to obs` and `record obs --to kafka` both record `kafka` under
   `shared.obs`. Adding `kafka` while `obs` exists asks Send telemetry to `obs` / Not now (records nothing) as a second
-  question in the same call; adding a server while `kafka` exists asks Connect to `kafka` / Not now. The Postgres
+  question in the same call, and adding `obs` while `kafka` exists asks Send `kafka` telemetry to `obs` / Not now:
+  `record obs --all` records only non-shared clients, so Kafka is recorded only on that yes; adding a server while `kafka` exists asks Connect to `kafka` / Not now. The Postgres
   monitor-role check applies to Postgres clients only.
 - `dev.sh up` prints the last 50 log lines of the containers that exited with an error when a component fails to
   come up. This affects every component; existing projects get it with `keel upgrade`.
@@ -94,13 +95,15 @@
 - Skills `topics-and-schemas`, `producers-and-consumers`, `scaffold` and `refresh`, and a `reviewer` agent.
 - Reports to `obs`: `keel-otel` gains the `kafka_metrics` receiver and two alerts, consumer lag and dead letters, in
   `obs/grafana/alerting/infra.yaml`, each linking a runbook in `kafka/runbooks/`.
+- Open risk, Linux: the Collector port is published on 127.0.0.1 only, so the `obs` Collector cannot reach it through
+  `host-gateway`; scrapes fail and the Kafka alerts stay silent (no data is OK). Untested; see keel-otel's README.
 - Existing projects are asked nothing until they add `kafka`.
 
 ### keel-otel
 - `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
   `obs` folders made before this change lack it: copy `grafana/alerting/infra.yaml` from the plugin's
   `assets/component/skeleton/` into the folder, or `keel upgrade` and `keel wiring record` report
-  `missing file grafana/alerting/infra.yaml`.
+  `missing file <folder>/grafana/alerting/infra.yaml` (for example `missing file obs/grafana/alerting/infra.yaml`).
 - Receiver and alert templates are rendered per client kind (`receivers`, `client_alerts` in `stack.json`).
 
 ### Repository
