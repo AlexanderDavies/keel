@@ -9,7 +9,7 @@ description: Use when Keel reports that its blocks in this project are out of da
 2. Run `keel upgrade` from the project root (refreshes root `CLAUDE.md`, docs READMEs, `.gitattributes`, the CI `specs` job and `dev.sh` logic, and merges
    Keel's keys into `.claude/settings.json`).
    Then, for each stack plugin that has components (see the Components section of `keel state`, or `.keel/project.json`),
-   run its refresh skill once (Spring Boot → `/keel-spring-boot:refresh`, Postgres → `/keel-postgres:refresh`, OTel → `/keel-otel:refresh`). It
+   run its refresh skill once (Spring Boot → `/keel-spring-boot:refresh`, Postgres → `/keel-postgres:refresh`, OTel → `/keel-otel:refresh`, Kafka → `/keel-kafka:refresh`). It
    passes one `--component <folder> <assets>` per component of that plugin, whatever the folder is called, and
    refreshes each one's `CLAUDE.md` and `.claude/rules/` blocks from the stack plugin's own assets.
 3. Show the report. Lines mean:

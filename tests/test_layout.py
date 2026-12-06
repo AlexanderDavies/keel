@@ -474,6 +474,20 @@ class SharedQuestionTests(unittest.TestCase):
         for name in ("definition-of-done", "no-behaviour-change"):
             self.assertIn("keel-otel:reviewer", self.skill("keel-core", name), name)
 
+    def test_kafka_question_wording(self):
+        text = self.skill("keel-core", "add-component")
+        for needle in ("Connect to", "client_label", "Send telemetry to", "keel-spring-boot:wire-kafka",
+                       "--to <obs>", "Not now"):
+            self.assertIn(needle, text, needle)
+        self.assertIn("/keel-kafka:refresh", self.skill("keel-core", "upgrade"))
+        self.assertIn("keel-kafka", self.skill("keel-core", "plan-inputs"))
+        for name in ("definition-of-done", "no-behaviour-change"):
+            self.assertIn("keel-kafka:reviewer", self.skill("keel-core", name), name)
+        for plugin, name in (("keel-core", "add-component"), ("keel-core", "upgrade"), ("keel-core", "plan-inputs"),
+                             ("keel-core", "definition-of-done"), ("keel-core", "no-behaviour-change"),
+                             ("keel-kafka", "scaffold")):
+            self.assertLessEqual(len(self.skill(plugin, name).splitlines()), 150, name)
+
 
 class EvalTests(unittest.TestCase):
     def test_eval_script_copies_every_dependency_a_case_lists(self):
