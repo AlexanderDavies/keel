@@ -15,6 +15,15 @@ import keel_components as kc  # noqa: E402
 OTEL_ASSETS = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
 
 
+def write_empty_obs(root: Path) -> None:
+    """The fixture's `obs` block files as added with no clients."""
+    empty = {"app_name": "demo", "shared_receivers": "", "shared_pipeline": "", "shared_alerts": "groups: []"}
+    for name in json.loads((OTEL_ASSETS / "stack.json").read_text())["block_files"]:
+        target = root / "obs" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(kc.keel_scaffold.render((OTEL_ASSETS / "skeleton" / name).read_text(), empty))
+
+
 def plugin_layout(where: Path) -> Path:
     """A plugins folder with a copy of keel-core and the shared-otel fixture as keel-otel; returns keel-core."""
     core = where / "plugins" / "keel-core"
@@ -239,10 +248,8 @@ class SharedWiringTests(unittest.TestCase):
         (self.root / ".keel" / "project.json").write_text(json.dumps(base))
         for folder in folders:
             (self.root / folder).mkdir(exist_ok=True)
-        if "obs" in folders:  # the fixture's collector.yaml as added with no clients
-            text = (OTEL_ASSETS / "skeleton" / "collector.yaml").read_text()
-            text = text.replace("{{shared_receivers}}", "").replace("{{shared_pipeline}}", "")
-            (self.root / "obs" / "collector.yaml").write_text(text)
+        if "obs" in folders:
+            write_empty_obs(self.root)
 
     def saved(self):
         return json.loads((self.root / ".keel" / "project.json").read_text())
@@ -408,17 +415,16 @@ class SharedWiringTests(unittest.TestCase):
 
 
 def kafka_layout(where: Path, obs_receivers_kafka: bool = True) -> Path:
-    """plugin_layout plus keel-kafka; keel-otel is a copy of shared-otel whose stack.json also lists a kafka receiver."""
+    """plugin_layout plus keel-kafka; with `obs_receivers_kafka` False, keel-otel is a copy of shared-otel whose
+    stack.json lists no kafka receiver."""
     core = plugin_layout(where)
-    otel = where / "plugins" / "keel-otel" / "assets" / "component"
-    otel.unlink()
-    shutil.copytree(OTEL_ASSETS, otel)
-    facts = json.loads((otel / "stack.json").read_text())
-    if obs_receivers_kafka:
-        facts["receivers"]["kafka"] = "receivers/kafka_metrics.yaml"
-        (otel / "receivers" / "kafka_metrics.yaml").write_text(
-            "kafka_metrics/{{component}}:\n  brokers: [\"host.docker.internal:9094\"]\n")
-    (otel / "stack.json").write_text(json.dumps(facts))
+    if not obs_receivers_kafka:
+        otel = where / "plugins" / "keel-otel" / "assets" / "component"
+        otel.unlink()
+        shutil.copytree(OTEL_ASSETS, otel)
+        facts = json.loads((otel / "stack.json").read_text())
+        del facts["receivers"]["kafka"]
+        (otel / "stack.json").write_text(json.dumps(facts))
     kafka = where / "plugins" / "keel-kafka" / "assets" / "component"
     kafka.mkdir(parents=True)
     (kafka / "stack.json").write_text(json.dumps({"component": "kafka", "kind": "kafka", "role": "shared",
@@ -469,9 +475,7 @@ class SharedOfSharedTests(unittest.TestCase):
         for folder in self.ALL if folders is None else folders:
             (self.root / folder).mkdir(exist_ok=True)
         if (self.root / "obs").is_dir():
-            text = (OTEL_ASSETS / "skeleton" / "collector.yaml").read_text()
-            text = text.replace("{{shared_receivers}}", "").replace("{{shared_pipeline}}", "")
-            (self.root / "obs" / "collector.yaml").write_text(text)
+            write_empty_obs(self.root)
 
     def saved(self):
         return json.loads((self.root / ".keel" / "project.json").read_text())
@@ -502,8 +506,24 @@ class SharedOfSharedTests(unittest.TestCase):
             self.project()
             done = self.run_keel("wiring", "record", *args)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            self.assertTrue(done.stdout.startswith("CLIENT kafka → obs\n"), done.stdout)
+            self.assertEqual(done.stdout, "CLIENT kafka → obs\n"
+                                          "updated obs/collector.yaml: otel-receivers, otel-pipelines\n"
+                                          "updated obs/grafana/alerting/infra.yaml: otel-infra-alerts\n")
             self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
+            collector = kc.keel_scaffold.blocks((self.root / "obs" / "collector.yaml").read_text())
+            self.assertEqual(collector, {
+                "otel-receivers": "  kafka_metrics/kafka:\n"
+                                  '    brokers: ["host.docker.internal:9094"]\n'
+                                  "    scrapers: [brokers, topics, consumers]\n"
+                                  "    collection_interval: 15s\n",
+                "otel-pipelines": "    metrics/infra:\n"
+                                  "      receivers:\n"
+                                  "        - kafka_metrics/kafka\n"
+                                  "      processors: [memory_limiter, batch]\n"
+                                  "      exporters: [otlp_http]\n"})
+            self.assertNotIn("skipped", (self.root / "obs" / "collector.yaml").read_text())
+            alerts = kc.keel_scaffold.blocks((self.root / "obs" / "grafana/alerting/infra.yaml").read_text())
+            self.assertIn("      - uid: kafka-consumer-lag\n", alerts["otel-infra-alerts"])
             (self.root / ".keel" / "project.json").unlink()
         self.project()
         everyone = self.run_keel("wiring", "record", "kafka", "--all")

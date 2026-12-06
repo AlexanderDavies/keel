@@ -427,42 +427,56 @@ def receiver_gap_message(client: str) -> str:
             f"database only once `{client}/initdb/` creates it and the development volume is recreated")
 
 
+def _render_client_template(assets: Path, template: str, values: Dict[str, str], what: str) -> List[str]:
+    try:
+        text = render((Path(assets) / template).read_text(encoding="utf-8"), values)
+    except OSError as error:
+        raise ScaffoldError(f"cannot read the {what} template {template} ({error})") from None
+    return [line.rstrip() for line in text.splitlines()]
+
+
 def shared_values(root: Path, project: dict, component: str, assets: Path) -> Dict[str, str]:
-    """A shared component's generated values, from its recorded clients that exist and have a receiver template.
+    """A shared component's generated values, from its recorded clients that exist and have a template.
 
     `shared_receivers`: each client's receiver template rendered with its values, indented under `receivers:`;
-    `shared_pipeline`: a `metrics/infra` pipeline reading those receivers, or "" when there are none."""
-    templates = stack_facts(assets).get("receivers")
-    templates = templates if isinstance(templates, dict) else {}
+    `shared_pipeline`: a `metrics/infra` pipeline reading those receivers, or "" when there are none;
+    `shared_alerts`: `groups:` then each client's alert template rendered and indented, or `groups: []` with none.
+    A `postgres` client also needs its monitor role recorded; without it its receiver is a `# skipped:` comment."""
+    facts = stack_facts(assets)
+    templates = facts.get("receivers") if isinstance(facts.get("receivers"), dict) else {}
+    alert_templates = facts.get("client_alerts") if isinstance(facts.get("client_alerts"), dict) else {}
     recorded, stacks = project.get("shared"), project.get("stacks")
     clients = recorded.get(component) if isinstance(recorded, dict) else None
     stacks = stacks if isinstance(stacks, dict) else {}
     lines: List[str] = []
     ids: List[str] = []
+    alerts: List[str] = []
     for client in clients if isinstance(clients, list) else []:
-        facts = stacks.get(client) if isinstance(client, str) else None
-        if not isinstance(facts, dict) or isinstance(facts.get("wires"), dict) or not (Path(root) / client).is_dir():
+        client_facts = stacks.get(client) if isinstance(client, str) else None
+        if (not isinstance(client_facts, dict) or isinstance(client_facts.get("wires"), dict)
+                or not (Path(root) / client).is_dir()):
             continue
-        template = templates.get(facts.get("kind"))
-        if not isinstance(template, str):
-            continue
-        connect = receiver_facts(facts)
-        if connect is None:
+        kind = client_facts.get("kind")
+        values = component_values(project, client)
+        template = templates.get(kind)
+        connect = receiver_facts(client_facts) if kind == "postgres" else None
+        if isinstance(template, str) and kind == "postgres" and connect is None:
             lines.append(f"  # skipped: {receiver_gap_message(client)}")
-            continue
-        values = dict(component_values(project, client), client_database=connect[0], client_monitor_role=connect[1])
-        try:
-            text = render((Path(assets) / template).read_text(encoding="utf-8"), values)
-        except OSError as error:
-            raise ScaffoldError(f"cannot read the receiver template {template} ({error})") from None
-        rendered = [line.rstrip() for line in text.splitlines()]
-        ids += [line[:-1] for line in rendered if line.endswith(":") and not line[:1].isspace()]
-        lines += [f"  {line}" if line else "" for line in rendered]
+        elif isinstance(template, str):
+            if connect is not None:
+                values.update(client_database=connect[0], client_monitor_role=connect[1])
+            rendered = _render_client_template(assets, template, values, "receiver")
+            ids += [line[:-1] for line in rendered if line.endswith(":") and not line[:1].isspace()]
+            lines += [f"  {line}" if line else "" for line in rendered]
+        alert = alert_templates.get(kind)
+        if isinstance(alert, str):
+            alerts += [f"  {line}" if line else "" for line in _render_client_template(assets, alert, values, "alert")]
     pipeline = ""
     if ids:
         pipeline = "\n".join(["    metrics/infra:", "      receivers:"] + [f"        - {i}" for i in ids]
                              + ["      processors: [memory_limiter, batch]", "      exporters: [otlp_http]"])
-    return {"shared_receivers": "\n".join(lines), "shared_pipeline": pipeline}
+    return {"shared_receivers": "\n".join(lines), "shared_pipeline": pipeline,
+            "shared_alerts": "\n".join(["groups:"] + alerts) if alerts else "groups: []"}
 
 
 def _stack_record(facts: dict, values: Dict[str, str]) -> dict:

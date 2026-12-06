@@ -1,0 +1,69 @@
+- orgId: 1
+  name: kafka-{{component}}
+  folder: {{app_name}}
+  interval: 1m
+  rules:
+    - uid: {{component}}-consumer-lag
+      title: Kafka consumer lag ({{component}})
+      condition: B
+      data:
+        - refId: A
+          relativeTimeRange: {from: 600, to: 0}
+          datasourceUid: prometheus
+          model:
+            refId: A
+            instant: true
+            # Messages a consumer group has not handled yet, per group and topic (summed over partitions).
+            expr: |
+              max by (group, topic) (kafka_consumer_group_lag_sum_ratio{topic=~"{{app_name}}\\..*"}) > 1000
+        - refId: B
+          datasourceUid: __expr__
+          model:
+            refId: B
+            type: threshold
+            expression: A
+            conditions:
+              - evaluator: {type: gt, params: [0]}
+      noDataState: OK
+      execErrState: Error
+      for: 10m
+      labels:
+        severity: ticket
+      annotations:
+        summary: "A consumer group is falling behind on a {{app_name}} topic."
+        description: >-
+          The group's lag on the topic (messages not yet handled, summed over partitions) has stayed above 1000 for
+          10 minutes: events wait longer than usual before they are handled.
+        runbook_url: {{component}}/runbooks/consumer-lag.md
+    - uid: {{component}}-dead-letters
+      title: Kafka dead letters ({{component}})
+      condition: B
+      data:
+        - refId: A
+          relativeTimeRange: {from: 600, to: 0}
+          datasourceUid: prometheus
+          model:
+            refId: A
+            instant: true
+            # Messages written to a dead-letter topic in the last 10 minutes, per topic.
+            expr: |
+              sum by (topic) (increase(kafka_partition_current_offset_ratio{topic=~"{{app_name}}\\..*\\.dlq"}[10m])) > 0
+        - refId: B
+          datasourceUid: __expr__
+          model:
+            refId: B
+            type: threshold
+            expression: A
+            conditions:
+              - evaluator: {type: gt, params: [0]}
+      noDataState: OK
+      execErrState: Error
+      for: 0m
+      labels:
+        severity: ticket
+      annotations:
+        summary: "A {{app_name}} dead-letter topic received messages."
+        description: >-
+          A consumer gave up on at least one message in the last 10 minutes and sent it to the topic's `.dlq`, with
+          the reason in its headers. Nothing in it is handled until it is replayed.
+        runbook_url: {{component}}/runbooks/dead-letters.md

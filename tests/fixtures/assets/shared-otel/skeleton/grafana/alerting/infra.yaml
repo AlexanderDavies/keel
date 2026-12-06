@@ -1,0 +1,7 @@
+apiVersion: 1
+# Infrastructure alerts, provisioned at Grafana's start: one group per infrastructure client recorded in
+# `.keel/project.json` `shared` (`keel wiring record`), such as Kafka consumer lag and dead letters. Keel regenerates
+# the block below from keel-otel's `alerts/` templates; put your own rules in another file in this folder.
+# keel:begin otel-infra-alerts
+{{shared_alerts}}
+# keel:end otel-infra-alerts
