@@ -55,7 +55,16 @@ A project can hold several components of one stack (two databases, two servers),
      **Not now** records nothing for the shared half (send it later with `keel wiring record <c> --to <shared>`); the
      one-to-one half follows its own answer: `--none` for Just the component, the wire skill for Wire to <partner>.
      Do the one-to-one wiring and its commit first, then the shared record and its commit.
-7. Record the answer.
+   - No `AskUserQuestion` tool (a headless run), or the user gave the answers up front: do not ask again; take
+     their answers and record them (step 7). The questions are then shown only in your report.
+7. Record the answer. Your reply that reports it opens with every question from step 6 as it would have been put:
+   the question, then all its option labels as written in step 6 (each partner or client named), the answer marked.
+   Do this even when no `AskUserQuestion` was shown or the user answered up front, so they can check the options:
+   ```
+   Which components use `<shared>`? **Wire all components** (<clients>) / **Choose components** / **Just the component** ← your answer
+   Send `<shared>` telemetry to `<obs>`? **Send telemetry to `<obs>`** / **Not now** ← your answer
+   ```
+   Then what was recorded and committed.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
      (`git add -A && git commit -m "chore: <folder> is just the component for now"`); then the shared half, if one
      was asked.

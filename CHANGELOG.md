@@ -37,6 +37,8 @@
 - `dev.sh up` prints the last 50 log lines of the containers that exited with an error when a component fails to
   come up. This affects every component; existing projects get it with `keel upgrade`.
 - Existing projects are asked nothing until they add `kafka`.
+- `add-component` with no `AskUserQuestion` (a headless run) or with the wiring answers given up front records them
+  without asking again, and its report opens with each wiring question and all its options, the answer marked.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
@@ -111,9 +113,10 @@
 
 ### Repository
 - Evals: keel-kafka suite and the keel-core `wiring-kafka-obs-question` case; baseline
-  `docs/history/2026-12-06-slice-3-kafka-eval-baseline.md`. Two problems are open: `wiring-kafka-obs-question` is
-  below its bar (0 of 3 with the plugins), and the part 2 `wiring-shared-question` grader was found to pass falsely
-  (it accepts the skill's own text), so its recorded pass means nothing.
+  `docs/history/2026-12-06-slice-3-kafka-eval-baseline.md`. Its 2026-12-07 rerun, after the add-component change
+  above, puts every keel-core case that loads add-component at 3 of 3 with the plugins, `wiring-kafka-obs-question`
+  included. `wiring-shared-question`'s option grader now reads only the model's own reply, not the loaded skill's
+  text (a tightening: the part 2 pass came from the skill's text).
 - Evals: keel-otel suite and the keel-core `wiring-shared-question` case; baseline
   `docs/history/2026-12-06-slice-3-otel-eval-baseline.md`.
 - Eval `trigger-change-spec` no longer requires brainstorming when the prompt settles the design up front.
