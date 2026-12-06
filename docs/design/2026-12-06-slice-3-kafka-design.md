@@ -1,7 +1,7 @@
 # Slice 3, part 3: keel-kafka — Design
 
 - **Date:** 2026-12-06
-- **Status:** Draft, for review
+- **Status:** Approved 2026-12-06; spike done
 - **Builds on:** `main` at 59bd9cc (Slice 3 part 2: `keel-otel` and shared wiring),
   `docs/design/2026-12-06-slice-3-otel-design.md`
 - **Source material:** the Spring Boot `events-and-messaging` skill §11.4–11.5 (topic names, Avro, outbox, DLQ), the
@@ -75,19 +75,19 @@ checks schema compatibility in CI, and wires servers to it test-first.
 | Default folder and kind | Folder `kafka`, kind `kafka`, `"role": "shared"` | Matches the conventions in the practices and the skill text |
 | How topics are declared | `kafka/topics.sh`, project-owned, one line per topic calling a `topic` function: `topic <app>.orders.order-placed --partitions 6 --retention 7d --key orderId --value order-placed.avsc`. The function comes from Keel's `kafka/lib/topics-lib.sh`, which applies, lists or checks depending on how it is sourced | Plain shell: no YAML parser in the broker image, CI or `dev.sh`; the declarations stay readable and diffable. One file drives creation, registration, the CI checks and the dead-letter topics |
 | Dead-letter topics | Each declared topic gets `<topic>.dlq` automatically (same partitions, longer retention, `--no-dlq` to opt out); its value is the original bytes, its headers carry the reason | Practice 16; Spring's dead-letter recoverer publishes to a per-topic `.dlq` by default with matching partitions, so ordering per key is kept for replay |
-| Topic name check | `topics-lib.sh check` fails a name that isn't `<app_name>.<domain>.<event>` in lower kebab-case, a topic without a value schema, or a schema file not used by any topic | Practices 5 and 10, enforced rather than taught only |
+| Topic name check | `topics-lib.sh check` fails a name that isn't `<app_name>.<domain>.<event>` in lower kebab-case (no `_`: Kafka's metric names collide `.` and `_`), a topic without a value schema, or a schema file not used by any topic | Practices 5 and 10, enforced rather than taught only |
 | Subject naming | Topic name strategy: subject `<topic>-value`; keys are strings and have no subject | The Confluent default; one schema per topic |
-| How the stack starts | Compose: `broker` (health check through `kafka-broker-api-versions.sh`), `registry` (health check on `/subjects`), a one-shot `setup` from the broker image that runs `topics-lib.sh apply` (create topics with `--if-not-exists`, then alter their configs to match), then registers every schema through the registry's REST API with the subject's compatibility set to `BACKWARD_TRANSITIVE`, then an idle `ready` service that starts only once `setup` exits 0 | Part 1's `migrated` pattern: `docker compose up --wait` returns only when everything is applied, and fails when a topic or schema fails |
+| How the stack starts | Compose: `broker` (health check through `kafka-broker-api-versions.sh`), `registry` (health check on `/subjects`), a one-shot `setup` from the broker image that runs `topics-lib.sh apply` (create topics with `--if-not-exists`, then alter their configs to match), then registers every schema through the registry's REST API (BusyBox `wget` POST; the registry's default compatibility is `BACKWARD_TRANSITIVE` through `SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL`, since the broker image's `wget` cannot PUT), then an idle `ready` service that starts only once `setup` exits 0 | Part 1's `migrated` pattern: `docker compose up --wait` returns only when everything is applied, and fails when a topic or schema fails |
 | Data | Broker data in a named volume, so topics, messages and registered schemas survive `../dev.sh down`; the README says how to reset | Developers replay and inspect messages across restarts; registration is idempotent |
 | CI | The `kafka` job runs `topics-lib.sh check`, then starts the broker and registry. For each topic's schema file it registers the versions on the comparison base (the PR base, or the push's `before` on the default branch, as the existing `specs` job resolves it), oldest first, following renames (`git log --follow --reverse <base> -- <file>`), with the subject's compatibility `NONE` while loading history. It then sets `BACKWARD_TRANSITIVE` and asks the registry whether the working-tree version is compatible. A schema new on this branch has no history and passes; a topic whose `--value` changes to a different file is checked against the old file's history. Checkout with full history | The only way to check `BACKWARD_TRANSITIVE` without a shared registry. Loading history with `NONE` means a bad old commit can't block every later build, and checking against the base rather than the branch's own intermediate commits means a mistake fixed before merge doesn't count. Every Keel CI job already runs on every push, so servers rebuild when `kafka/schemas` changes without any path filter |
-| Avro in servers | `wire-kafka` adds an Avro Gradle plugin that generates specific-record classes from `../kafka/schemas` into the build directory; nothing generated is committed | Practice 10: one source of truth. The plugin is chosen by the spike |
+| Avro in servers | `wire-kafka` adds a Gradle `JavaExec` task running Apache's `avro-tools` (same Avro version as the runtime, non-transitive) that generates specific-record classes from `../kafka/schemas` into `build/generated/sources/avro/main`, a `main` source directory; skipped (and its output cleared) when there are no schemas; nothing generated is committed | Practice 10: one source of truth. The spike found the usual Avro Gradle plugin archived since 2023 with an older compiler; Apache's own compiler needs no third-party plugin |
 | Serializers | Confluent `kafka-avro-serializer` (from Confluent's Maven repository, added to `repositories`), `auto.register.schemas=false`, `use.latest.version=false`, `specific.avro.reader=true`; the value deserializer wrapped in Spring's `ErrorHandlingDeserializer` | Practices 10 and 16; the registry resolves the id for the exact schema the class was generated from |
-| Producer settings | `enable.idempotence=true`, `acks=all`, `delivery.timeout.ms` 30 s; sends are awaited or their failure is propagated, never only logged | Practice 13 |
+| Producer settings | `enable.idempotence=true`, `acks=all`, `delivery.timeout.ms` 30 s with `request.timeout.ms` 10 s (Kafka requires delivery ≥ linger + request); sends are awaited or their failure is propagated, never only logged | Practice 13 |
 | Consumer group | `spring.kafka.consumer.group-id` = `${KAFKA_CONSUMER_GROUP:<component folder>}`: one group per server, so two servers each get every event and lag is reported per server | Two servers sharing a group by accident would split events between them; the folder is already the server's `service.name` |
 | Consumer settings | `enable.auto.commit=false` with the container's record ack mode, `auto.offset.reset=earliest`, `DefaultErrorHandler` with bounded exponential backoff (3 attempts) then `DeadLetterPublishingRecoverer` to `<topic>.dlq`; `isolation.level=read_committed` | Practices 15 and 16 |
 | Observation | `spring.kafka.template.observation-enabled` and `spring.kafka.listener.observation-enabled` true (names verified in part 2) | Practice 19; `traceparent` rides in the record headers |
 | Proof test | `wire-kafka` adds `KafkaWiringIntegrationTest`: Testcontainers `KafkaContainer` on the same `apache/kafka` tag as `stack.json` and a registry container on a shared network. With a throwaway test topic and a schema the test registers itself, it sends one record through the app's own producer settings and receives it through its consumer settings, then asserts the value round-trips, the record carries a `traceparent` header, and a record with undecodable bytes lands on the test topic's `.dlq` with the exception header | Mirrors parts 1 and 2: the wiring is proven against the real thing. A wiring test can't depend on the project's own schemas, which may not exist yet |
-| Kafka as an `obs` client | Core change: a shared component may be a client of another shared component when the second lists its kind in `receivers`; then `client_skill` returns `"(receiver)"` as for infrastructure. `keel-otel`'s `stack.json` gains `receivers.kafka` = `receivers/kafkametrics.yaml` (the contrib `kafkametrics` receiver: brokers, topics, consumer groups) | Practice 4. The rule was there only because nothing needed it; lifting it is a one-place change with the same record and render paths |
+| Kafka as an `obs` client | Core change: a shared component may be a client of another shared component when the second lists its kind in `receivers`; then `client_skill` returns `"(receiver)"` as for infrastructure. `keel-otel`'s `stack.json` gains `receivers.kafka` = `receivers/kafka_metrics.yaml` (the contrib `kafka_metrics` receiver: brokers, topics, consumer groups) | Practice 4. The rule was there only because nothing needed it; lifting it is a one-place change with the same record and render paths |
 | Receiver values per kind | `shared_values` stops assuming Postgres facts: each client kind's template renders from that client's values (its ports, `app_name`), and only Postgres keeps its monitor-role gap check | Today `receiver_facts` requires `database` and `roles.monitor`, which a Kafka client doesn't have |
 | Kafka alerts | `keel-otel` gains a second generated block, in a new file `obs/grafana/alerting/infra.yaml` shipped in the `obs` skeleton (project-owned outside its Keel block), rendered from per-kind alert templates (`stack.json` `client_alerts`: `kafka` = `alerts/kafka.yaml`): consumer lag above a threshold for 10 minutes, and any dead-letter topic receiving messages. Each links `<kafka folder>/runbooks/<alert>.md`, which `keel-kafka`'s skeleton provides (lag, dead letters, with how to replay from `.dlq`) | Practice 20. Alerts appear only when Kafka is wired to `obs`, without editing project-owned alert files |
 | `keel state` | `kafka/ keel-kafka@keel (kafka), clients: api, worker, telemetry to obs/`; on each server `, events via kafka/` | Same shape as `obs`; `client_label` = `events via` |
@@ -151,7 +151,7 @@ Assets (`plugins/keel-kafka/assets/component/`), default folder `kafka`:
 | `CLAUDE.md`, `rules/kafka.md`, `dev-entry.sh`, `ci-job.yml`, `product-row.md` | As other components |
 | `stack.json` | `{"component": "kafka", "kind": "kafka", "role": "shared", "source_dir": "kafka", "ports": {"kafka": 9092, "kafka_collector": 9094, "schema_registry": 8081}, "image": "…", "registry_image": "…", "schemas": "schemas", "block_files": [], "client_label": "events via"}` |
 
-`keel-otel` gains `receivers/kafkametrics.yaml` and `alerts/kafka.yaml` with the `stack.json` entries above.
+`keel-otel` gains `receivers/kafka_metrics.yaml` and `alerts/kafka.yaml` with the `stack.json` entries above.
 
 ### 3. Spring Boot wiring (`keel-spring-boot:wire-kafka`)
 
@@ -226,17 +226,19 @@ work.
 
 ## Spike first
 
-Before the plan, a throwaway spike settles:
-1. Pinned `apache/kafka` and `cp-schema-registry` tags that work together, and the three-listener setup: an app on the
-   host and the Collector (through `host.docker.internal`) both produce and fetch metadata successfully.
-2. `setup` from the broker image: does it have `curl` for the registry's REST API, or does registration run from the
-   registry image instead?
-3. The Avro Gradle plugin that works with Gradle 9 and Spring Boot 4.0.6, generating from `../kafka/schemas`; the
-   Boot 4 Kafka starter's name; the Confluent serializer version and repository.
-4. The Testcontainers `KafkaContainer` plus registry pairing for the proof test, and Spring's dead-letter recoverer
-   with an `ErrorHandlingDeserializer`-wrapped Avro deserializer.
-5. The `kafkametrics` receiver against the local broker: the consumer-lag metric's name in Prometheus.
-6. Whether a Spring context with Kafka listeners starts and serves requests while the broker is down.
+Ran 2026-12-06: [docs/history/2026-12-06-slice-3-kafka-spike.md](../history/2026-12-06-slice-3-kafka-spike.md). What it
+settles here:
+- Pinned tags: `apache/kafka:4.3.2`, `confluentinc/cp-schema-registry:8.3.3`; Avro 1.12.1 (`avro-tools` and runtime),
+  `io.confluent:kafka-avro-serializer:8.3.3` from Confluent's repository (group `io.confluent` only),
+  `spring-boot-starter-kafka` from the Boot BOM.
+- The three listeners work on Docker Desktop, the Collector included.
+- `setup` registers schemas from the broker image with BusyBox `wget` and a `sed` JSON escape; the registry's health
+  check uses bash's `/dev/tcp`.
+- Avro classes come from `avro-tools`, not a plugin; an empty or missing `../kafka/schemas` builds.
+- The proof test passes as designed; the dead-letter recoverer uses a `byte[]` template beside the Avro one.
+- Lag metric `kafka_consumer_group_lag_sum_ratio{group,topic}`; dead-letter depth from
+  `kafka_partition_current_offset_ratio{topic=~".+\\.dlq"}`.
+- A server with a listener starts and serves requests with the broker down.
 
 ## Review focus for the plan
 
