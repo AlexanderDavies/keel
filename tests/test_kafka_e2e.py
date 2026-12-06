@@ -108,21 +108,6 @@ def leftovers():
     return found
 
 
-def mounted_volumes():
-    """Every volume the containers of this test's compose projects mount. The image's own VOLUMEs (apache/kafka
-    declares three) are anonymous: they carry no compose label, and `docker compose down -v` after `dev.sh down`
-    no longer finds them, so they are named here before the containers go."""
-    names = set()
-    for project in COMPOSE_PROJECTS:
-        label = "label=com.docker.compose.project=%s" % project
-        ids = run(["docker", "ps", "-a", "-q", "--filter", label], timeout=60).stdout.split()
-        if ids:
-            out = run(["docker", "inspect", "--format",
-                       '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}', *ids], timeout=60).stdout
-            names.update(out.split())
-    return sorted(names)
-
-
 def replace_once(test, text, old, new, count=1):
     test.assertEqual(text.count(old), count, old)
     return text.replace(old, new)
@@ -159,6 +144,8 @@ class KafkaE2ETest(unittest.TestCase):
                  "--root", str(self.root))
         # Cleanups run last in, first out: the containers go, then nothing of this test's compose projects may be
         # left, then the temp dir goes.
+        # Anonymous volumes carry no compose label, so the leftover check also compares against this snapshot.
+        self.volumes_before = set(run(["docker", "volume", "ls", "-q"], timeout=60).stdout.split())
         self.addCleanup(self.assert_nothing_left)
         self.addCleanup(self.tear_down_containers)
 
@@ -178,13 +165,8 @@ class KafkaE2ETest(unittest.TestCase):
 
     def tear_down_containers(self):
         """Every step runs even when an earlier one times out; the leftover check reports what survived."""
-        try:
-            self.volumes = mounted_volumes()
-        except subprocess.TimeoutExpired:
-            self.volumes = []
         steps = [lambda: self.run_in(self.root, "./dev.sh", "down")]
         steps += [lambda p=p: self.compose(p, "down", "-v", "--remove-orphans") for p in ("obs", "kafka")]
-        steps += [lambda: self.volumes and self.run_in(self.root, "docker", "volume", "rm", "-f", *self.volumes)]
         for step in steps:
             try:
                 step()
@@ -193,9 +175,15 @@ class KafkaE2ETest(unittest.TestCase):
 
     def assert_nothing_left(self):
         self.assertEqual(leftovers(), [], "containers, volumes or networks left behind")
-        if self.volumes:
-            out = run(["docker", "volume", "ls", "-q"], timeout=60).stdout.split()
-            self.assertEqual(sorted(set(self.volumes) & set(out)), [], "volumes left behind")
+        # `./gradlew check`'s Testcontainers volumes are removed by its reaper shortly after the JVM exits: wait
+        # (bounded) for them before calling anything left behind.
+        deadline = time.time() + WAIT
+        while True:
+            new = set(run(["docker", "volume", "ls", "-q"], timeout=60).stdout.split()) - self.volumes_before
+            if not new or time.time() > deadline:
+                break
+            time.sleep(2)
+        self.assertEqual(sorted(new), [], "volumes left behind")
 
     def phase(self, name):
         now = time.time()
