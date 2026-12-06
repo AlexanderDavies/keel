@@ -145,11 +145,11 @@ Assets (`plugins/keel-kafka/assets/component/`), default folder `kafka`:
 | `skeleton/docker-compose.yml` | `broker`, `registry`, `setup`, `ready` as above; listeners: `HOST` on `127.0.0.1:{{port_kafka}}` advertised as `localhost`, `COLLECTOR` on `127.0.0.1:{{port_kafka_collector}}` advertised as `host.docker.internal`, `INTERNAL` for the registry and `setup` |
 | `skeleton/topics.sh` | Project-owned; a commented example line and none active |
 | `skeleton/schemas/README.md` | One `.avsc` per topic value; namespace `<java-safe app name>.events`; how to evolve a schema (practice 12) |
-| `skeleton/lib/topics-lib.sh` | Keel-owned (refreshed by `keel upgrade`): `apply`, `list`, `check`, `register`, `compat` modes |
+| `skeleton/lib/topics-lib.sh` | Keel-owned (one Keel block over the whole file, refreshed by `keel upgrade`): `check`, `list`, `apply`, `register`, `history-check` modes |
 | `skeleton/runbooks/consumer-lag.md`, `dead-letters.md` | Linked by the `obs` alerts; replay from `.dlq` with `kafka-console-consumer`/`producer` inside the broker container |
 | `skeleton/README.md` | `../dev.sh up`; ports; adding a topic and a schema; resetting local data; what production needs |
 | `CLAUDE.md`, `rules/kafka.md`, `dev-entry.sh`, `ci-job.yml`, `product-row.md` | As other components |
-| `stack.json` | `{"component": "kafka", "kind": "kafka", "role": "shared", "source_dir": "kafka", "ports": {"kafka": 9092, "kafka_collector": 9094, "schema_registry": 8081}, "image": "…", "registry_image": "…", "schemas": "schemas", "block_files": [], "client_label": "events via"}` |
+| `stack.json` | `{"component": "kafka", "kind": "kafka", "role": "shared", "source_dir": "kafka", "ports": {"kafka": 9092, "kafka_collector": 9094, "schema_registry": 8081}, "image": "…", "registry_image": "…", "schemas": "schemas", "block_files": ["lib/topics-lib.sh"], "client_label": "events via"}` |
 
 `keel-otel` gains `receivers/kafka_metrics.yaml` and `alerts/kafka.yaml` with the `stack.json` entries above.
 
