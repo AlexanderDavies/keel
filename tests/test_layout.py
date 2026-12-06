@@ -479,6 +479,12 @@ class SharedQuestionTests(unittest.TestCase):
         for needle in ("Connect to", "client_label", "Send telemetry to", "keel-spring-boot:wire-kafka",
                        "--to <obs>", "Not now"):
             self.assertIn(needle, text, needle)
+        flat = " ".join(text.split())
+        for needle in ("lists only other shared folders", "only that question", "own clients",
+                       "**Connect to `<kafka>`**", "`client_label` only as what `keel state` shows",
+                       "feat: connect <clients> to <kafka>", "feat: send telemetry from <clients> to <obs>"):
+            self.assertIn(needle, flat, needle)
+        self.assertNotIn("name every candidate", flat)
         self.assertIn("/keel-kafka:refresh", self.skill("keel-core", "upgrade"))
         self.assertIn("keel-kafka", self.skill("keel-core", "plan-inputs"))
         for name in ("definition-of-done", "no-behaviour-change"):
