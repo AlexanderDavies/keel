@@ -147,7 +147,8 @@ class KafkaComponentTests(unittest.TestCase):
                               r"down -v")
 
     def test_ci_job_base_resolution(self):
-        """The job's base step: the PR base, the push's before, else origin/<default>, else no base (skipped)."""
+        """The job's base step: the PR base, the push's before, else the merge-base with origin/<default>, else no
+        base (skipped)."""
         job = (KAFKA_ASSETS / "ci-job.yml").read_text()
         script = re.search(r"(?ms)- name: Resolve the schema history base\n.*?run: \|\n(.*?)(?=^      - )", job)
         self.assertIsNotNone(script, job)
@@ -171,9 +172,15 @@ class KafkaComponentTests(unittest.TestCase):
             self.assertEqual(base(PUSH_BEFORE=first), {"base": first})
             self.assertEqual(base(PUSH_BEFORE="0" * 40), {"base": ""})
             self.assertEqual(base(PUSH_BEFORE="1" * 40), {"base": ""})
-            subprocess.run(git + ["update-ref", "refs/remotes/origin/main", first], check=True)
-            self.assertEqual(base(PUSH_BEFORE="0" * 40), {"base": "origin/main"})
-            self.assertEqual(base(PUSH_BEFORE="1" * 40), {"base": "origin/main"})
+            # origin/main moved on past the branch point: the base is where this branch left it, not its tip.
+            subprocess.run(git + ["checkout", "-q", "-b", "feature"], check=True)
+            subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "feature"], check=True)
+            subprocess.run(git + ["checkout", "-q", "-b", "upstream", first], check=True)
+            subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "upstream"], check=True)
+            subprocess.run(git + ["update-ref", "refs/remotes/origin/main", "upstream"], check=True)
+            subprocess.run(git + ["checkout", "-q", "feature"], check=True)
+            self.assertEqual(base(PUSH_BEFORE="0" * 40), {"base": first})
+            self.assertEqual(base(PUSH_BEFORE="1" * 40), {"base": first})
 
     def test_rules_digest(self):
         rules = (KAFKA_ASSETS / "rules/kafka.md").read_text()
@@ -182,6 +189,11 @@ class KafkaComponentTests(unittest.TestCase):
         for needle in ("keel-kafka:topics-and-schemas", "keel-kafka:producers-and-consumers", "BACKWARD_TRANSITIVE",
                        "topics.sh", ".dlq"):
             self.assertIn(needle, rules, needle)
+        # Avro values are binary (Confluent wire format): replay is byte for byte, never through the console tools.
+        dead_letters = (KAFKA_ASSETS / "skeleton/runbooks/dead-letters.md").read_text()
+        self.assertNotIn("kafka-console-producer.sh --bootstrap-server", dead_letters)
+        for needle in ("ByteArrayDeserializer", "ByteArraySerializer", "kafka_dlt-", "print.headers=true"):
+            self.assertIn(needle, dead_letters, needle)
         readme = (KAFKA_ASSETS / "skeleton/README.md").read_text()
         for needle in ("../dev.sh up", "docker volume rm {{app_name}}-{{component}}_kafka-data",
                        "Confluent Community License", "TLS", "SASL", "ACL", "--delete"):

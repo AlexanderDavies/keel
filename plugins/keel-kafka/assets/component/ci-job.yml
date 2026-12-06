@@ -7,7 +7,7 @@
         working-directory: {{component}}
         run: sh lib/topics-lib.sh check {{app_name}}
       # The PR base, or the push's `before`. When that is not a commit here (a new branch's all zeros, a force-push),
-      # the default branch; with neither (a first push) there is no history to check against.
+      # the merge-base with the default branch; with neither (a first push) there is no history to check against.
       - name: Resolve the schema history base
         id: base
         env:
@@ -20,7 +20,7 @@
           if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
           case "$base" in *[!0]*) ;; *) base="" ;; esac
           if ! is_commit "$base"; then
-            if is_commit "origin/$DEFAULT_BRANCH"; then base="origin/$DEFAULT_BRANCH"; else base=""; fi
+            base="$(git merge-base HEAD "origin/$DEFAULT_BRANCH" 2>/dev/null)" || base=""
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
       - name: Start the broker and registry
