@@ -30,8 +30,8 @@ A project can hold several components of one stack (two databases, two servers),
    `keel suggest-component --plugin <plugin id>` and ask again.
 6. Ask about the wiring. Run `keel wiring candidates <folder>`; each line is `<partner> <wire-skill>`, and the skill
    is `(receiver)` for infrastructure the Collector scrapes. For a non-shared folder its one-to-one candidates come
-   first, then any shared folder it could send to. `candidates` marks no shared folder: a partner is shared when its
-   line in `keel state` shows `clients:`. With no output, go to step 7 and record `--none`.
+   first, then any shared folder it could send to. `candidates` marks no shared folder: a partner is shared when
+   `.keel/project.json` `stacks.<partner>.role` is `"shared"`. With no output, go to step 7 and record `--none`.
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.

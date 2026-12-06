@@ -54,7 +54,7 @@ Grafana is anonymous Admin, so it is reachable from this machine only. Retention
 `dev.sh down`. The Collector (`obs/collector.yaml`) runs `memory_limiter` (512 MiB), `resource_detection`,
 `redaction` (secret-named header attributes, emails, brand-prefixed card numbers) then `batch`, and exports with
 `otlp_http` to Grafana LGTM. Four burn-rate alerts (availability and latency, fast and slow; latency is 99% within
-0.5 s) each link `obs/runbooks/<alert>.md`. Metrics do not carry exemplars, so find a trace by Tempo search.
+0.5 s) each link `obs/runbooks/<alert>.md`. The latency alert needs the 500ms SLO bucket kept in the server's `application.yml`, and it only sees servers wired through `wire-otel`. Metrics do not carry exemplars, so find a trace by Tempo search.
 
 ## What gets written
 

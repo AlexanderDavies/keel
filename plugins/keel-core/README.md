@@ -63,7 +63,8 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 Each component lives in a folder you name (default `server`, `db`, ...), and one project can hold several components
 of the same stack. `.keel/project.json` records them under `components`, with `ports` allocated per component,
 `stacks` facts and `wiring`. Stack rules are path-scoped under `.claude/rules/<folder>/`, and the session-start state
-lists each component's folder and stack. A shared component (`obs`) is recorded in `shared` as its folder and the clients that send to it; `keel state` shows them as `clients:`. The definition of done reviews every touched component's stack.
+lists each component's folder and stack. A shared component (`obs`) is recorded in `shared` as its folder and the
+clients that send to it; The definition of done reviews every touched component's stack.
 
 Assets: `assets/project/` (what `new-project` writes), `assets/templates/` (design, delta, capability, plan header,
 contract), `assets/routing.md` (the routing table).

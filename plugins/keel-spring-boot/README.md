@@ -27,7 +27,11 @@ Projects enable it through `/keel-core:add-component`. To install it by hand:
 Add it to a project with `/keel-core:add-component` (it enables the plugin, then asks for `/reload-plugins` and
 `/keel-spring-boot:scaffold`).
 
-The skeleton exports telemetry over OTLP: `service.name` is `${OTEL_SERVICE_NAME:<folder>}`, `service.namespace` is the app, the endpoint is `${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:…}}`, and latency histograms use explicit SLO buckets with `base-time-unit: seconds`. The fail-open test also pins `OTEL_EXPORTER_OTLP_ENDPOINT`. `wire-otel` adds the convention bean (giving `http.server.request.duration`), `deployment.environment.name`, `service.version` and a proof test against LGTM.
+The skeleton exports telemetry over OTLP: `service.name` is `${OTEL_SERVICE_NAME:<folder>}`, `service.namespace` is
+the app, the endpoint is `${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:…}}`, and latency histograms use explicit SLO
+buckets with `base-time-unit: seconds`. The fail-open test also pins `OTEL_EXPORTER_OTLP_ENDPOINT`. `wire-otel` adds
+the convention bean (giving `http.server.request.duration`), `deployment.environment.name`, `service.version` and a
+proof test against LGTM.
 
 Reads go through query ports and projections in `usecase/query/`; `persistence` holds the persistence practices.
 
