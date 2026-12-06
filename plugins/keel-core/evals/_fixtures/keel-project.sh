@@ -10,6 +10,8 @@
 #            `orders` capability spec; isolation preference `branch`
 #   db-added base + an `orders-db` Postgres component just scaffolded by add-component (committed and checkpointed),
 #            its wiring question not yet asked
+#   obs-added db-added with orders-db recorded as just the component, then an `obs` OpenTelemetry component just
+#            scaffolded by add-component (committed and checkpointed), its wiring question not yet asked
 #   merge    base + branch small-change/order-not-found-message: a committed, unreviewed small change
 #   specced  base + branch feature/2026-11-20-cancel-order (feature lane): approved change folder, no plan yet
 #   planned  specced + the committed plan
@@ -278,12 +280,25 @@ commit "chore: scaffold the orders project"
 
 case "$mode" in
 base) ;;
-db-added)
+db-added | obs-added)
   keel add-component orders-db --plugin keel-postgres@keel --assets "$core/../keel-postgres/assets/component" --root .
   commit "feat: add orders-db component"
   python3 "$core/bin/keel" checkpoint --phase "product design" --step "orders-db added" --next "first feature" \
     --note "Scaffolded orders-db/ with keel-postgres; compose valid." >/dev/null
   commit "docs: checkpoint orders-db added"
+  if [ "$mode" = obs-added ]; then
+    keel wiring record orders-db --none --root .
+    commit "chore: orders-db is just the component for now"
+    keel add-component obs --plugin keel-otel@keel --assets "$core/../keel-otel/assets/component" --root .
+    # Recording a shared folder renders its blocks from its plugin's assets, which keel looks for next to its own
+    # plugin folder: put keel-otel's beside the run's copy of the CLI, as an installed keel-otel would be.
+    mkdir -p "$HOME/keel-otel"
+    cp -R "$core/../keel-otel/assets" "$HOME/keel-otel/"
+    commit "feat: add obs component"
+    python3 "$core/bin/keel" checkpoint --phase "product design" --step "obs added" --next "first feature" \
+      --note "Scaffolded obs/ with keel-otel; compose and collector.yaml valid." >/dev/null
+    commit "docs: checkpoint obs added"
+  fi
   ;;
 merge)
   git checkout -q -b small-change/order-not-found-message
