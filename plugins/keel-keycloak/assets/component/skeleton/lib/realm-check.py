@@ -103,7 +103,11 @@ def check_users_file(path):
 
 def check(realm_dir, app):
     lines, clients = [], 0
-    for path in sorted(glob.glob(os.path.join(realm_dir, "*-realm.json"))):
+    realm_files = sorted(glob.glob(os.path.join(realm_dir, "*-realm.json")))
+    if not realm_files:
+        print("%s: no *-realm.json found" % realm_dir)
+        return 1
+    for path in realm_files:
         found, n = check_realm_file(path, app)
         clients += n
         lines += ["%s: %s: %s" % (os.path.basename(path), who, rule) for who, rule in found]
