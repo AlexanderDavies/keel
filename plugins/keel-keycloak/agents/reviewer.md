@@ -76,10 +76,10 @@ Ways in first: a server that skips a check (signature, `iss`, `aud`, `exp`), acc
 the acting user from anything but `sub`, or leaves an endpoint open that the spec doesn't name; a literal secret, a
 wildcard redirect URI, an implicit or password grant, or a client with a flow and `fullScopeAllowed` not false in the
 realm file; a token, secret or `Authorization` header in a log, span or error body; app users in `master`. Each is
-Critical. A Keycloak outage answered with 401 (clients drop good tokens) or a forged `kid` answered with 503, or a
-server that cannot start or turns unready while Keycloak is down, is Important. Edits inside `keel:begin` /
-`keel:end` blocks (`lib/realm-check.py`, `lib/export-realm.sh`, `CLAUDE.md`, rules) are lost on the next upgrade:
-Important. Then every practice; name the rule each finding breaks (skill and section).
+Critical. A Keycloak outage answered with 401 (clients drop good tokens), a forged `kid` answered with 503 while the
+server holds usable keys, or a server that cannot start or turns unready while Keycloak is down, is Important. Edits
+inside `keel:begin` / `keel:end` blocks (`lib/realm-check.py`, `lib/export-realm.sh`, `CLAUDE.md`, rules) are lost on
+the next upgrade: Important. Then every practice; name the rule each finding breaks (skill and section).
 
 | # | Practice | Look for |
 |---|----------|----------|
@@ -99,12 +99,12 @@ Important. Then every practice; name the rule each finding breaks (skill and sec
 | 14 | Events | Login and admin events on with short retention (`eventsExpiration`, an admin events expiry); admin event details off |
 | 15 | Pinned and ready | Image `quay.io/keycloak/keycloak` pinned to an exact tag everywhere (compose, `setup`, tests); `../dev.sh up` waits for ready and prints the last log lines on failure |
 | 16 | Nothing kept | Data on tmpfs, every volume the image declares mounted; nothing left after `../dev.sh down`; ports on `127.0.0.1` only |
-| 17 | Wired through `wire-keycloak` | A server reaches Keycloak only through its stack's wiring, and its proof test with real tokens passes: 401 for a bad or missing token, 403 for a missing role |
+| 17 | Wired through `wire-keycloak` | A server reaches Keycloak only through its stack's wiring, and its proof test with real tokens passes: 401 for a bad, missing, wrong-audience or wrong-issuer token, 403 for a token for the server without the endpoint's role; `<server>-user` in `default-roles-<app>`, so every user can call the server |
 | 18 | CI | The `iam` job runs the realm check and proves Keycloak loads the realm |
 | 19 | Reports to `obs` | When `obs` exists, Keycloak is its client (or the decision not to is the user's); failed-login and lockout alerts with runbooks; generated blocks not hand-edited |
 | 20 | Coverage | This review and the keel-keycloak skills applied; the component's `CLAUDE.md` Clients table current |
 | 21 | Local only | Nothing local presented as production-ready; production needs HTTPS, an explicit hostname, its own database, several nodes, no public admin console, a re-export after each upgrade |
-| 22 | Outage tolerance | Keys cached and refreshed ahead; unknown `kid` refetched, rate-limited; cached keys kept when a refresh fails; short timeouts; key-fetch failure → 503 with `Retry-After`, rate-limited unknown `kid` → 401; lazy start; readiness without Keycloak |
+| 22 | Outage tolerance | Keys cached and refreshed ahead; unknown `kid` refetched, rate-limited; cached keys kept when a refresh fails; short timeouts; key-fetch failure → 503 with `Retry-After`, rate-limited unknown `kid` → 401 only while the server holds usable keys (last successful fetch within the outage tolerance), otherwise 503; lazy start; readiness without Keycloak |
 
 Evidence: `realm-check.py` passes, and the wired servers' Keycloak tests pass; say which you ran, and which you could
 not run (no Docker) and why.

@@ -24,9 +24,11 @@ paths: ["server/**"]
   (`NimbusJwtDecoder.withJwkSource(...)`, §10.4) Boot's `issuer-uri` and `audiences` no longer apply and the default
   validator checks only timestamps, so set `JwtValidators.createDefaultWithIssuer(issuer)` plus a `JwtClaimValidator`
   for `aud` ∋ `<server>-api` on the decoder, and map an `AuthenticationServiceException` caused by the key source's
-  rate limit to 401 (any other key-fetch failure → 503).
+  rate limit to 401 only while the server holds usable keys (last successful fetch within the outage tolerance);
+  otherwise, and for any other key-fetch failure, 503.
 - Roles: `resource_access.<server>-api.roles` → authorities. Every endpoint needs a token except `/v1/ping` and the
-  actuator health endpoints; 401 for a bad or missing token, 403 for a missing role.
+  actuator health endpoints; 401 for a bad or missing token or one without the audience, 403 for a token for this
+  server without the role an endpoint requires. Every user holds `<server>-user` through the realm's default roles.
 - **Revocation gap:** short access-token TTLs (~5 min) + refresh tokens; denylist only if truly required.
 - Decoder resilience per §10.4.
 
