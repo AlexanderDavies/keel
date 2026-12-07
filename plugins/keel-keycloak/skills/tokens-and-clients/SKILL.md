@@ -15,9 +15,20 @@ description: Use when writing or reviewing code that checks Keycloak tokens, cal
 |-----|--------|------|
 | A server (API) | `<server>-api`, no flow enabled: it only receives tokens | None |
 | An app on the user's device | Public, its own name | Authorization Code + PKCE `S256` (`keel-keycloak:realm` §5) |
-| A service calling a server on its own behalf | Confidential, `serviceAccountsEnabled: true`, every other flow off, secret a `${NAME}` placeholder | **client credentials** |
-| A server reading users through Keycloak's admin API | Confidential, as above | client credentials; its service account holds only `realm-management`'s **`view-users`** |
+| A service calling a server on its own behalf | Confidential, `serviceAccountsEnabled: true`, every other flow off, `fullScopeAllowed: false`, secret a `${NAME}` placeholder; `defaultClientScopes` include `<server>-api` | **client credentials**; its service account holds `<server>-user` |
+| A server reading users through Keycloak's admin API | Confidential, as above; `defaultClientScopes` include **`kc-admin-api`**; a `clientScopeMappings` entry `"realm-management": [{"client": "<client>", "roles": ["view-users"]}]` | client credentials; its service account holds only `realm-management`'s **`view-users`** |
 
+- **A service account's role needs two things**: the account **holds** the role, and the role is **in the client's
+  scope**. With `fullScopeAllowed: false` a held role that is not in scope never reaches the token. For a server's
+  role, the `<server>-api` scope carries it (and the audience); for `view-users`, the `realm-management` scope mapping
+  above does. The grant itself is a user entry `service-account-<client>` with `"serviceAccountClientId": "<client>"`
+  and `clientRoles`: the realm file holds no users, so locally it goes in `realm/<app>-users-0.json`, and other
+  environments grant it at deploy time.
+- **The admin API (Keycloak 26.8) also needs its audience**, which only the `kc-admin-api` scope adds: tested, a
+  token with `view-users` in scope but without that audience gets **401**, and one with the audience but without
+  `view-users` in scope gets **403**. Its admin client is the one client that takes `kc-admin-api`. In the realm
+  file, keep `kc-admin-api` in the `clientScopes` array (an export carries it): a client that names it while the
+  array lacks it loses it at import, with only a warning in the log.
 - **Each caller has its own client**: never share a client or a secret between two services, so one can be revoked
   without the other, and the events say who called.
 - **The narrowest role**: a service account gets the one role of the target server it needs, nothing realm-wide.
