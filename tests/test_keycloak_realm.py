@@ -128,6 +128,16 @@ class RealmCheckTest(unittest.TestCase):
                                text=True).stdout
         self.assertEqual(once, twice)
 
+    def test_missing_realm_file_fails(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        (empty / f"{APP}-users-0.json").write_text('{"users": []}')
+        for d in (self.tmp / "nope", empty):
+            with self.subTest(str(d.name)):
+                r = self.check(d)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(r.stdout, f"{d}: no *-realm.json found\n")
+
     def test_usage(self):
         r = subprocess.run([sys.executable, str(CHECK)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
