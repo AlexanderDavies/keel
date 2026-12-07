@@ -390,14 +390,15 @@ class SpringBootTests(unittest.TestCase):
         files = sorted(p.name for p in KEYCLOAK_FIXTURE.rglob("*") if p.is_file())
         for name in ("build.gradle", "application.yml", "CLAUDE.md", "SecurityConfig.java",
                      "GlobalExceptionHandler.java", "KeycloakWiringIntegrationTest.java", "TestTokens.java",
-                     "PingIntegrationTest.java", "realm-additions.json", "users-additions.json",
+                     "PingIntegrationTest.java", "realm-additions.json",
                      "RealmKeys.java", "RealmKeysTest.java"):
             self.assertIn(name, files)
         for name in files:
             self.assertIn(name, text, name)
         for needle in ("keel wiring record", "ports.<iam>.keycloak", "app_name", "stacks.<iam>.image",
                        "tests/fixtures/wire-keycloak/", "realm-check.py", "jwt.getSubject()",
-                       "quay.io/keycloak/keycloak:26.8.2", "<server>-api", "<server>-user", "fullScopeAllowed"):
+                       "quay.io/keycloak/keycloak:26.8.2", "<server>-api", "<server>-user", "fullScopeAllowed",
+                       "default-roles-<app>", "127.0.0.1", "JWKSet"):
             self.assertIn(needle, text, needle)
         # Every Gradle and YAML line the skill shows appears verbatim in the fixture.
         gradle = (KEYCLOAK_FIXTURE / "api/build.gradle").read_text()
@@ -466,7 +467,8 @@ class SpringBootTests(unittest.TestCase):
         self._realm_additions_pass_the_realm_check()
 
     def _realm_additions_pass_the_realm_check(self):
-        """The skill's realm and users additions, merged into the iam skeleton, pass realm-check.py."""
+        """The skill's realm additions, merged into the iam skeleton, pass realm-check.py; the users file is untouched
+        (every user holds the server's role through `default-roles-<app>`)."""
         def render(path):
             return json.loads(path.read_text().replace("{{app_name}}", "orders"))
 
@@ -485,13 +487,17 @@ class SpringBootTests(unittest.TestCase):
         self.assertEqual(add["clientScopeMappings"]["api-api"], [{"clientScope": "api-api", "roles": ["api-user"]}])
         realm["clients"] = realm.get("clients", []) + add["clients"]
         realm["clientScopes"] = realm["clientScopes"] + add["clientScopes"]
-        realm.setdefault("roles", {}).setdefault("client", {}).update(add["roles"]["client"])
+        self.assertEqual(add["roles"]["realm"], [{"name": "default-roles-orders",
+                                                  "composites": {"client": {"api-api": ["api-user"]}}}])
+        self.assertFalse((KEYCLOAK_FIXTURE / "iam/users-additions.json").exists())
+        realm["roles"].setdefault("client", {}).update(add["roles"]["client"])
+        for extra in add["roles"]["realm"]:
+            role = next(r for r in realm["roles"]["realm"] if r["name"] == extra["name"])
+            role["composites"].setdefault("client", {}).update(extra["composites"]["client"])
+        self.assertEqual(role["composites"], {"realm": ["offline_access", "uma_authorization"],
+                                              "client": {"account": ["view-profile", "manage-account"],
+                                                         "api-api": ["api-user"]}})
         realm.setdefault("clientScopeMappings", {}).update(add["clientScopeMappings"])
-        grants = json.loads((KEYCLOAK_FIXTURE / "iam/users-additions.json").read_text())["users"]
-        self.assertEqual(grants, [{"username": "dev-user", "clientRoles": {"api-api": ["api-user"]}}])
-        for grant in grants:
-            user = next(u for u in users["users"] if u["username"] == grant["username"])
-            user.setdefault("clientRoles", {}).update(grant["clientRoles"])
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "orders-realm.json").write_text(json.dumps(realm))
             (Path(tmp) / "orders-users-0.json").write_text(json.dumps(users))

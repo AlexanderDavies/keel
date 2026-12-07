@@ -51,7 +51,8 @@ Java 25 is required; Docker is required once a component adds Testcontainers.
 
 - Sign-in goes through `../iam` (the project's Keycloak, realm `orders`). Every endpoint except `/v1/ping` and
   `/actuator/health/**` needs a token whose `aud` contains `api-api`; this server's roles are
-  `resource_access.api-api.roles` (`api-user`), as `ROLE_api-user` (`@PreAuthorize("hasRole('api-user')")`). The
+  `resource_access.api-api.roles` (`api-user`, which every user holds through `default-roles-orders`), as
+  `ROLE_api-user` (`@PreAuthorize("hasRole('api-user')")`). The
   acting user is `jwt.getSubject()`, never an email, a username or a field of the request. Locally Keycloak is
   `http://localhost:8180` (`KEYCLOAK_ISSUER_URI` and `KEYCLOAK_JWK_SET_URI` override); `../dev.sh up` starts it, and
   the app starts without it. Keys are cached and kept through an outage; when none can be had the answer is 503 with

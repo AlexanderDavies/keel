@@ -121,7 +121,10 @@ final class TestTokens {
     }
   }
 
-  /** Creates a user with {@link #PASSWORD}, holding these client roles of {@link #AUDIENCE}. */
+  /**
+   * Creates a user with {@link #PASSWORD}, holding the realm's default roles (so {@link #ROLE}, as
+   * a user who signs up does) and these client roles of {@link #AUDIENCE}.
+   */
   static String user(KeycloakContainer keycloak, String username, String... roles) {
     CredentialRepresentation password = new CredentialRepresentation();
     password.setType(CredentialRepresentation.PASSWORD);
@@ -150,6 +153,13 @@ final class TestTokens {
 
   /** A password-grant access token from {@code keycloak}. */
   static String token(KeycloakContainer keycloak, String clientId, String username) {
+    return token(issuer(keycloak), clientId, username);
+  }
+
+  /**
+   * A password-grant access token from the realm at {@code issuer}, which becomes its {@code iss}.
+   */
+  static String token(String issuer, String clientId, String username) {
     String form =
         "grant_type=password&client_id="
             + encode(clientId)
@@ -158,7 +168,7 @@ final class TestTokens {
             + "&password="
             + encode(PASSWORD);
     HttpRequest request =
-        HttpRequest.newBuilder(URI.create(issuer(keycloak) + "/protocol/openid-connect/token"))
+        HttpRequest.newBuilder(URI.create(issuer + "/protocol/openid-connect/token"))
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(form))
             .timeout(WAIT)

@@ -21,9 +21,9 @@ Read the facts from `.keel/project.json`, never guess them:
 | `<pkg>`, `<AppName>` | `base_pkg`, `AppName` | `com.example.orders`, `Orders` |
 
 If `ports.<iam>` is absent, stop and report that `<iam>` was not added through `keel add-component`: never invent its
-port. A worked example (`api` wired to `iam`, app `orders`) is in Keel's `tests/fixtures/wire-keycloak/`. Its literal
-values to substitute: `api` (in `api-api`, `api-user` and `api-other`), `orders` (the realm and its two file
-names), `8180`, the package, `OrdersApplication`, and `iam` in every `../iam`, the Gradle lines below included.
+port. A worked example (`api` wired to `iam`, app `orders`) is in Keel's `tests/fixtures/wire-keycloak/`. Substitute
+its literals: `api` (in `api-api`, `api-user`, `api-other`), `orders` (the realm, its files, `default-roles-orders`),
+`8180`, the package, `OrdersApplication`, and `iam` in every `../iam`, the Gradle lines below included.
 
 ## 1. Build (`build.gradle`)
 
@@ -41,27 +41,27 @@ In `dependencies` (versions from the Boot BOM; the Keycloak module is built for 
 `<image>` copying `../<iam>/realm/<app>-realm.json` and `<app>-users-0.json` into `/opt/keycloak/data/import/`;
 `shared()` starts one for the ordinary tests (never stopped) with a test-only `test-cli` client; `register(registry,
 keycloak)` sets both URIs; `tokenFor("dev-user")` is a real password-grant token (`dev-local-only`, from the users
-file); `client(...)` makes test clients through the admin API (password grant, `setFullScopeAllowed(false)`, default
-scopes `basic`, `roles` and, when asked, `<server>-api`); `user(...)` makes users holding the given roles.
+file); `client(...)` makes test clients through the admin API (password grant, `setFullScopeAllowed(false)`, scopes
+`basic`, `roles` and, when asked, `<server>-api`); `user(...)` makes users with the default roles and any given ones.
 
 `KeycloakWiringIntegrationTest.java` (`@SpringBootTest(RANDOM_PORT)`, its own container started in a static block,
 `app.security.clock-skew=1s`, ordered; each outage test calls an idempotent `stopKeycloak()` and uses a token taken
 in the static block, so none relies on another). A nested `@RestController` it `@Import`s answers `GET
 /v1/wiring-probe` with `jwt.getSubject()` under `@PreAuthorize("hasRole('<server>-user')")`. One method each:
 
-- a valid token → 200 with the caller's `sub`; no token → 401 envelope `UNAUTHORIZED`, `WWW-Authenticate: Bearer`;
-- a token from a client without the `<server>-api` scope (`fullScopeAllowed: false`, so the `roles` scope can't add
-  the audience) → 401; a flipped signature character → 401;
+- a user with only the default roles (they carry `<server>-user`, as after a sign-up) → 200 with the caller's `sub`;
+  no token → 401 envelope `UNAUTHORIZED`, `WWW-Authenticate: Bearer`;
+- a client without the `<server>-api` scope (`fullScopeAllowed: false`: `roles` can't add the audience), a flipped
+  signature character, or a token fetched via `127.0.0.1` (valid signature, the wrong `iss`) → 401;
 - a client with `"access.token.lifespan"` `2`: 200 at once, then 401 once expired;
-- a user holding only a test-only role `<server>-other` (mapped into the `<server>-api` scope: Keycloak adds a
-  server's audience only for a user with one of its roles) → 403 envelope `FORBIDDEN`;
+- a user without the default roles, holding only a test-only role `<server>-other` (mapped into the `<server>-api`
+  scope: Keycloak adds a server's audience only for a user with one of its roles) → 403 envelope `FORBIDDEN`;
 - a new realm key (`components().add`: `"rsa-generated"`, `"org.keycloak.keys.KeyProvider"`, priority `500`) → a
   token with the new `kid` gets 200 (at once, or once the 30 s rate-limit window opens);
 - ten tokens with forged `kid`s → each 401, never 503;
 - Keycloak stopped (`KEYCLOAK.stop()`), a token signed with a cached key → 200;
 - a fresh context (`SpringApplicationBuilder(<AppName>Application.class)`, `--server.port=0`, the stopped URIs) starts;
-  4 requests to the probe, more than the rate limit allows, each get 503, `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`;
-  its readiness is 200;
+  4 probe requests (past the rate limit) → each 503, `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; its readiness 200;
 - `/actuator/health/readiness` of the main context → `UP` with Keycloak stopped.
 
 Every wait is a 250 ms poll bounded at `Duration.ofSeconds(30)`, failing with `Missing after 30 s: ` and what was
@@ -73,17 +73,17 @@ it fails (no decoder, no 403 or 503 mapping). Keep the output.
 Merge the fixture's `iam/realm-additions.json` into `<app>-realm.json`: append the client `<server>-api` to `clients`
 (public, every flow off, `fullScopeAllowed` false: it only receives tokens, so it has no secret to export) and the
 scope `<server>-api` to `clientScopes` (an `oidc-audience-mapper` with `included.client.audience` `<server>-api`,
-access token only); add the role `<server>-user` under `roles.client.<server>-api`, and `clientScopeMappings`
-`"<server>-api": [{"clientScope": "<server>-api", "roles": ["<server>-user"]}]`. Keep `basic` and `roles` in
-`clientScopes`. Merge `iam/users-additions.json` into `<app>-users-0.json`: `dev-user` gets `"clientRoles":
-{"<server>-api": ["<server>-user"]}`. Then `python3 lib/realm-check.py realm <app>` in `../<iam>` → `realm ok`, add a
-row to `../<iam>/CLAUDE.md`'s Clients table (`<server>-api` | server | none: only receives tokens | `<server>-api`),
-and `../dev.sh down && ../dev.sh up` if it was running: `setup` gives `dev-cli` the new scope.
+access token only); add the role `<server>-user` under `roles.client.<server>-api`, `clientScopeMappings`
+`"<server>-api": [{"clientScope": "<server>-api", "roles": ["<server>-user"]}]`, and `"<server>-api":
+["<server>-user"]` to `composites.client` of `default-roles-<app>` in `roles.realm`, so every user (signed up or in
+the users file, which stays unchanged) can call the server. Keep `basic` and `roles` in `clientScopes`. Then `python3
+lib/realm-check.py realm <app>` in `../<iam>` → `realm ok`, add a row to `../<iam>/CLAUDE.md`'s Clients table
+(`<server>-api` | server | none: only receives tokens | `<server>-api`), and `../dev.sh down && ../dev.sh up` if it
+was running: `setup` gives `dev-cli` the new scope.
 
 ## 4. `application.yml`
 
-Under `spring:` (after `threads:`), and `app.security` at the end. Nothing joins the readiness group: an outage
-must not pull instances while cached keys still work.
+Under `spring:` (after `threads:`), and `app.security` at the end. Nothing joins the readiness group.
 
 ```yaml
   # Sign-in (../iam, keel-keycloak): tokens are checked locally against the realm's published keys.
@@ -110,16 +110,16 @@ app:
   `NimbusJwtDecoder.withJwkSource(JWKSourceBuilder.create(url, keys).cache(300_000, 5_000).rateLimited(30_000)
   .outageTolerant(RealmKeys.OUTAGE_TOLERANCE_MS).build())`, refresh-ahead by default. `RealmKeys.java` (a bean,
   `RealmKeysTest.java` moves a `Clock`) fetches via `new DefaultResourceRetriever(1000, 2000, 512 * 1024)`; keys are
-  `usable()` while the last successful fetch is within `OUTAGE_TOLERANCE_MS = 3_600_000`. Validators (Boot's own no
-  longer apply): `JwtValidators.createDefaultWithIssuer(issuer)`, `JwtTimestampValidator(clockSkew)`, `aud` ∋ audience.
+  `usable()` while the last fetch whose body parses as a `JWKSet` (not just any 200) is within `OUTAGE_TOLERANCE_MS =
+  3_600_000`. Validators (Boot's own no longer apply): `JwtValidators.createDefaultWithIssuer(issuer)`,
+  `JwtTimestampValidator(clockSkew)`, `aud` ∋ audience.
 - Roles: `resource_access.<server>-api.roles` → `ROLE_<role>`, principal `sub`; no other client's roles.
 - 401 and 403 write the envelope after `BearerTokenAuthenticationEntryPoint` / `BearerTokenAccessDeniedHandler` set
   the status and `WWW-Authenticate`; the message never says which check failed.
 - A failure handler on `BearerTokenAuthenticationFilter`, set through `oauth2ResourceServer(o ->
   o.withObjectPostProcessor(...))`: an `AuthenticationServiceException` (keys could not be fetched) → 503,
-  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; but while keys are `usable()` and its cause chain holds Nimbus'
-  `RateLimitReachedException` (an unknown, likely forged `kid`) → 401. With no usable keys its refusals are the
-  outage (503), never a 401 for valid tokens. Without the handler Spring answers 500.
+  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; only while keys are `usable()` does one whose cause chain holds Nimbus'
+  `RateLimitReachedException` (an unknown, likely forged `kid`) get 401. Without the handler Spring answers 500.
 
 `GlobalExceptionHandler.java` gains `@ExceptionHandler(AccessDeniedException.class)` → 403 `FORBIDDEN`: otherwise its
 catch-all turns a `@PreAuthorize` denial into a 500. Green: the wiring test passes.

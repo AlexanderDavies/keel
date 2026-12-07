@@ -48,7 +48,19 @@
           "clientRole": true
         }
       ]
-    }
+    },
+    "realm": [
+      {
+        "name": "default-roles-orders",
+        "composites": {
+          "client": {
+            "api-api": [
+              "api-user"
+            ]
+          }
+        }
+      }
+    ]
   },
   "clientScopeMappings": {
     "api-api": [

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Eval fixture: keel-core's `orders` project (`base` mode, Spring Boot in `api/`) plus a keel-keycloak component in
 # `iam/`. api is recorded as iam's client (`shared.iam: [api]`) and carries the files wire-keycloak writes, and iam's
-# realm and users files carry its additions (both from tests/fixtures/wire-keycloak, applied as
+# realm file carries its additions (both from tests/fixtures/wire-keycloak, applied as
 # tests/test_keycloak_e2e.py applies them), committed on `main`.
 #
 # Usage: iam-project.sh <mode>
@@ -34,7 +34,7 @@ commit "feat: add iam component"
 keel wiring record api --to iam --root .
 commit "feat: sign in api with iam"
 
-# wire-keycloak's files on api with this project's ports, its realm and users additions merged into iam's files, and
+# wire-keycloak's files on api with this project's ports, its realm additions merged into iam's realm file, and
 # its note in api/CLAUDE.md.
 python3 - "$plugins/../tests/fixtures/wire-keycloak" <<'PY'
 import json, sys
@@ -59,19 +59,16 @@ for src in sorted(p for p in api_fixture.rglob("*") if p.is_file() and p.name !=
     dest.write_text(text)
 
 realm_path = Path("iam/realm/orders-realm.json")
-users_path = Path("iam/realm/orders-users-0.json")
 realm = json.loads(realm_path.read_text())
-users = json.loads(users_path.read_text())
 add = json.loads((fixture / "iam/realm-additions.json").read_text())
 realm["clients"] = realm.get("clients", []) + add["clients"]
 realm["clientScopes"] = realm["clientScopes"] + add["clientScopes"]
-realm.setdefault("roles", {}).setdefault("client", {}).update(add["roles"]["client"])
+realm["roles"].setdefault("client", {}).update(add["roles"]["client"])
+for extra in add["roles"]["realm"]:
+    role = next(r for r in realm["roles"]["realm"] if r["name"] == extra["name"])
+    role["composites"].setdefault("client", {}).update(extra["composites"]["client"])
 realm.setdefault("clientScopeMappings", {}).update(add["clientScopeMappings"])
-for grant in json.loads((fixture / "iam/users-additions.json").read_text())["users"]:
-    user = next(u for u in users["users"] if u["username"] == grant["username"])
-    user.setdefault("clientRoles", {}).update(grant["clientRoles"])
 realm_path.write_text(json.dumps(realm, indent=2) + "\n")
-users_path.write_text(json.dumps(users, indent=2) + "\n")
 
 table = Path("iam/CLAUDE.md")
 table.write_text(once(table.read_text(), "|--------|-----------------------------|------|----------------------------------|\n| | | | |",
