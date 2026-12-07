@@ -9,6 +9,7 @@ several components of one stack (two databases, two servers), each in its own fo
 | Postgres | `db` | `keel-postgres@keel` | `/keel-postgres:scaffold` |
 | OpenTelemetry (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 | Kafka (shared) | `kafka` | `keel-kafka@keel` | `/keel-kafka:scaffold` |
+| Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |
 
 ## Steps
 
@@ -54,6 +55,13 @@ several components of one stack (two databases, two servers), each in its own fo
    Kafka receiver (`kafka_metrics`) and two alerts in `obs/grafana/alerting/infra.yaml` (consumer lag, dead letters),
    each linking a runbook in `kafka/runbooks/`.
 
+   `iam` is shared in the same way. Adding it asks the same first question for its clients (servers; a server client
+   runs `keel-spring-boot:wire-keycloak`), and a second, **Send telemetry to `obs`** or **Not now**, when `obs`
+   exists; adding a server while `iam` exists asks **Sign in with `iam`** or **Not now**. `iam` reports to `obs` like
+   `kafka`: a Collector receiver scraping Keycloak's metrics and two alerts in `obs/grafana/alerting/infra.yaml`
+   (failed sign-ins, account lockouts), each linking a runbook in `iam/runbooks/`. A wired server is secure by
+   default: every endpoint but `/v1/ping` and health needs a valid token for its own audience, `<server>-api`.
+
 ## Ports
 
 Each component records its host ports in `.keel/project.json` under `ports`. The first Spring Boot component gets
@@ -80,6 +88,33 @@ otherwise. Every volume path of the broker and registry images is mounted (a nam
 `dev.sh down` leaves no anonymous volume. The CI job checks `topics.sh` and then each schema against its history at
 the comparison base (the PR base, or the push's `before`, or else the merge-base with `origin/<default branch>`; with
 none, it skips with a notice).
+
+## What `iam` runs
+
+| Port | Default | Published on |
+|------|---------|--------------|
+| Keycloak (HTTP) | 8180 | 127.0.0.1 |
+| Management (health, metrics) | 9180 | 127.0.0.1 |
+
+Keycloak (`quay.io/keycloak/keycloak`, pinned exactly) as `start-dev --import-realm`, plain HTTP and a local-only admin
+login: local development only. The realm is code: `iam/realm/<app>-realm.json` is the only copy, project-owned, and
+Keycloak imports it on every start and keeps nothing (its data is on tmpfs, so `dev.sh down` leaves no volume).
+A change to the realm file loads on the next `dev.sh down` then `up`; there is no apply-without-restart. Test users live
+only in `iam/realm/<app>-users-0.json` (local-only passwords). The realm file holds no users but the service-account
+users of the project's clients, whose role grants are client configuration. Client secrets are `${NAME}` placeholders
+filled from `iam/.env`: `dev.sh up` copies `.env.example` to `.env` when `.env` is missing and never overwrites it, so
+a placeholder added to `.env.example` later is not copied, and `up` fails pointing at `.env.example`. On every `up`, a
+one-shot `setup` creates the local-only `dev-cli` client (never in the realm file), which gets every server's
+audience, so one `curl` token works against every wired server. `iam/lib/realm-check.py` (Keel-owned) fails a realm
+with a wildcard redirect URI, implicit or password grants on a project client, a public client without PKCE,
+a literal secret, long token lifetimes, reusable refresh tokens, no brute-force protection, or users in the realm
+file; `iam/lib/export-realm.sh` writes console changes back through the admin API (normalised: no built-in clients,
+`dev-cli`, secrets or ordinary users, and checked). The CI job runs the check, then starts Keycloak with the realm.
+Production needs HTTPS, an explicit hostname, its own database and more than one node (the component README says so).
+
+Wiring a server adds its client `<server>-api` (public, every flow off, no secret), a scope of the same name that adds
+the audience, and the role `<server>-user` to the realm, and a test user holding it. Keycloak adds a server's audience
+only for users holding one of its roles, so a signed-in user with no role on a server gets 401 there, not 403.
 
 ## What `obs` runs
 
@@ -131,6 +166,15 @@ Kafka, in `<folder>` (default `kafka`):
 | `<folder>/CLAUDE.md` | Keel block `kafka` + project-owned notes |
 | `.claude/rules/<folder>/kafka.md` | Keel block `kafka-rules`: loads on `<folder>/**` and lists the `keel-kafka` skills to load |
 
+Keycloak, in `<folder>` (default `iam`):
+
+| Path | Owner after creation |
+|------|----------------------|
+| `<folder>/docker-compose.yml` (Keycloak, `setup`, `ready`), `.env.example`, `realm/` (realm and users files), `runbooks/`, `README.md` | Project |
+| `<folder>/lib/realm-check.py`, `<folder>/lib/export-realm.sh` | Keel (one block over each whole file; refreshed by `keel upgrade`) |
+| `<folder>/CLAUDE.md` | Keel block `keycloak` + project-owned notes |
+| `.claude/rules/<folder>/keycloak.md` | Keel block `keycloak-rules`: loads on `<folder>/**` and lists the `keel-keycloak` skills to load |
+
 All stacks also add:
 
 | Path | Owner after creation |
@@ -145,7 +189,7 @@ All stacks also add:
 
 A project made before components could be renamed keeps `server/`, and nothing asks it anything. When it adds a
 component, Keel first records the existing components' stack facts and ports (no file changes), so the wiring
-question and port allocation see the server. Nothing is asked until the project adds `obs` or `kafka`, and `keel upgrade` only
+question and port allocation see the server. Nothing is asked until the project adds `obs`, `kafka` or `iam`, and `keel upgrade` only
 changes Keel-owned blocks.
 
 ## Customising

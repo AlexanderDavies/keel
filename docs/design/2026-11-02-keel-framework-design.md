@@ -281,7 +281,7 @@ an Amendment (slice) or a spec edit (quick lane); the router reports the current
 | 0 Spike | Throwaway plugin + sample repo; `InstructionsLoaded` logging | Report: do path skills load in subagents; does the SDD controller use a named agent when told; hook digest visible in subagents |
 | 1 Walking skeleton | `~/Workspace/keel` git repo + marketplace; README + getting-started, workflow, adding-a-component, releasing-and-upgrading guides + `help` skill; `keel-core` (router, new-project, add-component, change-spec, plan-inputs, quick-change, spec-review, definition-of-done, `keel-specs`, guard + Stop hooks; session memory: `keel checkpoint`, restore, edit counter, `checkpoint` skill); `keel-spring-boot` (guide → skills, agents, digest hook, component assets); sample project | On the sample project: product design → add server → one slice end to end and one quick change, each with guidance verified by logs and gates green; a fresh session following only `getting-started.md` reproduces the setup; a session ended mid-slice resumes from `.keel/memory` in a new session |
 | 2 iOS | `keel-ios` | Sample project adds `app/`; one slice + one quick change |
-| 3 Data & infra | `keel-postgres`, `keel-kafka`, `keel-keycloak`, `keel-otel` (part 1 done: component foundation and `keel-postgres`; part 2 done: `keel-otel` and shared wiring; part 3 done: `keel-kafka`; Keycloak still to come) | Each scaffolds its folder and guides edits in it |
+| 3 Data & infra | `keel-postgres`, `keel-kafka`, `keel-keycloak`, `keel-otel` (part 1 done: component foundation and `keel-postgres`; part 2 done: `keel-otel` and shared wiring; part 3 done: `keel-kafka`; part 4 done: `keel-keycloak`) | Each scaffolds its folder and guides edits in it |
 | 4 Authoring | `adding-a-stack.md` + template plugin + trigger-eval harness | A new stack plugin built from the guide passes validate + evals |
 | 5 Retire Templates | Templates README points to Keel | — |
 
@@ -315,6 +315,11 @@ listed in the changelog.
 | Continuous profiling | Profiles (for example Pyroscope) alongside traces, metrics and logs in the local `obs` backend | Only when a product needs it; builds on the keel-otel Collector and LGTM (Slice 3 part 2 design) |
 | Probe host ports when adding a component | `keel add-component` skips ports already in use on the machine (another Keel project's `obs` or database), not only those recorded in this project | `allocate_ports` in `keel_scaffold.py` checks this project's `ports` only, so two projects on one machine get the same defaults; probing makes scaffold tests machine-dependent, so it needs an injectable probe |
 | A Kafka web UI | A browser view of topics, messages, consumer groups and schemas for the local broker | Only when wanted; builds on the keel-kafka broker and registry (Slice 3 part 3 design) |
+| Other sign-in providers | Sign-in through Google, Apple and similar providers in the local realm | Only when a product needs it; builds on the keel-keycloak realm (Slice 3 part 4 design) |
+| Login and email theming | A branded login page and emails in the local realm | Only when a product needs it; builds on the keel-keycloak realm |
+| Custom Keycloak extensions | Keycloak extensions (SPIs) loaded into the local Keycloak | Only when a product needs one; the keel-keycloak compose file is the place |
+| Several `iam` components | More than one Keycloak component in one project | Only when a product needs it; `keel suggest-component` and the shared record already allow several folders |
+| Applying the realm without a restart | A realm edit reaches the running Keycloak without `dev.sh down` and `up` | Only when restarts hurt; approach B in the Slice 3 part 4 design |
 | Production Collector deployment | The Collector deployed beyond local compose (sizing, TLS, authentication, a production backend) | Only when a product ships; `obs/collector.yaml` swaps the backend by `exporters` alone |
 
 ## Open risks
