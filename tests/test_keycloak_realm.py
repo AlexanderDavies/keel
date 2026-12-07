@@ -31,6 +31,9 @@ RULES = {
     "no-brute-force": ("orders", "bruteForceProtected is not true"),
     "ssl-none": ("orders", "sslRequired is none"),
     "users-in-realm": ("orders", "users in the realm file"),
+    "service-account-credentials": ("orders", "users in the realm file"),
+    "service-account-email": ("orders", "users in the realm file"),
+    "service-account-and-person": ("orders", "users in the realm file"),
     "full-scope": ("orders-web", "fullScopeAllowed is not false"),
     "no-roles-scope": ("orders", "clientScopes lacks roles"),
     "master-realm": ("master", "realm is master"),
@@ -93,6 +96,34 @@ class RealmCheckTest(unittest.TestCase):
         r = self.check(self.realm_dir("good", users="users-bad"))
         self.assertEqual(r.returncode, 1)
         self.assertIn(f"{APP}-users-0.json: u: password is not marked local-only\n", r.stdout)
+
+    def test_service_account_users_allowed_in_realm(self):
+        # A service account's role grant is client configuration: production imports only the realm file.
+        r = self.check(self.realm_dir("service-account-ok"))
+        self.assertEqual((r.returncode, r.stdout), (0, "realm ok: 2 clients\n"), r.stdout + r.stderr)
+
+    def test_normalise_keeps_service_account_grants(self):
+        src = FIXTURES / "export-service-account.json"
+        r = subprocess.run([sys.executable, str(CHECK), "--normalise", str(src)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["users"], [{"username": "service-account-orders-api", "enabled": True,
+                                         "serviceAccountClientId": "orders-api",
+                                         "realmRoles": ["default-roles-orders"],
+                                         "clientRoles": {"realm-management": ["view-users"],
+                                                         "orders-api": ["orders-user"]}}])
+        self.assertEqual(out["clientScopeMappings"],
+                         {"realm-management": [{"client": "orders-api", "roles": ["view-users"]}]})
+        self.assertNotIn("realm-management", out["roles"]["client"])
+        d = self.tmp / "sa-after"
+        d.mkdir()
+        (d / f"{APP}-realm.json").write_text(r.stdout)
+        c = self.check(d)
+        self.assertEqual((c.returncode, c.stdout), (0, "realm ok: 2 clients\n"), c.stdout)
+        f = self.tmp / "sa-once.json"
+        f.write_text(r.stdout)
+        twice = subprocess.run([sys.executable, str(CHECK), "--normalise", str(f)], capture_output=True, text=True)
+        self.assertEqual(r.stdout, twice.stdout)
 
     def test_normalise_round_trip(self):
         src = FIXTURES / "export.json"

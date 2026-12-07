@@ -6,7 +6,7 @@
 #
 # Exports the running realm through Keycloak's admin API (kcadm.sh, run inside <container> with the bootstrap admin
 # from its environment), rewrites realm/<app>-realm.json through `realm-check.py --normalise` (no built-in clients,
-# dev-cli, users or secrets), then runs the realm check. It never writes the users file.
+# dev-cli, users other than clients' service accounts, or secrets), then runs the realm check. It never writes the users file.
 # The export is the admin API's partial export, not `kc.sh export`: the dev server holds its database open.
 #
 # bash 3.2 compatible (macOS).

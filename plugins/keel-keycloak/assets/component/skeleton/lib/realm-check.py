@@ -6,8 +6,9 @@
 #       Check every *-realm.json and *-users-*.json in <realm dir>. One line per problem,
 #       "<file>: <client, user or realm>: <rule>"; exit 1 if any, else "realm ok: <n> clients" and exit 0.
 #   python3 lib/realm-check.py --normalise <realm file>
-#       Print the realm file as the project keeps it: without Keycloak's built-in clients, dev-cli, users and
-#       anything that refers to them, and with each client secret turned into ${<CLIENT_ID_UPPER_SNAKE>_SECRET}.
+#       Print the realm file as the project keeps it: without Keycloak's built-in clients, dev-cli, users (except
+#       the service-account users of kept clients, which carry their role grants) and anything that refers to them,
+#       and with each client secret turned into ${<CLIENT_ID_UPPER_SNAKE>_SECRET}.
 #       export-realm.sh uses it.
 
 import glob
@@ -62,6 +63,15 @@ def client_problems(client):
     return found
 
 
+def is_service_account(user):
+    """A client's service-account user: client configuration, allowed in the realm file (no password, no email)."""
+    return (isinstance(user, dict) and bool(user.get("serviceAccountClientId"))
+            and "credentials" not in user and "email" not in user)
+
+
+SERVICE_ACCOUNT_KEYS = ("username", "enabled", "serviceAccountClientId", "realmRoles", "clientRoles")
+
+
 def check_realm_file(path, app):
     realm = load(path)
     who = realm.get("realm", "(unnamed)")
@@ -78,7 +88,8 @@ def check_realm_file(path, app):
         found.append((who, "revokeRefreshToken is not true"))
     if realm.get("accessTokenLifespan", 300) > MAX_ACCESS_TOKEN_SECONDS:
         found.append((who, "accessTokenLifespan above %d" % MAX_ACCESS_TOKEN_SECONDS))
-    if "users" in realm:
+    if any(not is_service_account(u) for u in realm.get("users") or []) or (
+            "users" in realm and not isinstance(realm["users"], list)):
         found.append((who, "users in the realm file"))
     if "clientScopes" in realm:
         have = [s.get("name") for s in realm["clientScopes"]]
@@ -127,8 +138,11 @@ def secret_placeholder(client_id):
 def normalise(realm):
     dropped = set(BUILT_IN_CLIENTS) | {DEV_CLIENT}
     realm = dict(realm)
-    for key in ("users", "federatedUsers"):
-        realm.pop(key, None)
+    realm.pop("federatedUsers", None)
+    accounts = [{k: u[k] for k in SERVICE_ACCOUNT_KEYS if k in u} for u in realm.pop("users", None) or []
+                if u.get("serviceAccountClientId") and u["serviceAccountClientId"] not in dropped]
+    if accounts:
+        realm["users"] = accounts
     kept = []
     for client in realm.get("clients") or []:
         if client.get("clientId") in dropped:
@@ -143,7 +157,14 @@ def normalise(realm):
         roles["client"] = {k: v for k, v in roles["client"].items() if k not in dropped}
         realm["roles"] = roles
     if isinstance(realm.get("clientScopeMappings"), dict):
-        realm["clientScopeMappings"] = {k: v for k, v in realm["clientScopeMappings"].items() if k not in dropped}
+        # Keyed by the client whose roles are mapped; each entry names the client or scope that receives them. Keep
+        # an entry (even under a built-in such as realm-management) unless the receiving client is dropped.
+        mappings = {}
+        for owner, entries in realm["clientScopeMappings"].items():
+            kept_entries = [e for e in entries or [] if not (isinstance(e, dict) and e.get("client") in dropped)]
+            if kept_entries and owner != DEV_CLIENT:
+                mappings[owner] = kept_entries
+        realm["clientScopeMappings"] = mappings
     return realm
 
 

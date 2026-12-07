@@ -85,7 +85,7 @@ Important. Then every practice; name the rule each finding breaks (skill and sec
 |---|----------|----------|
 | 1 | Realm as code | `realm/<app>-realm.json` the only copy, imported on every start; console changes exported back with `lib/export-realm.sh`, the export diff trimmed to what was meant |
 | 2 | One realm | Named `<app>`, never `master` for app users; admin console and login local only |
-| 3 | Test users | Only in `realm/<app>-users-0.json`, passwords marked local-only; no `users` in the realm file; no real people |
+| 3 | Test users | Only in `realm/<app>-users-0.json`, passwords marked local-only; the realm file's only users are service accounts (`serviceAccountClientId`, no password or email); no real people |
 | 4 | No literal secrets | Every `secret` a `${NAME}` placeholder, with its `.env.example` value and a `${NAME:?}` compose line |
 | 5 | PKCE, no risky grants | Apps on the device: public, Authorization Code, PKCE `S256`; no implicit or password grant in the file; exact redirect URIs and web origins; `fullScopeAllowed: false` on every client with a flow |
 | 6 | One audience per server | Server client `<server>-api` with no flow; client scope `<server>-api` with its audience mapper; the server requires `aud` ∋ `<server>-api` and rejects other audiences |

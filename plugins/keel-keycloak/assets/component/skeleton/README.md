@@ -51,7 +51,8 @@ and changes made in the admin console are gone after `../dev.sh down`.
   bash lib/export-realm.sh $(docker compose ps -q keycloak)
   ```
 
-  The export drops users, Keycloak's built-in clients and `dev-cli`, turns client secrets back into `${NAME}`
+  The export drops users (except clients' service-account users, which carry their role grants), Keycloak's
+  built-in clients and `dev-cli`, turns client secrets back into `${NAME}`
   placeholders, and runs the realm check. Review the diff before committing it.
 
 A client secret in the realm is a `${NAME}` placeholder. Its local value goes in `.env.example` (and `.env`), and
