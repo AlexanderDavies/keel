@@ -427,14 +427,16 @@ class SpringBootTests(unittest.TestCase):
                        "AuthenticationServiceException", "BearerTokenAuthenticationEntryPoint",
                        "withObjectPostProcessor", "BearerTokenAuthenticationFilter", "RETRY_AFTER",
                        "DEPENDENCY_UNAVAILABLE", '"/v1/ping"', '"/actuator/health/**"',
-                       "anyRequest().authenticated()", '"resource_access"'):
+                       "anyRequest().authenticated()", '"resource_access"',
+                       "rateLimited(ex) && keys.loaded()"):
             self.assertIn(re.sub(r"\s+", "", needle), config, needle)
         test = next(KEYCLOAK_FIXTURE.rglob("KeycloakWiringIntegrationTest.java")).read_text()
         self.assertGreaterEqual(len(re.findall(r"(?m)^\s*@Test\s*$", test)), 8)
         for needle in ("isUnauthorized()", "isForbidden()", "isEqualTo(503)", "Retry-After",
                        "DEPENDENCY_UNAVAILABLE", '"access.token.lifespan"',
                        "app.security.clock-skew=1s", '"rsa-generated"', '"org.keycloak.keys.KeyProvider"',
-                       "/actuator/health/readiness", "KEYCLOAK.stop()", "SpringApplicationBuilder"):
+                       "/actuator/health/readiness", "KEYCLOAK.stop()", "SpringApplicationBuilder",
+                       "stopKeycloak();", "connectTimeout(WAIT)", ".timeout(WAIT)"):
             self.assertIn(needle, test, needle)
         # Every wait is bounded at 30 s and names what was missing.
         self.assertNotRegex(test, r"Duration\.ofSeconds\((?!30\))\d+\)|\b(?!30\b)\d+, TimeUnit\.SECONDS")
@@ -442,7 +444,7 @@ class SpringBootTests(unittest.TestCase):
         tokens = next(KEYCLOAK_FIXTURE.rglob("TestTokens.java")).read_text()
         for needle in ('"quay.io/keycloak/keycloak:26.8.2"', '"../iam/realm/orders-realm.json"',
                        '"../iam/realm/orders-users-0.json"', "static String tokenFor(",
-                       "setFullScopeAllowed(false)"):
+                       "setFullScopeAllowed(false)", "connectTimeout(WAIT)", ".timeout(WAIT)"):
             self.assertIn(needle, tokens, needle)
         ping = next(KEYCLOAK_FIXTURE.rglob("PingIntegrationTest.java")).read_text()
         self.assertIn("TestTokens.tokenFor(", ping)
