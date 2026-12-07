@@ -165,8 +165,8 @@ class KeycloakComponentTests(unittest.TestCase):
         check = job.index("python3 lib/realm-check.py realm {{app_name}}")
         env = job.index("cp -n .env.example .env")
         up = job.index("docker compose up -d --wait keycloak")
-        self.assertLess(check, env)
-        self.assertLess(env, up)
+        self.assertLess(env, check)  # so logs and `down -v` work when the check fails
+        self.assertLess(check, up)
         self.assertRegex(job, r"if: failure\(\)\n\s+working-directory: \{\{component\}\}\n\s+run: docker compose "
                               r"logs --tail 50")
         self.assertRegex(job, r"if: always\(\)\n\s+working-directory: \{\{component\}\}\n\s+run: docker compose "

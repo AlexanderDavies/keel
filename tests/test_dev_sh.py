@@ -75,6 +75,29 @@ class DevShTest(unittest.TestCase):
             self.assertEqual(r.returncode, 3, (shell, r.stderr))
             self.assertIn("logs of: --no-color --tail 50 setup\n", r.stderr, shell)
 
+    def test_every_command_gives_a_fresh_clone_its_env(self):
+        # A compose file that reads `${NAME:?}` from `.env` fails without it: the fake docker fails likewise.
+        script = self.bin / "docker"
+        script.write_text('#!/bin/sh\n[ -f "$(dirname "$3")/.env" ] || { echo "no .env" >&2; exit 1; }\n')
+        script.chmod(0o755)
+        self.add_component("iam", compose=True)
+        (self.root / "iam/.env.example").write_text("A=1\n")
+        for shell in SHELLS:
+            for cmd in ("down", "status", "up"):
+                (self.root / "iam/.env").unlink() if (self.root / "iam/.env").exists() else None
+                r = self.run_dev(shell, cmd)
+                self.assertEqual(r.returncode, 0, (shell, cmd, r.stderr))
+                self.assertEqual((self.root / "iam/.env").read_text(), "A=1\n", (shell, cmd))
+
+    def test_env_example_without_compose_file_is_not_copied(self):
+        self.fake_docker(0)
+        self.add_component("api", compose=False)
+        (self.root / "api/.env.example").write_text("A=1\n")
+        for shell in SHELLS:
+            for cmd in ("up", "down", "status"):
+                self.assertEqual(self.run_dev(shell, cmd).returncode, 0, (shell, cmd))
+                self.assertFalse((self.root / "api/.env").exists(), (shell, cmd))
+
     def test_missing_compose_file_is_skipped(self):
         self.fake_docker(1)
         self.add_component("api", compose=False)

@@ -43,9 +43,10 @@
 - `iam` is a shared component like `kafka`: adding a server while `iam` exists asks Sign in with `iam` / Not now, and
   adding `iam` asks the clients question and Send telemetry to `obs` / Not now (records nothing); `record iam --to obs`
   and `record obs --to iam` give the same result. Joining `iam` loads `keel-spring-boot:wire-keycloak`.
-- `dev.sh up` copies a component's `.env.example` to `.env` when `.env` is missing; it never overwrites one. A
-  placeholder added to `.env.example` later is not copied into an existing `.env`: `up` fails pointing at
-  `.env.example`. Existing projects get it with `keel upgrade`.
+- `dev.sh` (`up`, `down` and `status`) copies a component's `.env.example` to `.env` when the component has a
+  compose file and no `.env`, so `down` works on a fresh clone; it never overwrites one. A placeholder added to
+  `.env.example` later is not copied into an existing `.env`: `up` fails pointing at `.env.example`. Existing
+  projects get it with `keel upgrade`.
 - Existing projects are asked nothing until they add `iam`.
 - The contract template's audience changed from `<app>-api` to `<server>-api`: each wired server accepts only its own
   audience. The `resilience` and `testing` skills describe the wired decoder and the Keycloak test container.
@@ -131,7 +132,7 @@
   `realm/<app>-users-0.json` (`dev-user` has first and last names, which Keycloak 26.8 needs for the password grant).
   The realm file may hold service-account users (no credentials, no email) so client role grants reach production,
   where only the realm file is imported. Secrets are `${NAME}` placeholders filled from `.env` (copied from
-  `.env.example` by `dev.sh up`). A one-shot `setup` creates the local-only `dev-cli` client on every `up`.
+  `.env.example` by `dev.sh`; the CI job copies it before the realm check). A one-shot `setup` creates the local-only `dev-cli` client on every `up`.
 - `lib/realm-check.py` (CI and local) fails wildcard redirects, implicit and password grants, public clients without
   PKCE, literal secrets, long tokens, reusable refresh tokens, brute-force protection off, `master`, ordinary users in
   the realm file, and clients with a flow and a full scope.
