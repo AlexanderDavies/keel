@@ -1,0 +1,68 @@
+- orgId: 1
+  name: keycloak-{{component}}
+  folder: {{app_name}}
+  interval: 1m
+  rules:
+    - uid: {{component}}-failed-logins
+      title: Keycloak failed logins ({{component}})
+      condition: B
+      data:
+        - refId: A
+          relativeTimeRange: {from: 600, to: 0}
+          datasourceUid: prometheus
+          model:
+            refId: A
+            instant: true
+            # Failed sign-ins in the last 10 minutes, across all clients of the realm.
+            expr: |
+              sum(increase(keycloak_user_events_total{realm="{{app_name}}",event="login",error!=""}[10m])) > 20
+        - refId: B
+          datasourceUid: __expr__
+          model:
+            refId: B
+            type: threshold
+            expression: A
+            conditions:
+              - evaluator: {type: gt, params: [0]}
+      noDataState: OK
+      execErrState: Error
+      for: 0m
+      labels:
+        severity: ticket
+      annotations:
+        summary: "Failed sign-ins on {{app_name}} are above normal."
+        description: >-
+          More than 20 sign-in attempts failed in the last 10 minutes: a wrong-password burst, a broken client
+          or a credential-stuffing attempt.
+        runbook_url: {{component}}/runbooks/failed-logins.md
+    - uid: {{component}}-lockouts
+      title: Keycloak account lockouts ({{component}})
+      condition: B
+      data:
+        - refId: A
+          relativeTimeRange: {from: 600, to: 0}
+          datasourceUid: prometheus
+          model:
+            refId: A
+            instant: true
+            # Accounts disabled by brute-force protection in the last 10 minutes.
+            expr: |
+              sum(increase(keycloak_user_events_total{realm="{{app_name}}",event=~"user_disabled_by_.*_lockout"}[10m])) > 0
+        - refId: B
+          datasourceUid: __expr__
+          model:
+            refId: B
+            type: threshold
+            expression: A
+            conditions:
+              - evaluator: {type: gt, params: [0]}
+      noDataState: OK
+      execErrState: Error
+      for: 0m
+      labels:
+        severity: ticket
+      annotations:
+        summary: "A {{app_name}} account was locked out."
+        description: >-
+          Brute-force protection disabled at least one account in the last 10 minutes, temporarily or permanently.
+        runbook_url: {{component}}/runbooks/lockouts.md

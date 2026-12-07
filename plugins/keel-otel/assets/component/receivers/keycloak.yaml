@@ -1,0 +1,8 @@
+prometheus/{{component}}:
+  config:
+    scrape_configs:
+      - job_name: {{component}}
+        scrape_interval: 15s
+        metrics_path: /metrics
+        static_configs:
+          - targets: [host.docker.internal:{{port_keycloak_management}}]

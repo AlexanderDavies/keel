@@ -158,7 +158,8 @@ class AddComponentTests(TempDirTest):
         self.assertEqual(project["stacks"]["api"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
                                                            "otel": "keel-spring-boot:wire-otel",
-                                                           "kafka": "keel-spring-boot:wire-kafka"}})
+                                                           "kafka": "keel-spring-boot:wire-kafka",
+                                                       "keycloak": "keel-spring-boot:wire-keycloak"}})
 
     def test_server_wires_kafka(self):
         root = self.project()
@@ -718,7 +719,8 @@ class ComponentFolderTests(TempDirTest):
         self.assertEqual(project["stacks"]["server"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
                                                            "otel": "keel-spring-boot:wire-otel",
-                                                           "kafka": "keel-spring-boot:wire-kafka"}})
+                                                           "kafka": "keel-spring-boot:wire-kafka",
+                                                       "keycloak": "keel-spring-boot:wire-keycloak"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertFalse([line for line in report if "missing" in line or "needs migration" in line], report)
 
@@ -744,7 +746,8 @@ class ComponentFolderTests(TempDirTest):
         self.assertEqual(project["stacks"]["server"],
                          {"kind": "spring-boot", "wires": {"postgres": "keel-spring-boot:wire-postgres",
                                                            "otel": "keel-spring-boot:wire-otel",
-                                                           "kafka": "keel-spring-boot:wire-kafka"}})
+                                                           "kafka": "keel-spring-boot:wire-kafka",
+                                                       "keycloak": "keel-spring-boot:wire-keycloak"}})
         self.assertEqual(project["ports"]["server"], {"http": 8080})
         self.assertEqual(kc.candidates(root, "db"), [("server", "keel-spring-boot:wire-postgres")])
         kc.record_wiring(root, "db", "server")

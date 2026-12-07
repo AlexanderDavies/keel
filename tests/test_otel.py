@@ -23,6 +23,7 @@ CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
 PG_ASSETS = ROOT / "plugins" / "keel-postgres" / "assets" / "component"
 OTEL_ASSETS = ROOT / "plugins" / "keel-otel" / "assets" / "component"
 KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
+KEYCLOAK_ASSETS = ROOT / "plugins" / "keel-keycloak" / "assets" / "component"
 FIXTURE = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
 OTEL_ID = "keel-otel@keel"
 COLLECTOR_IMAGE = "otel/opentelemetry-collector-contrib:0.166.0"
@@ -200,14 +201,16 @@ class OtelComponentTests(unittest.TestCase):
 
     def test_receiver_template_matches_fixture(self):
         for name in ("receivers/postgresql.yaml", "receivers/kafka_metrics.yaml", "alerts/kafka.yaml",
+                     "receivers/keycloak.yaml", "alerts/keycloak.yaml",
                      "skeleton/grafana/alerting/infra.yaml"):
             self.assertEqual((OTEL_ASSETS / name).read_text(), (FIXTURE / name).read_text(), name)
         stack, fixture = (json.loads((path / "stack.json").read_text()) for path in (OTEL_ASSETS, FIXTURE))
         for key in ("receivers", "client_alerts", "block_files"):
             self.assertEqual(stack[key], fixture[key], key)
         self.assertEqual(stack["receivers"], {"postgres": "receivers/postgresql.yaml",
-                                              "kafka": "receivers/kafka_metrics.yaml"})
-        self.assertEqual(stack["client_alerts"], {"kafka": "alerts/kafka.yaml"})
+                                              "kafka": "receivers/kafka_metrics.yaml",
+                                              "keycloak": "receivers/keycloak.yaml"})
+        self.assertEqual(stack["client_alerts"], {"kafka": "alerts/kafka.yaml", "keycloak": "alerts/keycloak.yaml"})
         self.assertEqual(stack["block_files"], ["collector.yaml", "grafana/alerting/infra.yaml"])
         self.assertEqual((OTEL_ASSETS / "receivers/kafka_metrics.yaml").read_text(),
                          'kafka_metrics/{{component}}:\n  brokers: ["host.docker.internal:{{port_kafka_collector}}"]\n'
@@ -285,8 +288,9 @@ class OtelComponentTests(unittest.TestCase):
                             "--component", "obs", str(OTEL_ASSETS)])
         self.assertEqual(code, 0, buffer.getvalue())
         obs = self.project()["stacks"]["obs"]
-        self.assertEqual(obs["receivers"], {"postgres": "receivers/kept.yaml", "kafka": "receivers/kafka_metrics.yaml"})
-        self.assertEqual(obs["client_alerts"], {"kafka": "alerts/kafka.yaml"})
+        self.assertEqual(obs["receivers"], {"postgres": "receivers/kept.yaml", "kafka": "receivers/kafka_metrics.yaml",
+                                            "keycloak": "receivers/keycloak.yaml"})
+        self.assertEqual(obs["client_alerts"], {"kafka": "alerts/kafka.yaml", "keycloak": "alerts/keycloak.yaml"})
         self.assertEqual(obs["block_files"], ["collector.yaml"])
         self.assertEqual(obs["client_label"], "kept label")
         self.assertEqual({k: v for k, v in obs.items() if k not in ("receivers", "client_alerts", "block_files",
@@ -315,6 +319,7 @@ class OtelComponentTests(unittest.TestCase):
         self.add("orders-db", "keel-postgres@keel", PG_ASSETS)
         self.add("billing-db", "keel-postgres@keel", PG_ASSETS)
         self.add("kafka", "keel-kafka@keel", KAFKA_ASSETS)
+        self.add("iam", "keel-keycloak@keel", KEYCLOAK_ASSETS)
         self.add("obs")
         config = self.root / "obs/collector.yaml"
         self.assertNotIn("postgresql/", config.read_text())
@@ -329,6 +334,11 @@ class OtelComponentTests(unittest.TestCase):
         self.assertIn("kafka_metrics/kafka:", text)
         self.assertIn("        - postgresql/billing-db\n        - postgresql/orders-db\n        - kafka_metrics/kafka\n",
                       text)
+        self.validate(config)
+        kc.record_shared(self.root, "obs", ["iam"], OTEL_ASSETS)
+        text = config.read_text()
+        self.assertIn("prometheus/iam:", text)
+        self.assertIn("        - kafka_metrics/kafka\n        - prometheus/iam\n", text)
         self.validate(config)
 
     @unittest.skipUnless(docker_available(), "needs Docker")

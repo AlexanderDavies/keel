@@ -9,8 +9,8 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
 | Kind | Name | Purpose |
 |------|------|---------|
 | Assets | `assets/component/` | What `keel add-component` writes: `docker-compose.yml`, `collector.yaml`, Grafana dashboards and alert rules, `CLAUDE.md`, rules, CI job, `dev.sh` entry |
-| Assets | `assets/component/receivers/` | Receiver templates for infrastructure clients (Postgres, Kafka), rendered into `collector.yaml` by `keel wiring record` |
-| Assets | `assets/component/alerts/` | Alert templates for infrastructure clients (Kafka), rendered into `grafana/alerting/infra.yaml` by `keel wiring record` |
+| Assets | `assets/component/receivers/` | Receiver templates for infrastructure clients (Postgres, Kafka, Keycloak), rendered into `collector.yaml` by `keel wiring record` |
+| Assets | `assets/component/alerts/` | Alert templates for infrastructure clients (Kafka, Keycloak), rendered into `grafana/alerting/infra.yaml` by `keel wiring record` |
 | Skill | `telemetry` | Names, units and cardinality for traces, metrics and logs; context propagation; changing the Collector pipeline |
 | Skill | `dashboards-and-alerts` | Dashboards, SLOs, burn-rate alerts and runbooks as code |
 | Skill | `scaffold` | User-run (`/keel-otel:scaffold <folder>`): adds the OpenTelemetry component, commits and checkpoints |
@@ -35,6 +35,11 @@ Keel stack plugin for local OpenTelemetry in `obs/` (or another folder you choos
   1000 for 10 minutes, and any dead-letter (`.dlq`) topic receiving messages. Each links its runbook in the Kafka
   component (`<kafka folder>/runbooks/consumer-lag.md`, `dead-letters.md`). With no such client the block is
   `groups: []`.
+- A Keycloak (`iam`) client gets a `prometheus/<iam folder>` receiver scraping the realm's management port at
+  `/metrics` every 15 s, and two alerts in the same block: more than 20 failed sign-ins (`keycloak_user_events_total`,
+  `event="login"` with an error) in 10 minutes, and any account lockout (`user_disabled_by_*_lockout`) in 10
+  minutes. Each links its runbook in the Keycloak component (`<iam folder>/runbooks/failed-logins.md`,
+  `lockouts.md`).
 - Provisioned Grafana dashboards (RED per service, the Collector) and four multi-window burn-rate alerts, fast and
   slow for availability and for latency (99% of requests within 0.5 s), each linking its runbook at
   `obs/runbooks/<alert>.md`. Those `runbook_url` values are repository paths, not web links: Grafana shows them as
@@ -60,7 +65,7 @@ rewrites only the Keel blocks `otel-receivers` and `otel-pipelines` in `obs/coll
 `/keel-otel:refresh` rewrite all of the component's Keel blocks. A Spring Boot server is wired with
 `keel-spring-boot:wire-otel`; a Postgres component whose `roles.monitor` is not recorded is refused with a message
 (`keel upgrade` fills it in; the role itself exists once the development volume is recreated).
-Existing projects are asked nothing until they add `obs`. A Kafka component is a client of `obs`
+Existing projects are asked nothing until they add `obs`. A Kafka or Keycloak component is a client of `obs`
 (`keel wiring record kafka --to obs`, or the reverse order); it needs no monitor role. `keel wiring record obs --all`
 records only non-shared clients, never Kafka: when `obs` is added after Kafka, `add-component` asks
 **Send `kafka` telemetry to `obs`** / **Not now** as a separate question.
