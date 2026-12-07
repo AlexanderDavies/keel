@@ -9,6 +9,11 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
 | Kind | Name | Purpose |
 |------|------|---------|
 | Assets | `assets/component/` | What `keel add-component` writes: `docker-compose.yml`, `realm/`, `.env.example`, `lib/realm-check.py`, `lib/export-realm.sh`, runbooks, `CLAUDE.md`, rules, CI job, `dev.sh` entry |
+| Skill | `realm` | The realm as code, one realm, test users, secret placeholders, clients and scopes, token, session, login and event settings, local versus production |
+| Skill | `tokens-and-clients` | Clients and flows, one audience per server, checking tokens locally, `sub`, roles and ownership, Keycloak outages, logout and logging, tests; language-general |
+| Skill | `scaffold` | User-run (`/keel-keycloak:scaffold <folder>`): adds the Keycloak component, commits and checkpoints |
+| Skill | `refresh` | Run by `/keel-core:upgrade`: refreshes each Keycloak component's Keel blocks, `lib/realm-check.py` and `lib/export-realm.sh` |
+| Agent | `reviewer` | Stack review of a Keycloak component and the code that checks, sends or reads its tokens |
 
 ## What the assets set up
 
