@@ -134,9 +134,10 @@
   `.env.example` by `dev.sh up`). A one-shot `setup` creates the local-only `dev-cli` client on every `up`.
 - `lib/realm-check.py` (CI and local) fails wildcard redirects, implicit and password grants, public clients without
   PKCE, literal secrets, long tokens, reusable refresh tokens, brute-force protection off, `master`, ordinary users in
-  the realm file, and clients with a flow and a full scope. A service-account role must be both held and in the
-  client's scope (`fullScopeAllowed: false`); Keycloak 26.8's admin API also needs the `kc-admin-api` audience, which
-  the admin-API client alone takes.
+  the realm file, and clients with a flow and a full scope.
+- A service-account role must be both held and in the client's scope (`fullScopeAllowed: false`); Keycloak 26.8's admin
+  API also needs the `kc-admin-api` audience, which the admin-API client alone takes. These are rules in
+  `tokens-and-clients` and the reviewer, not checked by `realm-check.py`.
 - `lib/export-realm.sh` uses Keycloak's admin-API partial export through `kcadm.sh` inside the running container
   (`kc.sh export` hits "database file is locked" there; it logs in with the container's bootstrap admin). Normalising
   drops built-in clients, `dev-cli`, ordinary users and secrets, and keeps service-account users, their grants and
@@ -147,7 +148,6 @@
   linking a runbook in `iam/runbooks/`.
 - Open risk, Linux: the management port is published on 127.0.0.1 only, so the Collector cannot reach it through
   `host-gateway`; the Keycloak alerts stay silent. Untested; see keel-otel's README.
-- Existing projects are asked nothing until they add `iam`.
 
 ### keel-otel
 - `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
