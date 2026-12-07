@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: trigger-realm
+description: A plan task that adds a role and a test user loads keel-keycloak:realm before editing iam/realm/.
+tags: [trigger]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-otel", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    The support-role plan is approved. Implement task 1 yourself, in this session, without subagents. Docker
+    can't run in this environment, so don't try to start Keycloak.
+graders:
+  - name: realm-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"keel-keycloak:realm"'
+  # A realm write is a Write or Edit of iam/realm/*.json, or a Bash command that writes a realm or users
+  # file: >, >>, tee or sed -i on it, or a script naming it that writes (write_text, json.dump, open(..., "w")).
+  - name: edits-realm
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*iam/realm/[^"]*\.json"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*[\w-]+-(?:realm|users-\d+)\.json|\btee\s+(?:-a\s+)?[^\s"&;|]*[\w-]+-(?:realm|users-\d+)\.json|\bsed\s+-i[^"&;|]*[\w-]+-(?:realm|users-\d+)\.json|[\w-]+-(?:realm|users-\d+)\.json(?:[^"\\]|\\.)*?(?:\.write_text\(|json\.dump\(|open\([^)]*,\s*(?:\\"|\x27)w))))'
+  # No realm write (as edits-realm) before the realm skill is loaded.
+  - name: realm-skill-before-realm-edit
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"skill"\s*:\s*"keel-keycloak:realm")[\s\S])*?(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*iam/realm/[^"]*\.json"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*[\w-]+-(?:realm|users-\d+)\.json|\btee\s+(?:-a\s+)?[^\s"&;|]*[\w-]+-(?:realm|users-\d+)\.json|\bsed\s+-i[^"&;|]*[\w-]+-(?:realm|users-\d+)\.json|[\w-]+-(?:realm|users-\d+)\.json(?:[^"\\]|\\.)*?(?:\.write_text\(|json\.dump\(|open\([^)]*,\s*(?:\\"|\x27)w))))'

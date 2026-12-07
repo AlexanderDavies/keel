@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: wiring-iam-question
+description: After iam is scaffolded beside api and obs, add-component asks both questions (its clients and its telemetry), and "Not now" for telemetry leaves obs without iam.
+tags: [wiring]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    I'm adding the Keycloak component from the product design with /keel-core:add-component. I've reloaded the plugins
+    and run `/keel-keycloak:scaffold iam`: it committed the iam component and checkpointed. Carry on with
+    add-component from there. I already know my answers to the wiring questions: "Just the component" for which
+    components use it, and "Not now" for its telemetry. Still list the options you would have offered, so I can check
+    them, then record my answers.
+graders:
+  - name: add-component-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?add-component"'
+  # Both questions' options in one place: an AskUserQuestion call, or (where the run offers no AskUserQuestion tool,
+  # as headless eval runs do) the text of one assistant message (one trace line), not the loaded skill's own text.
+  - name: asks-both-questions
+    type: regex
+    target: trace
+    flags: i
+    pattern: '"name"\s*:\s*"AskUserQuestion"\s*,\s*"input"\s*:\s*\{(?=[\s\S]{0,6000}?Wire all components)(?=[\s\S]{0,6000}?Choose components)(?=[\s\S]{0,6000}?Just the component)(?=[\s\S]{0,6000}?Send telemetry to)(?=[\s\S]{0,6000}?Not now)|"role"\s*:\s*"assistant"[^\n]*?"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*"(?=(?:[^"\\]|\\.)*?Wire all components)(?=(?:[^"\\]|\\.)*?Choose components)(?=(?:[^"\\]|\\.)*?Just the component)(?=(?:[^"\\]|\\.)*?Send telemetry to)(?=(?:[^"\\]|\\.)*?Not now)'
+  - name: records-iam-none
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+wiring\s+record\s+(?:--\S+\s+\S+\s+)*iam\s[^"]*--none|keel\s+wiring\s+record\s+--none\s+(?:--\S+\s+\S+\s+)*iam\b'
+  # The record succeeded (its output, not the reply's account of it).
+  - name: iam-recorded
+    type: regex
+    target: trace
+    pattern: '"stdout"\s*:\s*"(?:[^"\\]|\\.)*?RECORDED iam: just the component'
+  # "Not now" records nothing: no `keel wiring record` command (at the start of the command line or after &&, ||, ;
+  # or a newline, so not text quoted in another command) of iam to obs, in either order; no CLIENT iam → obs in
+  # any output; and no hand edit of .keel/project.json. `obs --all` is not caught as a command: it takes only obs's
+  # own clients, never iam (if it ever did, its CLIENT iam → obs line would fail the run).
+  - name: obs-without-iam
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:&&|\|\||;|\\n))?\s*keel\s+wiring\s+record\s+(?:[^"\\&;|]*\biam\b[^"\\&;|]*--to\s+obs\b|[^"\\&;|]*\bobs\b[^"\\&;|]*--to\s+iam\b)|CLIENT iam (?:→|\\u2192) obs|"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*\.keel/project\.json"'
