@@ -608,10 +608,6 @@ class SharedOfSharedTests(unittest.TestCase):
         self.assertIn("`api/` keel-spring-boot@keel (spring-boot), events via `kafka/`", lines)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class IamSharedTests(unittest.TestCase):
     """The Keycloak `iam` component: wired by servers, a receiver client of obs."""
     KC = "keel-spring-boot:wire-keycloak"
@@ -678,3 +674,7 @@ class IamSharedTests(unittest.TestCase):
         lines = kc.state_lines(self.root)
         self.assertIn("`iam/` keel-keycloak@keel (keycloak), clients: api, telemetry to `obs/`", lines)
         self.assertTrue(any(line.startswith("`api/`") and line.endswith(", sign-in via `iam/`") for line in lines), lines)
+
+
+if __name__ == "__main__":
+    unittest.main()

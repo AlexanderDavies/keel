@@ -39,9 +39,9 @@ A project can hold several components of one stack (two databases, two servers),
      candidates, list them and let the user type the folder.
    - A shared folder just added (obs, kafka or iam). Its own clients are the `candidates` that are not shared folders; a
      shared folder among them is another shared component that reports to obs (kafka, iam). Three cases:
-     own clients only: the first question below; own clients and a shared folder: one `AskUserQuestion` call with
-     both questions; `candidates` lists only other shared folders (no own clients): only that question, nothing
-     else to record. The first question names and offers only the own clients: **Wire all components** (name
+     own clients only: the first question below; own clients and shared folders: one `AskUserQuestion` call with
+     the first question and the questions (one per shared folder); `candidates` lists only other shared folders (no
+     own clients): only those questions (one per shared folder), nothing else to record. The first question names and offers only the own clients: **Wire all components** (name
      them), **Choose components** (`multiSelect`, at most 4 clients; with more, the user types the folders in
      Other), **Just the component**. The second, for kafka or iam just added: **Send telemetry to `<obs>`** / **Not now**;
      for obs just added, one per shared folder among its candidates: **Send `<shared>` telemetry to `<obs>`** /
