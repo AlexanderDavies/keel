@@ -1,0 +1,1 @@
+{"component": "iam", "kind": "keycloak", "role": "shared", "source_dir": "iam", "ports": {"keycloak": 8180, "keycloak_management": 9180}, "image": "quay.io/keycloak/keycloak:26.8.2", "realm": "realm", "block_files": ["lib/realm-check.py", "lib/export-realm.sh"], "client_label": "sign-in via"}

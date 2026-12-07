@@ -13,6 +13,8 @@
     {"name": "keel-otel", "source": "./plugins/keel-otel",
      "description": "OpenTelemetry: a local Collector in front of Grafana LGTM, with dashboards and burn-rate alerts as code"},
     {"name": "keel-kafka", "source": "./plugins/keel-kafka",
-     "description": "Kafka: a local broker and Schema Registry, with topics and Avro schemas as code, checked in CI"}
+     "description": "Kafka: a local broker and Schema Registry, with topics and Avro schemas as code, checked in CI"},
+    {"name": "keel-keycloak", "source": "./plugins/keel-keycloak",
+     "description": "Keycloak: a local identity server with the realm as code, checked in CI, and dev users for local tokens"}
   ]
 }
