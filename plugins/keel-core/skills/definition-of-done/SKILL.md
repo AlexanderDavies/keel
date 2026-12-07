@@ -67,13 +67,13 @@ are `finish`. The small-change lane has no plan pins, ledger or archive.
    - `superpowers:requesting-code-review` (code), with the spec and plan paths as its DESCRIPTION and no summary of the work;
    - `keel-core:spec-reviewer` (spec);
    - the stack reviewer of each component the change touches (folder -> plugin in `.keel/project.json`, e.g. `keel-spring-boot:reviewer`,
-     `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`), and the reviewer of each shared component a touched folder is a recorded client of (`keel state`: events via `kafka/`, telemetry to
-     `obs/`) when the change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka
-     configuration for `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`. One
-     subagent per reviewer. Record one combined `stack` verdict: `approve` only when every dispatched stack reviewer
-     approved, otherwise the first non-approve verdict. With no stack reviewer to dispatch (no component touched, or its
-     plugin has no reviewer), record `stack` as `approve` and name any reviewer-less component in the code reviewer's
-     brief so that review covers it.
+     `keel-postgres:reviewer`, `keel-otel:reviewer`, `keel-kafka:reviewer`, `keel-keycloak:reviewer`), and the reviewer of each shared component a touched folder is a recorded client of (`keel state`: events via `kafka/`, telemetry to
+     `obs/`, sign-in via `iam/`) when the change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka
+     configuration for `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`;
+     security configuration, token validation or the realm file for `keel-keycloak:reviewer`. One subagent per reviewer.
+     Record one combined `stack` verdict: `approve` only when every dispatched stack reviewer approved, otherwise the
+     first non-approve verdict. With no stack reviewer to dispatch (no component touched, or its plugin has no
+     reviewer), record `stack` as `approve` and name any reviewer-less component in the code reviewer's brief so review covers it.
    Set each model by tier, per Model Selection in `superpowers:subagent-driven-development`. Record every verdict (it
    records the reviewed tree too, so a later squash or rebase keeps the review valid):
    ```bash

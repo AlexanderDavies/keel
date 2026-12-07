@@ -11,8 +11,9 @@ description: Use when a Keel product design calls for a component such as the Sp
 | Postgres | `db` | `keel-postgres@keel` | `/keel-postgres:scaffold` |
 | OTel (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 | Kafka (shared) | `kafka` | `keel-kafka@keel` | `/keel-kafka:scaffold` |
+| Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |
 
-Other stacks (iOS, Keycloak) arrive as Keel adds their plugins; if the user asks for one that
+Other stacks (iOS) arrive as Keel adds their plugins; if the user asks for one that
 isn't in the table, say it isn't available yet rather than improvising a layout.
 
 A project can hold several components of one stack (two databases, two servers), each in its own folder.
@@ -36,18 +37,18 @@ A project can hold several components of one stack (two databases, two servers),
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.
-   - A shared folder just added (obs or kafka). Its own clients are the `candidates` that are not shared folders; a
-     shared folder among them is the other shared component (kafka sends telemetry to obs). Three cases:
+   - A shared folder just added (obs, kafka or iam). Its own clients are the `candidates` that are not shared folders; a
+     shared folder among them is another shared component that reports to obs (kafka, iam). Three cases:
      own clients only: the first question below; own clients and a shared folder: one `AskUserQuestion` call with
      both questions; `candidates` lists only other shared folders (no own clients): only that question, nothing
      else to record. The first question names and offers only the own clients: **Wire all components** (name
      them), **Choose components** (`multiSelect`, at most 4 clients; with more, the user types the folders in
-     Other), **Just the component**. The second, for kafka just added: **Send telemetry to `<obs>`** / **Not now**;
-     for obs just added with kafka among its candidates: **Send `<kafka>` telemetry to `<obs>`** / **Not now**.
-     Either way yes is `keel wiring record <kafka> --to <obs>` (the same record in both orders); "Not now"
+     Other), **Just the component**. The second, for kafka or iam just added: **Send telemetry to `<obs>`** / **Not now**;
+     for obs just added, one per shared folder among its candidates: **Send `<shared>` telemetry to `<obs>`** /
+     **Not now**. Either way yes is `keel wiring record <shared> --to <obs>` (the same record in both orders); "Not now"
      records nothing, no CLI call.
    - Any other component while a shared folder exists: a question with **Send telemetry to `<obs>`** (obs) or
-     **Connect to `<kafka>`** (a server joining kafka) and **Not now**. Put it in the same `AskUserQuestion` call
+     **Connect to `<kafka>`** (a server joining kafka) or **Sign in with `<iam>`** (a server joining iam) and **Not now**. Put it in the same `AskUserQuestion` call
      as the one-to-one question, as two objects in `questions`. A shared partner is any
      `stacks.<partner>.role == "shared"` in `.keel/project.json`. State the option labels as written here; use
      `client_label` only as what `keel state` shows. With two shared folders, one question per shared partner the
@@ -64,8 +65,8 @@ A project can hold several components of one stack (two databases, two servers),
    ```
    Which components use `<shared>`? **Wire all components** (<clients>) / **Choose components** (<clients>) /
      **Just the component** ← your answer
-   Send telemetry to `<obs>`? (kafka just added) **Send telemetry to `<obs>`** / **Not now** ← your answer
-   Send `<kafka>` telemetry to `<obs>`? (obs just added) **Send `<kafka>` telemetry to `<obs>`** / **Not now**
+   Send telemetry to `<obs>`? (kafka or iam just added) **Send telemetry to `<obs>`** / **Not now** ← your answer
+   Send `<shared>` telemetry to `<obs>`? (obs just added; one per shared folder) **Send `<shared>` telemetry to `<obs>`** / **Not now**
    ```
    Then what was recorded and committed.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
@@ -76,17 +77,17 @@ A project can hold several components of one stack (two databases, two servers),
      build, configuration and integration tests), run the gates it names, commit the wiring as its own commit
      (`git add -A && git commit -m "feat: wire <db> to <server>"`), and
      `keel checkpoint --phase "product design" --step "<db> wired to <server>" --next "<next component or first feature>" --note "<what the wire skill changed>; gates green."`
-   - Shared: `keel wiring record <shared> --all` (`--all` records only the own clients, never kafka under obs),
+   - Shared: `keel wiring record <shared> --all` (`--all` records only the own clients, never kafka or iam under obs),
      `--to <client>` (one per chosen client; `keel wiring record <client> --to <shared>` does the same; between two
-     shared folders `record <a> --to <b>` finds the owner in either order, so kafka is recorded under obs) or
+     shared folders `record <a> --to <b>` finds the owner in either order, so kafka and iam are recorded under obs) or
      `--none`. It prints `CLIENT <c> → <shared>` per client, and `updated
      obs/collector.yaml: …` when the generated receivers change, or `missing file <path>` when a file it rewrites is
      gone: report that line to the user. `--none` on a shared folder that already has clients, or a Postgres whose
      `roles.monitor` is not recorded, prints `ERROR …`: report it, do not retry (`keel upgrade` fills it in).
    - `--none` is committed as above. Otherwise commit the record
      (`git add -A && git commit -m "feat: send telemetry from <clients> to <obs>"`; for kafka
-     `"feat: connect <clients> to <kafka>"`). For each
+     `"feat: connect <clients> to <kafka>"`, for iam `"feat: sign in <clients> with <iam>"`). For each
      chosen client whose skill is not `(receiver)`, load that wire skill, run its gates and commit it as its own
      commit. Receivers need nothing more: the record's commit covers them. Order: one-to-one wiring first, then each shared record, each wire skill its own commit (a server joining
-     kafka loads `keel-spring-boot:wire-kafka`). Then checkpoint as the one-to-one path does:
+     kafka loads `keel-spring-boot:wire-kafka`, joining iam `keel-spring-boot:wire-keycloak`). Then checkpoint as the one-to-one path does:
      `keel checkpoint --phase "product design" --step "<shared> wired to <clients>" --next "<next component or first feature>" --note "<what changed>; gates green."`
