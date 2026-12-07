@@ -590,7 +590,8 @@ class SharedOfSharedTests(unittest.TestCase):
         self.assertIn(("kafka", "(receiver)"), kc.candidates(self.root, "obs"))
         self.assertIn(("obs", "(receiver)"), kc.candidates(self.root, "kafka"))
         self.assertEqual(kc.shared_stack_facts(self.root, "obs")["receivers"],
-                         {"postgres": "receivers/postgresql.yaml", "kafka": "receivers/kafka_metrics.yaml"})
+                         {"postgres": "receivers/postgresql.yaml", "kafka": "receivers/kafka_metrics.yaml",
+                          "keycloak": "receivers/keycloak.yaml"})
         self.assertEqual(kc.shared_stack_facts(self.root, "obs")["client_label"], "telemetry to")
         kc.record_shared(self.root, "obs", ["kafka"])
         self.assertEqual(self.saved()["shared"], {"obs": ["kafka"]})
@@ -609,3 +610,71 @@ class SharedOfSharedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IamSharedTests(unittest.TestCase):
+    """The Keycloak `iam` component: wired by servers, a receiver client of obs."""
+    KC = "keel-spring-boot:wire-keycloak"
+    OTEL = "keel-spring-boot:wire-otel"
+    PG = "keel-spring-boot:wire-postgres"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        plugins = tempfile.TemporaryDirectory()
+        self.addCleanup(plugins.cleanup)
+        self.core = plugin_layout(Path(plugins.name))
+        keycloak = Path(plugins.name) / "plugins" / "keel-keycloak" / "assets"
+        keycloak.mkdir(parents=True)
+        (keycloak / "component").symlink_to(ROOT / "plugins" / "keel-keycloak" / "assets" / "component")
+        self.keel = str(self.core / "bin" / "keel")
+        patcher = mock.patch.object(kc.keel_scaffold, "CORE_ROOT", self.core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        otel = json.loads((OTEL_ASSETS / "stack.json").read_text())
+        (self.root / ".keel").mkdir()
+        project = {
+            "app_name": "demo",
+            "components": {"obs": "keel-otel@keel", "iam": "keel-keycloak@keel", "api": "keel-spring-boot@keel",
+                           "db": "keel-postgres@keel"},
+            "stacks": {"obs": {"kind": "otel", "role": "shared", "receivers": otel["receivers"],
+                               "client_alerts": otel["client_alerts"], "client_label": "telemetry to"},
+                       "iam": {"kind": "keycloak", "role": "shared", "client_label": "sign-in via"},
+                       "api": {"kind": "spring-boot",
+                               "wires": {"postgres": self.PG, "otel": self.OTEL, "keycloak": self.KC}},
+                       "db": {"kind": "postgres"}},
+            "ports": {"db": {"postgres": 5432}, "iam": {"keycloak": 8180, "keycloak_management": 9180}},
+        }
+        (self.root / ".keel" / "project.json").write_text(json.dumps(project))
+        for folder in ("obs", "iam", "api", "db"):
+            (self.root / folder).mkdir()
+        write_empty_obs(self.root)
+
+    def saved(self):
+        return json.loads((self.root / ".keel" / "project.json").read_text())
+
+    def run_keel(self, *args):
+        return subprocess.run([sys.executable, self.keel, *args, "--root", str(self.root)],
+                              capture_output=True, text=True)
+
+    def test_iam_candidates_servers_only(self):
+        self.assertEqual(kc.candidates(self.root, "iam"), [("api", self.KC), ("obs", "(receiver)")])
+        done = self.run_keel("wiring", "record", "iam", "--all")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[0], "CLIENT api \u2192 iam")  # the empty iam folder lacks its block files
+        self.assertEqual(self.saved()["shared"], {"iam": ["api"]})
+
+    def test_iam_reports_to_obs_either_order(self):
+        for args in (("iam", "--to", "obs"), ("obs", "--to", "iam")):
+            (self.root / ".keel" / "project.json").write_text(json.dumps(self.saved() | {"shared": {}}))
+            done = self.run_keel("wiring", "record", *args)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(self.saved()["shared"], {"obs": ["iam"]})
+
+    def test_state_lines_iam(self):
+        (self.root / ".keel" / "project.json").write_text(json.dumps(
+            self.saved() | {"shared": {"iam": ["api"], "obs": ["iam"]}}))
+        lines = kc.state_lines(self.root)
+        self.assertIn("`iam/` keel-keycloak@keel (keycloak), clients: api, telemetry to `obs/`", lines)
+        self.assertTrue(any(line.startswith("`api/`") and line.endswith(", sign-in via `iam/`") for line in lines), lines)

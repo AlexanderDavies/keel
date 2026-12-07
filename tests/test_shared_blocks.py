@@ -21,6 +21,7 @@ CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
 PG_ASSETS = ROOT / "plugins" / "keel-postgres" / "assets" / "component"
 OTEL_ASSETS = ROOT / "tests" / "fixtures" / "assets" / "shared-otel"
 KAFKA_ASSETS = ROOT / "plugins" / "keel-kafka" / "assets" / "component"
+KEYCLOAK_ASSETS = ROOT / "plugins" / "keel-keycloak" / "assets" / "component"
 VALUES = {"app_name": "order-hub", "AppName": "OrderHub", "base_pkg": "com.example.orderhub",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
 PIPELINE = ("    metrics/infra:\n"
@@ -33,6 +34,14 @@ KAFKA_RECEIVER = ("  kafka_metrics/kafka:\n"
                   '    brokers: ["host.docker.internal:9094"]\n'
                   "    scrapers: [brokers, topics, consumers]\n"
                   "    collection_interval: 15s\n")
+KEYCLOAK_RECEIVER = ("  prometheus/iam:\n"
+                     "    config:\n"
+                     "      scrape_configs:\n"
+                     "        - job_name: iam\n"
+                     "          scrape_interval: 15s\n"
+                     "          metrics_path: /metrics\n"
+                     "          static_configs:\n"
+                     "            - targets: [host.docker.internal:9180]\n")
 COLLECTOR_REPORT = "updated obs/collector.yaml: otel-receivers, otel-pipelines"
 
 
@@ -47,7 +56,7 @@ def check_indentation(test, text):
         test.assertEqual(indent % 2, 0, f"line {number}: odd indent: {line!r}")
         test.assertNotIn("\t", line[:indent], f"line {number}: tab indent")
         if previous is not None and indent > previous[0]:
-            test.assertTrue(previous[1].endswith(":"), f"line {number}: deeper than a non-map line: {line!r}")
+            test.assertTrue(previous[1].endswith(":") or previous[1].startswith("- "), f"line {number}: deeper than a non-map line: {line!r}")
             test.assertEqual(indent, previous[0] + 2, f"line {number}: indented more than one step: {line!r}")
         previous = (indent, stripped)
 
@@ -114,6 +123,33 @@ class SharedBlocksTests(unittest.TestCase):
         self.assertNotIn("skipped", text)
         self.assertNotIn("monitor role", text)
         check_indentation(self, text)
+
+    def test_receivers_and_alerts_three_kinds(self):
+        self.add_kafka()
+        sc.add_component(self.root, "iam", "keel-keycloak@keel", KEYCLOAK_ASSETS, dict(VALUES))
+        self.record(["orders-db"])
+        self.record(["kafka"])
+        self.record(["iam"])
+        self.assertEqual(json.loads((self.root / ".keel/project.json").read_text())["shared"]["obs"],
+                         ["orders-db", "kafka", "iam"])
+        self.assertEqual(self.blocks()["otel-receivers"], self.receiver("orders-db") + KAFKA_RECEIVER + KEYCLOAK_RECEIVER)
+        self.assertEqual(self.blocks()["otel-pipelines"], PIPELINE.format(
+            ids="        - postgresql/orders-db\n        - kafka_metrics/kafka\n        - prometheus/iam\n"))
+        check_indentation(self, self.collector.read_text())
+        block = sc.blocks(self.infra.read_text())["otel-infra-alerts"]
+        self.assertEqual(re.findall(r"(?m)^    name: (\S+)$", block), ["kafka-kafka", "keycloak-iam"])
+        self.assertEqual(re.findall(r"(?m)^      - uid: (\S+)$", block),
+                         ["kafka-consumer-lag", "kafka-dead-letters", "iam-failed-logins", "iam-lockouts"])
+        self.assertEqual(re.findall(r"(?m)^          runbook_url: (\S+)$", block)[2:],
+                         ["iam/runbooks/failed-logins.md", "iam/runbooks/lockouts.md"])
+        for path in ("iam/runbooks/failed-logins.md", "iam/runbooks/lockouts.md"):
+            self.assertTrue((self.root / path).is_file(), path)
+        self.assertIn('\n                sum(increase(keycloak_user_events_total{realm="order-hub",event="login",'
+                      'error!=""}[10m])) > 20\n', block)
+        self.assertIn('\n                sum(increase(keycloak_user_events_total{realm="order-hub",'
+                      'event=~"user_disabled_by_.*_lockout"}[10m])) > 0\n', block)
+        self.assertEqual(re.findall(r"(?m)^        noDataState: (\S+)$", block), ["OK"] * 4)
+        self.assertNotIn("{{", block)
 
     def test_kafka_alone_has_no_postgres_gap(self):
         self.add_kafka()
@@ -368,7 +404,8 @@ class PartOneProjectTests(unittest.TestCase):
         stacks = json.loads(self.project_file.read_text())["stacks"]
         self.assertEqual(stacks["api"]["wires"], {"postgres": "keel-spring-boot:wire-postgres",
                                                   "otel": "keel-spring-boot:wire-otel",
-                                                  "kafka": "keel-spring-boot:wire-kafka"})
+                                                  "kafka": "keel-spring-boot:wire-kafka",
+                                                  "keycloak": "keel-spring-boot:wire-keycloak"})
         self.assertEqual(stacks["orders-db"]["roles"], {"owner": "kept_owner", "app": "order_hub_app",
                                                         "monitor": "order_hub_monitor"})
         self.assertEqual(stacks["orders-db"]["database"], "order_hub")
