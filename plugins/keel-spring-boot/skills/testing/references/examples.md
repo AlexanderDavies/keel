@@ -18,7 +18,7 @@ domain still gets exhaustive unit tests.
 |------------|-----------|-------|
 | Postgres | `PostgreSQLContainer` | Real Flyway migrations |
 | Kafka + Schema Registry | `KafkaContainer` (`apache/kafka:4.3.2`) + a `GenericContainer` on `confluentinc/cp-schema-registry:8.3.3`, on one `Network` | Real topics, Avro, consumer, dead letters |
-| Keycloak | Testcontainers Keycloak module | Realm import from `iam/realm/*.json`; real tokens |
+| Keycloak | `KeycloakContainer` (`quay.io/keycloak/keycloak:26.8.2`, Testcontainers Keycloak module) | Imports `../iam/realm/*.json`; real tokens through the token helper `wire-keycloak` adds |
 | Object storage | MinIO / LocalStack | Real SDK |
 | HTTP downstream | `WireMockContainer` | One per downstream |
 
@@ -84,8 +84,11 @@ abstract class IntegrationTestBase {
         .withEnv("SCHEMA_REGISTRY_HOST_NAME", "registry")
         .withEnv("SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS", "PLAINTEXT://kafka:19092")
         .waitingFor(Wait.forHttp("/subjects")).dependsOn(KAFKA);
-    static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.0")
-        .withRealmImportFile("realm/<app>-realm.json");
+    static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.8.2")
+        .withCopyFileToContainer(MountableFile.forHostPath("../iam/realm/<app>-realm.json"),
+                                 "/opt/keycloak/data/import/<app>-realm.json")
+        .withCopyFileToContainer(MountableFile.forHostPath("../iam/realm/<app>-users-0.json"),
+                                 "/opt/keycloak/data/import/<app>-users-0.json");
     static final WireMockContainer PAYMENTS = new WireMockContainer("wiremock/wiremock:3.9.1");
 
     static { Startables.deepStart(POSTGRES, KAFKA, REGISTRY, KEYCLOAK, PAYMENTS).join(); }
@@ -100,6 +103,8 @@ abstract class IntegrationTestBase {
               () -> "http://" + REGISTRY.getHost() + ":" + REGISTRY.getMappedPort(8081));
         r.add("spring.security.oauth2.resourceserver.jwt.issuer-uri",
               () -> KEYCLOAK.getAuthServerUrl() + "/realms/<app>");
+        r.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
+              () -> KEYCLOAK.getAuthServerUrl() + "/realms/<app>/protocol/openid-connect/certs");
         r.add("app.payments.base-url", PAYMENTS::getBaseUrl);
     }
 

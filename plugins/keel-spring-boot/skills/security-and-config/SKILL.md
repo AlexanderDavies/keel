@@ -11,18 +11,30 @@ paths: ["server/**"]
 ## 16. Security
 
 ### 16.1 OIDC resource server
-- Validate signature (JWKS), `iss`, `aud`, `exp` locally on every request — no per-request introspection.
+> General rules (clients, audiences, outages, logging): `keel-keycloak:tokens-and-clients`; the realm file:
+> `keel-keycloak:realm`. `keel-spring-boot:wire-keycloak` sets all of this up and proves it.
+
+- `spring-boot-starter-oauth2-resource-server`. Validate signature (JWKS), `iss`, `aud`, `exp` locally on every
+  request — no per-request introspection. Clock skew 60 s at most (Spring's default).
+- **Audience `<server>-api`**: the server is the client `<server>-api` (no flows; it only receives tokens) and
+  requires `aud` to contain it; callers get it through the client scope `<server>-api`.
+- Set **both** `spring.security.oauth2.resourceserver.jwt.issuer-uri` (`${KEYCLOAK_ISSUER_URI:…}`) and `jwk-set-uri`
+  (`${KEYCLOAK_JWK_SET_URI:…/protocol/openid-connect/certs}`): no discovery call at start, `iss` checked against the
+  first, keys fetched from the second.
+- Roles: `resource_access.<server>-api.roles` → authorities. Every endpoint needs a token except `/v1/ping` and the
+  actuator health endpoints; 401 for a bad or missing token, 403 for a missing role.
 - **Revocation gap:** short access-token TTLs (~5 min) + refresh tokens; denylist only if truly required.
-- The API is a bearer-only client; the mobile client's audience mapper adds it to `aud`.
 - Decoder resilience per §10.4.
 
 ### 16.2 Trust the token, not the payload
 The acting user is `jwt.getSubject()`. Inbound shapes have no `from`/`owner`/`userId` fields; queries are
-scoped by `sub`; `sub` is the key in every table and Kafka key.
+scoped by `sub`; `sub` is the key in every table and Kafka key. Never key on `email` or `preferred_username`; never
+log the token or the `Authorization` header.
 
-### 16.3 IdP admin API
+### 16.3 IdP admin API and service calls
 A confidential service-account client with the narrowest role (e.g. `view-users`), secret from config; exact
-matches only; rate-limited.
+matches only; rate-limited. A call to another server on the service's own behalf uses its own confidential client and
+client credentials (token cached until shortly before `exp`), never the user's token.
 
 ### 16.4 Input & output hygiene
 `@Valid` shape checks; business rules in the domain; structural checks on opaque values (exact byte lengths,

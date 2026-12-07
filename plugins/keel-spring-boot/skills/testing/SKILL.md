@@ -28,7 +28,7 @@ domain still gets exhaustive unit tests.
 |------------|-----------|-------|
 | Postgres | `PostgreSQLContainer` | Real Flyway migrations |
 | Kafka + Schema Registry | `KafkaContainer` (`apache/kafka:4.3.2`) + a `GenericContainer` on `confluentinc/cp-schema-registry:8.3.3`, on one `Network` | Real topics, Avro, consumer, dead letters |
-| Keycloak | Testcontainers Keycloak module | Realm import from `iam/realm/*.json`; real tokens |
+| Keycloak | `KeycloakContainer` (`quay.io/keycloak/keycloak:26.8.2`, Testcontainers Keycloak module) | Imports `../iam/realm/*.json`; real tokens through the token helper `wire-keycloak` adds |
 | Object storage | MinIO / LocalStack | Real SDK |
 | HTTP downstream | `WireMockContainer` | One per downstream |
 

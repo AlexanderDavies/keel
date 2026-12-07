@@ -98,7 +98,7 @@ WireMock-container integration test proving 5xx → 503 and 4xx → 502 with no 
 | Kafka producer | `enable.idempotence=true`, `acks=all`, `delivery.timeout.ms=30000` with `request.timeout.ms=10000` (delivery ≥ linger + request); failed sends propagate |
 | Kafka consumer | At-least-once; idempotent handlers; bounded retries → DLQ |
 | Postgres | Hikari timeouts + sizing; optimistic-lock retries |
-| OIDC / JWKS | Decoder timeouts, JWKS cache/refresh, **lazy/retrying init** (no boot race with the IdP) |
+| OIDC / JWKS | Own key source: keys cached 5 min and refreshed ahead, unknown `kid` refetched at most every 30 s, cached keys kept through a 1 h outage, 1 s/2 s timeouts; keys unavailable → 503 + `Retry-After`, rate-limited unknown `kid` → 401; **lazy init** (no boot race with the IdP); readiness excludes Keycloak |
 | Telemetry | Async, fail-open exporters |
 
 ### 10.5 Idempotency & dedupe

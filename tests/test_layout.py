@@ -580,7 +580,7 @@ class PublicRepoTests(unittest.TestCase):
 
 REVIEWERS = (PLUGINS / "keel-core/agents/spec-reviewer.md", PLUGINS / "keel-spring-boot/agents/reviewer.md",
              PLUGINS / "keel-postgres/agents/reviewer.md", PLUGINS / "keel-otel/agents/reviewer.md",
-             PLUGINS / "keel-kafka/agents/reviewer.md")
+             PLUGINS / "keel-kafka/agents/reviewer.md", PLUGINS / "keel-keycloak/agents/reviewer.md")
 
 
 class ReviewerTests(unittest.TestCase):

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "plugins" / "keel-core" / "lib"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import keel_scaffold as sc  # noqa: E402
-from test_kafka import compose_service, docker_missing, volume_names  # noqa: E402
+from test_kafka import compose_service, docker_missing, split_frontmatter, volume_names  # noqa: E402
 
 KEEL = ROOT / "plugins" / "keel-core" / "bin" / "keel"
 CORE_ASSETS = ROOT / "plugins" / "keel-core" / "assets"
@@ -194,6 +194,93 @@ class KeycloakComponentTests(unittest.TestCase):
             self.assertIn(f"Alert `{uid}`", runbook, name)
             self.assertIn("keycloak_user_events_total", runbook, name)
 
+
+IAM_PLUGIN = ROOT / "plugins" / "keel-keycloak"
+SPRING_SKILLS = ROOT / "plugins" / "keel-spring-boot" / "skills"
+
+
+class KeycloakSkillsTests(unittest.TestCase):
+    def skill(self, name):
+        return split_frontmatter(IAM_PLUGIN / "skills" / name / "SKILL.md")
+
+    def test_keycloak_skills_and_reviewer(self):
+        for name in ("realm", "tokens-and-clients", "scaffold", "refresh"):
+            meta, text = self.skill(name)
+            self.assertRegex(meta, r"(?m)^name: " + name + "$", name)
+            self.assertRegex(meta, r"(?m)^description: Use when ", name)
+            self.assertLessEqual(len(text.splitlines()), 150, name)
+        realm = self.skill("realm")[1]
+        for needle in ("export-realm.sh", "users-0.json", "${", "${NAME:?", "PKCE", "S256", "master",
+                       '"fullScopeAllowed": false', "basic", "roles", "kc-admin-api", "bruteForceProtected",
+                       "revokeRefreshToken", "eventsExpiration", "python3 lib/realm-check.py realm",
+                       "keel-keycloak:tokens-and-clients", "HTTPS"):
+            self.assertIn(needle, realm, needle)
+        tokens = self.skill("tokens-and-clients")[1]
+        for needle in ("aud", "sub", "503", "Retry-After", "401", "kid", "client credentials", "<server>-api",
+                       "<server>-user", "view-users", "issuer", "clock skew", "introspection", "never logged",
+                       "keel-keycloak:realm", "keel-spring-boot:wire-keycloak"):
+            self.assertIn(needle, tokens, needle)
+
+        meta, scaffold = self.skill("scaffold")
+        self.assertRegex(meta, r"(?m)^disable-model-invocation: true$")
+        for needle in ("$ARGUMENTS", "--plugin keel-keycloak@keel", '"${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "docker compose config -q", "python3 lib/realm-check.py realm", "keel-specs check",
+                       "git commit", "keel checkpoint", "keel wiring candidates <folder>"):
+            self.assertIn(needle, scaffold, needle)
+        meta, refresh = self.skill("refresh")
+        # /keel-core:upgrade invokes each refresh skill itself, so (as keel-kafka's) it stays model-invocable.
+        self.assertNotIn("disable-model-invocation", meta)
+        for needle in ("keel-keycloak@keel",
+                       'keel upgrade --component <folder> "${CLAUDE_PLUGIN_ROOT}/assets/component"',
+                       "`removed by project: <id> in <file>`", "lib/realm-check.py", "lib/export-realm.sh"):
+            self.assertIn(needle, refresh, needle)
+
+        meta, reviewer = split_frontmatter(IAM_PLUGIN / "agents/reviewer.md")
+        self.assertRegex(meta, r"(?m)^name: reviewer$")
+        self.assertRegex(meta, r"(?m)^description: Use when ")
+        self.assertEqual(re.findall(r"(?m)^  - (keel-keycloak:[\w-]+)$", meta),
+                         ["keel-keycloak:realm", "keel-keycloak:tokens-and-clients"])
+        self.assertNotIn("Agent", re.search(r"(?m)^tools: (.*)$", meta).group(1))
+        rows = re.findall(r"(?m)^\| (\d+) \|", reviewer)
+        self.assertEqual(rows, [str(n) for n in range(1, 23)])
+
+    def test_spring_skills_and_contract(self):
+        security = (SPRING_SKILLS / "security-and-config/SKILL.md").read_text()
+        section = security.split("### 16.1", 1)[1].split("### 16.4", 1)[0]
+        for needle in ("<server>-api", "issuer-uri", "jwk-set-uri", "keel-keycloak:tokens-and-clients",
+                       "keel-keycloak:realm", "keel-spring-boot:wire-keycloak", "jwt.getSubject()", "view-users",
+                       "client credentials"):
+            self.assertIn(needle, section, needle)
+        testing = (SPRING_SKILLS / "testing/SKILL.md").read_text()
+        self.assertIn("quay.io/keycloak/keycloak:26.8.2", testing)
+        self.assertIn("token helper", testing)
+        examples = (SPRING_SKILLS / "testing/references/examples.md").read_text()
+        self.assertIn("quay.io/keycloak/keycloak:26.8.2", examples)
+        self.assertIn("jwk-set-uri", examples)
+        resilience = (SPRING_SKILLS / "resilience/SKILL.md").read_text()
+        row = next(line for line in resilience.splitlines() if line.startswith("| OIDC / JWKS"))
+        for needle in ("503", "Retry-After", "401", "kid", "readiness"):
+            self.assertIn(needle, row, needle)
+        contract = (ROOT / "plugins/keel-core/assets/templates/contract.md").read_text()
+        self.assertIn("audience `<server>-api`", contract)
+
+    def test_no_stale_audience_or_image(self):
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                                 check=True).stdout.splitlines()
+        stale_audience = "audience `<app>-api`"
+        stale_image = "keycloak:" + "26.0"
+        for name in tracked:
+            path = ROOT / name
+            # The plan quotes the stale tag in this test's own description.
+            if name.startswith("docs/plans/") or not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            self.assertNotIn(stale_image, text, name)
+            if name.startswith("plugins/"):
+                self.assertNotIn(stale_audience, text, name)
 
 class DevShEnvTest(unittest.TestCase):
     """`dev.sh up` gives a component its `.env` from `.env.example` when it has none, and never overwrites one."""
