@@ -1,0 +1,83 @@
+name: {{app_name}}-{{component}}
+
+# Local development only: HTTP, Keycloak's dev server and a local-only admin login. See README.md for what production
+# needs. Keycloak imports realm/ on every start and keeps nothing: its data is on tmpfs (the image declares no VOLUME),
+# so a restart loads the realm files again and `../dev.sh down` leaves no volume behind.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # Every token's `iss` is http://localhost:{{port_keycloak}}/realms/{{app_name}}, however Keycloak is reached.
+      KC_HOSTNAME: http://localhost:{{port_keycloak}}
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_EVENT_METRICS_USER_ENABLED: "true"
+      # From .env, which `../dev.sh up` copies from .env.example when it is missing. `:?` makes `up` fail when one is
+      # unset: Keycloak would import an unset ${NAME} in the realm as the literal text.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env (see .env.example)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env (see .env.example)}
+      # Each ${NAME} placeholder in realm/ gets a line here, NAME: ${NAME:?set it in .env (see .env.example)},
+      # and its local-only value in .env.example.
+    ports:
+      - "127.0.0.1:{{port_keycloak}}:8080"
+      - "127.0.0.1:{{port_keycloak_management}}:9000"
+    volumes:
+      - ./realm:/opt/keycloak/data/import:ro
+    tmpfs:
+      - /opt/keycloak/data:uid=1000,gid=0,mode=0770
+    healthcheck:
+      # The image has no curl or wget, and /bin/sh is bash. Health is served only on the management port; check the
+      # status line, since the nested checks also say UP.
+      test:
+        - CMD-SHELL
+        - exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200'
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  # Creates the local-only `dev-cli` client (public, direct access grants only; never in the realm file) and gives it,
+  # as default scopes, every client scope named after a client in the realm (each server's `<server>-api`, never
+  # Keycloak's own kc-admin-api), so a `dev-cli` token carries every server's audience. Safe to rerun:
+  # `../dev.sh up` reruns it; `docker compose restart` wipes `dev-cli` and does not.
+  setup:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        kcadm() { /opt/keycloak/bin/kcadm.sh "$$@" --config /tmp/kcadm.config; }
+        kcadm config credentials --server http://keycloak:8080 --realm master \
+          --user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"
+        id=$$(kcadm get clients -r {{app_name}} -q clientId=dev-cli --fields id --format csv --noquotes)
+        if [ -z "$$id" ]; then
+          id=$$(kcadm create clients -r {{app_name}} -s clientId=dev-cli -s publicClient=true \
+            -s directAccessGrantsEnabled=true -s standardFlowEnabled=false -i)
+          echo "created dev-cli"
+        fi
+        clients=$$(kcadm get clients -r {{app_name}} --fields clientId --format csv --noquotes)
+        scopes=$$(kcadm get client-scopes -r {{app_name}} --fields id,name --format csv --noquotes)
+        while IFS=, read -r scope name; do
+          [ -n "$$name" ] && [ "$$name" != kc-admin-api ] || continue
+          if grep -qxF -- "$$name" <<< "$$clients"; then
+            kcadm update "clients/$$id/default-client-scopes/$$scope" -r {{app_name}}
+            echo "dev-cli: default scope $$name"
+          fi
+        done <<< "$$scopes"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env (see .env.example)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env (see .env.example)}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: "no"
+
+  # `docker compose up --wait` counts a started one-shot as ready. This idle service starts only once setup exits 0,
+  # so `../dev.sh up` returns after `dev-cli` exists and fails when setup fails.
+  ready:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    depends_on:
+      setup:
+        condition: service_completed_successfully

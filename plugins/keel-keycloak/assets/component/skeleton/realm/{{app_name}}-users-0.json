@@ -4,6 +4,8 @@
     {
       "username": "dev-user",
       "email": "dev-user@example.test",
+      "firstName": "Dev",
+      "lastName": "User",
       "emailVerified": true,
       "enabled": true,
       "credentials": [

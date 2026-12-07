@@ -1,0 +1,20 @@
+  {{component}}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the realm files
+        working-directory: {{component}}
+        run: python3 lib/realm-check.py realm {{app_name}}
+      - name: Start Keycloak with the realm
+        working-directory: {{component}}
+        run: |
+          cp -n .env.example .env
+          docker compose up -d --wait keycloak
+      - name: Keycloak logs
+        if: failure()
+        working-directory: {{component}}
+        run: docker compose logs --tail 50
+      - name: Stop Keycloak
+        if: always()
+        working-directory: {{component}}
+        run: docker compose down -v

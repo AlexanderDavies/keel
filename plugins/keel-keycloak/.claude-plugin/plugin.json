@@ -1,0 +1,11 @@
+{
+  "name": "keel-keycloak",
+  "description": "Keel stack plugin for local Keycloak: one realm as code, checked in CI, with dev users and a local-only token client",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}
