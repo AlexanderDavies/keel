@@ -14,6 +14,49 @@
   "eventsEnabled": true,
   "eventsExpiration": 604800,
   "adminEventsEnabled": true,
+  "attributes": {
+    "adminEventsExpiration": "604800"
+  },
+  "defaultRole": {
+    "name": "default-roles-{{app_name}}",
+    "description": "${role_default-roles}",
+    "composite": true,
+    "clientRole": false
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "offline_access",
+        "description": "${role_offline-access}",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "default-roles-{{app_name}}",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "offline_access",
+            "uma_authorization"
+          ],
+          "client": {
+            "account": [
+              "view-profile",
+              "manage-account"
+            ]
+          }
+        },
+        "clientRole": false
+      }
+    ]
+  },
   "requiredActions": [
     {
       "alias": "TERMS_AND_CONDITIONS",
