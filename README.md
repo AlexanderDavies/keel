@@ -11,12 +11,13 @@ that put the right architecture rules in front of Claude as Claude edits.
 | Plugin | What it adds |
 |--------|--------------|
 | `keel-core` | Routing between Keel and Superpowers, product design, features, small changes, `keel` and `keel-specs` tools, spec review agent, session memory, upgrades |
-| `keel-spring-boot` | Spring Boot server (`server/` by default): hexagonal + DDD + resilience + observability + TDD skills, implementer and reviewer agents, rules digest, scaffolding, `wire-postgres`, `wire-otel`, `wire-kafka` |
+| `keel-spring-boot` | Spring Boot server (`server/` by default): hexagonal + DDD + resilience + observability + TDD skills, implementer and reviewer agents, rules digest, scaffolding, `wire-postgres`, `wire-otel`, `wire-kafka`, `wire-keycloak` |
 | `keel-postgres` | Local Postgres 18 with a Flyway sidecar (`db/` by default): migration and schema skills, reviewer, scaffolding |
 | `keel-otel` | Local OpenTelemetry (`obs/` by default): your own Collector in front of Grafana LGTM, dashboards and burn-rate alerts as code, telemetry and dashboard skills, reviewer, scaffolding. Shared: other components send telemetry to it |
 | `keel-kafka` | Local Kafka (`kafka/` by default): a single-node broker and Confluent Schema Registry, topics as code and Avro schemas as the one home of every event contract, a schema-compatibility check in CI, topic and schema and producer and consumer skills, reviewer, scaffolding. Shared: servers are its clients, and it can report to `obs` |
+| `keel-keycloak` | Local Keycloak (`iam/` by default): one realm per product kept as code and checked in CI, local test users, a local-only client for getting tokens with `curl`, realm and token and client skills, reviewer, scaffolding. Shared: servers are its clients (`wire-keycloak`), and it can report to `obs` |
 
-More stack plugins (iOS, Keycloak) follow the same pattern.
+More stack plugins (iOS) follow the same pattern.
 
 ## Using Keel in a project
 
@@ -56,6 +57,7 @@ plugins/keel-spring-boot/           # skills, agents, hooks, assets/component/
 plugins/keel-postgres/              # skills, agent, assets/component/
 plugins/keel-otel/                  # skills, agent, assets/component/ (Collector, Grafana, receivers), evals/
 plugins/keel-kafka/                 # skills, agent, assets/component/ (broker, registry, topics-lib.sh), evals/
+plugins/keel-keycloak/              # skills, agent, assets/component/ (Keycloak, realm, realm-check.py), evals/
 docs/design/ · docs/plans/ · docs/history/ · docs/guides/
 tests/                              # python3 -m unittest discover -s tests
 scripts/validate-plugins.sh         # claude plugin validate for the marketplace and every plugin

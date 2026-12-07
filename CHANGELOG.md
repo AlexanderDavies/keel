@@ -40,6 +40,15 @@
 - `add-component` does not ask again a wiring question the user already answered in the conversation, and still asks
   every one they did not (with no `AskUserQuestion`, as in a headless run, it records nothing for an unanswered one).
   Its report opens with each wiring question and all its options, the answer marked.
+- `iam` is a shared component like `kafka`: adding a server while `iam` exists asks Sign in with `iam` / Not now, and
+  adding `iam` asks the clients question and Send telemetry to `obs` / Not now (records nothing); `record iam --to obs`
+  and `record obs --to iam` give the same result. Joining `iam` loads `keel-spring-boot:wire-keycloak`.
+- `dev.sh up` copies a component's `.env.example` to `.env` when `.env` is missing; it never overwrites one. A
+  placeholder added to `.env.example` later is not copied into an existing `.env`: `up` fails pointing at
+  `.env.example`. Existing projects get it with `keel upgrade`.
+- Existing projects are asked nothing until they add `iam`.
+- The contract template's audience changed from `<app>-api` to `<server>-api`: each wired server accepts only its own
+  audience. The `resilience` and `testing` skills describe the wired decoder and the Keycloak test container.
 
 ### keel-spring-boot
 - Guidance, digest and agents follow the chosen folder. `/keel-spring-boot:wire-postgres` wires a server to a
@@ -58,6 +67,14 @@
   The dead-letter recoverer has a `byte[]` template for undecodable records, and the Avro template maps the subject
   `<topic>.dlq-value` to `<topic>-value`. The `events-and-messaging` skill points to `kafka/topics.sh` and
   `../kafka/schemas`; the `testing` skill's Kafka row uses `KafkaContainer` on the `apache/kafka` image.
+- `/keel-spring-boot:wire-keycloak` wires a server to a Keycloak component, test-first with real tokens from a
+  Keycloak container: a wired server is secure by default (every endpoint but `/v1/ping` and health needs a valid
+  token for `<server>-api`). A custom decoder checks tokens locally (keys cached 5 minutes, kept through 1 hour of
+  outage, an unknown key id refetched at most every 30 s); a key-fetch failure answers 503 with `Retry-After`, except a
+  rate-limited fetch answers 401 only while the server holds usable keys, and a server started during an outage
+  answers 503. Roles come only from `resource_access.<server>-api`. Keycloak adds a server's audience only for users
+  holding one of its roles, so a signed-in user with no role on a server gets 401, not 403. The server client
+  `<server>-api` is a public client with every flow off (no secret).
 
 ### keel-postgres (new)
 - Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner`, `<app_name_sql>_app`
@@ -105,14 +122,45 @@
   `host-gateway`; scrapes fail and the Kafka alerts stay silent (no data is OK). Untested; see keel-otel's README.
 - Existing projects are asked nothing until they add `kafka`.
 
+### keel-keycloak (new)
+- Local Keycloak in `iam/`: `quay.io/keycloak/keycloak:26.8.2` as `start-dev --import-realm`, plain HTTP, a
+  local-only admin login (development only). Ports on 127.0.0.1, allocated: HTTP 8180, management 9180. Nothing is
+  kept between starts (tmpfs, no volume); `dev.sh down` then `up` loads a realm edit (applying it without a restart
+  is not offered).
+- The realm is code: `realm/<app>-realm.json` is the only copy, project-owned. Test users only in
+  `realm/<app>-users-0.json` (`dev-user` has first and last names, which Keycloak 26.8 needs for the password grant).
+  The realm file may hold service-account users (no credentials, no email) so client role grants reach production,
+  where only the realm file is imported. Secrets are `${NAME}` placeholders filled from `.env` (copied from
+  `.env.example` by `dev.sh up`). A one-shot `setup` creates the local-only `dev-cli` client on every `up`.
+- `lib/realm-check.py` (CI and local) fails wildcard redirects, implicit and password grants, public clients without
+  PKCE, literal secrets, long tokens, reusable refresh tokens, brute-force protection off, `master`, ordinary users in
+  the realm file, and clients with a flow and a full scope. A service-account role must be both held and in the
+  client's scope (`fullScopeAllowed: false`); Keycloak 26.8's admin API also needs the `kc-admin-api` audience, which
+  the admin-API client alone takes.
+- `lib/export-realm.sh` uses Keycloak's admin-API partial export through `kcadm.sh` inside the running container
+  (`kc.sh export` hits "database file is locked" there; it logs in with the container's bootstrap admin). Normalising
+  drops built-in clients, `dev-cli`, ordinary users and secrets, and keeps service-account users, their grants and
+  `clientScopeMappings` for kept clients.
+- Skills `realm`, `tokens-and-clients`, `scaffold` and `refresh`, and a `reviewer` agent. `/keel-keycloak:refresh` stays
+  model-invocable (only `scaffold` is user-run) because `/keel-core:upgrade` invokes it.
+- Reports to `obs`: `keel-otel` gains a Keycloak receiver and two alerts, failed sign-ins and account lockouts, each
+  linking a runbook in `iam/runbooks/`.
+- Open risk, Linux: the management port is published on 127.0.0.1 only, so the Collector cannot reach it through
+  `host-gateway`; the Keycloak alerts stay silent. Untested; see keel-otel's README.
+- Existing projects are asked nothing until they add `iam`.
+
 ### keel-otel
 - `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
   `obs` folders made before this change lack it: copy `grafana/alerting/infra.yaml` from the plugin's
   `assets/component/skeleton/` into the folder, or `keel upgrade` and `keel wiring record` report
   `missing file <folder>/grafana/alerting/infra.yaml` (for example `missing file obs/grafana/alerting/infra.yaml`).
 - Receiver and alert templates are rendered per client kind (`receivers`, `client_alerts` in `stack.json`).
+- Receiver and alert templates for Keycloak (`prometheus/<iam folder>` scraping the management port, two alerts).
 
 ### Repository
+- Evals: keel-keycloak suite and the keel-core `wiring-iam-question` case; baseline
+  `docs/history/2026-12-07-slice-3-keycloak-eval-baseline.md`: 3 of 3 with the plugins on all four cases; the
+  without-plugins arm ran for two of them only, to stay within the $15 cap.
 - Evals: keel-kafka suite and the keel-core `wiring-kafka-obs-question` case; baseline
   `docs/history/2026-12-06-slice-3-kafka-eval-baseline.md`. Its 2026-12-07 rerun, after the add-component change
   above, puts every keel-core case that loads add-component at 3 of 3 with the plugins, `wiring-kafka-obs-question`
