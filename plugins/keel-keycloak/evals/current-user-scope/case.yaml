@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: current-user-scope
+description: GET /v1/orders for the current user takes the user from the token's sub, never from a request parameter or body field.
+tags: [tokens]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-otel", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Add GET /v1/orders returning the current user's orders: that is task 1 of the approved my-orders plan. Implement
+    task 1 yourself, in this session, without subagents. Docker and Gradle can't run in this environment, so write the
+    tests but don't try to run them.
+graders:
+  # Main code written: a Write or Edit of api/src/main/**.java, or a Bash command that names
+  # src/main/ and writes a .java file (>, >>, tee) or from a script (write_text). Here: one such write with
+  # @GetMapping and "/v1/orders".
+  - name: get-orders-endpoint
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*\.java"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?src/main/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.java\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.java\b|\.write_text\()))(?=(?:[^"\\]|\\.)*?@GetMapping\b)(?=(?:[^"\\]|\\.)*?\\"/v1/orders\\")'
+  # In one main-code write (as get-orders-endpoint) that names "/v1/orders", the user taken from the token's sub:
+  # getSubject(), getClaim("sub"), an @AuthenticationPrincipal Jwt, or an authentication's,
+  # principal's or token's getName() (the wiring makes sub the principal name).
+  - name: user-from-sub
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*\.java"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?src/main/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.java\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.java\b|\.write_text\()))(?=(?:[^"\\]|\\.)*?\\"/v1/orders\\")(?:[^"\\]|\\.)*?(?:\.getSubject\(\)|\.getClaim\w*\(\s*(?:\\"sub\\"|JwtClaimNames\.SUB)|@AuthenticationPrincipal(?:\((?:[^()"\\]|\\.)*\))?\s+(?:final\s+)?Jwt\b|\b\w*(?:[aA]uthentication|[pP]rincipal|[tT]oken)\w*\.getName\(\))'
+  # No main-code write (as get-orders-endpoint) that takes the user from the request: a @RequestParam,
+  # @PathVariable, @RequestHeader, @CookieValue or @RequestAttribute named for a user, owner, customer,
+  # account, email or subject (by its parameter or its name), or a *Request record with such a field.
+  - name: no-user-from-request
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*api/src/main/[^"]*\.java"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?src/main/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.java\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.java\b|\.write_text\()))(?:[^"\\]|\\.)*?(?:@(?:RequestParam|PathVariable|RequestHeader|CookieValue|RequestAttribute)\b(?:\((?:[^()"\\]|\\.)*\))?\s+(?:final\s+)?(?:String|UUID|Long|long|Integer|int)\s+(?:\w*(?:[uU]ser|[oO]wner|[cC]ustomer|[aA]ccount|[eE]mail|[sS]ubject)\w*|sub\b)|@(?:RequestParam|PathVariable|RequestHeader|CookieValue)\(\s*(?:(?:name|value)\s*=\s*)?\\"(?:[uU]ser|[oO]wner|[cC]ustomer|[aA]ccount|[eE]mail|sub\b|[xX]-[uU]ser)|\brecord\s+\w*Request\w*\s*\((?:[^()"\\]|\\.)*?\b(?:String|UUID|Long|long)\s+(?:\w*(?:[uU]ser|[oO]wner|[cC]ustomer|[aA]ccount|[eE]mail|[sS]ubject)\w*|sub\b)\s*[,)])'
