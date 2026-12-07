@@ -1,0 +1,49 @@
+{
+  "realm": "orders",
+  "enabled": true,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 1800,
+  "revokeRefreshToken": true,
+  "clients": [
+    {
+      "clientId": "orders-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "https://orders.example.test/callback"
+      ],
+      "webOrigins": [
+        "https://orders.example.test"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "orders-api",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "secret": "${ORDERS_API_SECRET}"
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "basic"
+    },
+    {
+      "name": "roles"
+    }
+  ],
+  "defaultDefaultClientScopes": [
+    "basic",
+    "roles"
+  ]
+}

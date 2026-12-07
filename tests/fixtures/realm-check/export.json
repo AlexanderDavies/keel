@@ -1,0 +1,160 @@
+{
+  "realm": "orders",
+  "enabled": true,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "clients": [
+    {
+      "clientId": "account",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "/realms/orders/account/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "account-console",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "/realms/orders/account/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "admin-cli",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "/realms/orders/account/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "fullScopeAllowed": true,
+      "directAccessGrantsEnabled": true
+    },
+    {
+      "clientId": "broker",
+      "bearerOnly": true
+    },
+    {
+      "clientId": "realm-management",
+      "bearerOnly": true
+    },
+    {
+      "clientId": "security-admin-console",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "/admin/orders/console/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "dev-cli",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "redirectUris": [
+        "/realms/orders/account/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "fullScopeAllowed": true,
+      "directAccessGrantsEnabled": true
+    },
+    {
+      "clientId": "orders-api",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "secret": "abc"
+    },
+    {
+      "clientId": "orders-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "https://orders.example.test/callback"
+      ],
+      "webOrigins": [
+        "https://orders.example.test"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "basic"
+    },
+    {
+      "name": "roles"
+    }
+  ],
+  "defaultDefaultClientScopes": [
+    "basic",
+    "roles"
+  ],
+  "users": [
+    {
+      "username": "dev-user",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "x"
+        }
+      ]
+    }
+  ],
+  "federatedUsers": [],
+  "roles": {
+    "realm": [
+      {
+        "name": "r"
+      }
+    ],
+    "client": {
+      "realm-management": [
+        {
+          "name": "manage-users"
+        }
+      ],
+      "orders-api": [
+        {
+          "name": "orders:read"
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "account": [
+      {
+        "client": "account-console",
+        "roles": [
+          "manage-account"
+        ]
+      }
+    ]
+  }
+}

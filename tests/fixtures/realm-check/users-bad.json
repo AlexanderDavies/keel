@@ -1,0 +1,14 @@
+{
+  "realm": "orders",
+  "users": [
+    {
+      "username": "u",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "s3cret!"
+        }
+      ]
+    }
+  ]
+}
