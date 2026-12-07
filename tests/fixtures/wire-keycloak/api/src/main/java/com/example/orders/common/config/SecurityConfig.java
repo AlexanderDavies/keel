@@ -2,6 +2,9 @@ package com.example.orders.common.config;
 
 import com.example.orders.common.web.ApiError;
 import com.example.orders.common.web.WrappedResponse;
+import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.jwk.source.RateLimitReachedException;
@@ -74,7 +77,8 @@ public class SecurityConfig {
   /** Secure by default: only the ping and the health checks are open. */
   @Bean
   public SecurityFilterChain securityFilterChain(
-      HttpSecurity http, OAuth2ResourceServerProperties properties) throws Exception {
+      HttpSecurity http, OAuth2ResourceServerProperties properties, RealmKeys keys)
+      throws Exception {
     BearerTokenAuthenticationEntryPoint bearer = new BearerTokenAuthenticationEntryPoint();
     AuthenticationEntryPoint unauthorized =
         (request, response, ex) -> {
@@ -88,11 +92,12 @@ public class SecurityConfig {
           write(response, "FORBIDDEN", "Not allowed");
         };
     // A token was sent and failed. Keys that couldn't be fetched are Keycloak's problem: 503, so
-    // the caller keeps its token. A rate-limited refetch (an unknown kid, most likely forged) is a
-    // 401, or anyone could make the server look down. Never say which check failed.
+    // the caller keeps its token. Once keys have loaded, a rate-limited refetch (an unknown kid,
+    // most likely forged) is a 401, or anyone could make the server look down; before that, it is
+    // still the outage. Never say which check failed.
     AuthenticationFailureHandler failure =
         (request, response, ex) -> {
-          if (ex instanceof AuthenticationServiceException && !rateLimited(ex)) {
+          if (ex instanceof AuthenticationServiceException && !(rateLimited(ex) && keys.loaded())) {
             response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
             response.setHeader(HttpHeaders.RETRY_AFTER, "30");
             write(response, "DEPENDENCY_UNAVAILABLE", "Sign-in is unavailable; retry shortly");
@@ -132,23 +137,31 @@ public class SecurityConfig {
   }
 
   /**
-   * The decoder, on its own key source: keys cached 5 min (refreshed ahead, the builder's default),
-   * an unknown kid refetched at most every 30 s, cached keys kept through a 1 h outage, 1 s connect
-   * and 2 s read timeouts. Nothing is fetched at startup. Boot's own {@code issuer-uri} and {@code
-   * audiences} handling doesn't apply to it, so both are checked here.
+   * The realm's keys: cached 5 min (refreshed ahead, the builder's default), an unknown kid
+   * refetched at most every 30 s, cached keys kept through a 1 h outage, 1 s connect and 2 s read
+   * timeouts. Nothing is fetched at startup.
    */
   @Bean
-  public JwtDecoder jwtDecoder(OAuth2ResourceServerProperties properties, SecuritySettings settings)
+  public RealmKeys realmKeys(OAuth2ResourceServerProperties properties)
       throws MalformedURLException {
-    OAuth2ResourceServerProperties.Jwt jwt = properties.getJwt();
-    JWKSource<SecurityContext> keys =
+    return new RealmKeys(
         JWKSourceBuilder.create(
-                URI.create(jwt.getJwkSetUri()).toURL(),
+                URI.create(properties.getJwt().getJwkSetUri()).toURL(),
                 new DefaultResourceRetriever(1000, 2000, 512 * 1024))
             .cache(300_000, 5_000)
             .rateLimited(30_000)
             .outageTolerant(3_600_000)
-            .build();
+            .build());
+  }
+
+  /**
+   * The decoder, on {@link RealmKeys}. Boot's own {@code issuer-uri} and {@code audiences} handling
+   * doesn't apply to it, so both are checked here.
+   */
+  @Bean
+  public JwtDecoder jwtDecoder(
+      OAuth2ResourceServerProperties properties, SecuritySettings settings, RealmKeys keys) {
+    OAuth2ResourceServerProperties.Jwt jwt = properties.getJwt();
     NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(keys).build();
     String audience = audience(properties);
     // The default allows 60 s of clock skew; the timestamp validator narrows it to the setting.
@@ -160,6 +173,32 @@ public class SecurityConfig {
                 JwtClaimNames.AUD, aud -> aud != null && aud.contains(audience)));
     decoder.setJwtValidator(validator);
     return decoder;
+  }
+
+  /**
+   * The key source, remembering whether keys ever loaded: until they have, the rate limit's
+   * refusals are still the outage (503), not a forged kid (401).
+   */
+  public static final class RealmKeys implements JWKSource<SecurityContext> {
+
+    private final JWKSource<SecurityContext> source;
+    private volatile boolean loaded;
+
+    RealmKeys(JWKSource<SecurityContext> source) {
+      this.source = source;
+    }
+
+    @Override
+    public List<JWK> get(JWKSelector selector, SecurityContext context) throws KeySourceException {
+      List<JWK> keys = source.get(selector, context);
+      loaded = true;
+      return keys;
+    }
+
+    /** Whether a key set has been fetched at least once. */
+    public boolean loaded() {
+      return loaded;
+    }
   }
 
   /**

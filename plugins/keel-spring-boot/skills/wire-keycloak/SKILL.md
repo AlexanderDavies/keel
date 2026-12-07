@@ -45,9 +45,9 @@ file); `client(...)` makes test clients through the admin API (password grant, `
 scopes `basic`, `roles` and, when asked, `<server>-api`); `user(...)` makes users holding the given roles.
 
 `KeycloakWiringIntegrationTest.java` (`@SpringBootTest(RANDOM_PORT)`, its own container started in a static block,
-`app.security.clock-skew=1s`, methods ordered because the last ones stop Keycloak). A nested `@RestController` it
-`@Import`s answers `GET /v1/wiring-probe` with `jwt.getSubject()` under `@PreAuthorize("hasRole('<server>-user')")`.
-One method each:
+`app.security.clock-skew=1s`, ordered; each outage test calls an idempotent `stopKeycloak()` and uses a token taken
+in the static block, so none relies on another). A nested `@RestController` it `@Import`s answers `GET
+/v1/wiring-probe` with `jwt.getSubject()` under `@PreAuthorize("hasRole('<server>-user')")`. One method each:
 
 - a valid token → 200 with the caller's `sub`; no token → 401 envelope `UNAUTHORIZED`, `WWW-Authenticate: Bearer`;
 - a token from a client without the `<server>-api` scope (`fullScopeAllowed: false`, so the `roles` scope can't add
@@ -58,13 +58,15 @@ One method each:
 - a new realm key (`components().add`: `"rsa-generated"`, `"org.keycloak.keys.KeyProvider"`, priority `500`) → a
   token with the new `kid` gets 200 (at once, or once the 30 s rate-limit window opens);
 - ten tokens with forged `kid`s → each 401, never 503;
-- `KEYCLOAK.stop()`, then a token signed with a cached key → 200;
-- a fresh context (`SpringApplicationBuilder(<AppName>Application.class)`, `--server.port=0`, the stopped URIs) starts,
-  answers a token with 503, `Retry-After: 30` and `DEPENDENCY_UNAVAILABLE`, and its readiness is 200;
+- Keycloak stopped (`KEYCLOAK.stop()`), a token signed with a cached key → 200;
+- a fresh context (`SpringApplicationBuilder(<AppName>Application.class)`, `--server.port=0`, the stopped URIs) starts;
+  4 requests to the probe, more than the rate limit allows, each get 503, `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`;
+  its readiness is 200;
 - `/actuator/health/readiness` of the main context → `UP` with Keycloak stopped.
 
 Every wait is a 250 ms poll bounded at `Duration.ofSeconds(30)`, failing with `Missing after 30 s: ` and what was
-missing. Run `./gradlew integrationTest` in `<server>`: it fails (no decoder, no 403 or 503 mapping). Keep the output.
+missing; each `HttpClient` has 30 s connect and request timeouts. Run `./gradlew integrationTest` in `<server>`:
+it fails (no decoder, no 403 or 503 mapping). Keep the output.
 
 ## 3. The realm (`../<iam>/realm/`)
 
@@ -80,7 +82,8 @@ and `../dev.sh down && ../dev.sh up` if it was running: `setup` gives `dev-cli` 
 
 ## 4. `application.yml`
 
-Under `spring:` (after `threads:`), and `app.security` at the end:
+Under `spring:` (after `threads:`), and `app.security` at the end. Nothing joins the readiness group: an outage
+must not pull instances while cached keys still work.
 
 ```yaml
   # Sign-in (../iam, keel-keycloak): tokens are checked locally against the realm's published keys.
@@ -97,28 +100,26 @@ app:
     clock-skew: 30s             # allowed on exp and nbf (Spring's default is 60 s)
 ```
 
-Nothing joins the readiness group: an outage must not pull instances while cached keys still work.
-
 ## 5. `SecurityConfig` and the 403
 
 `<pkg>/common/config/SecurityConfig.java` (`@EnableMethodSecurity`, `app.security` bound to a record):
 
 - One `SecurityFilterChain`: `/v1/ping`, `/actuator/health` and `/actuator/health/**` `permitAll()`,
   `anyRequest().authenticated()`; CSRF off and sessions `STATELESS` (bearer tokens only).
-- Its own decoder, because Boot's drops cached keys 5 minutes into an outage and refetches every unknown `kid`:
-  `NimbusJwtDecoder.withJwkSource(JWKSourceBuilder.create(jwkSetUrl, new DefaultResourceRetriever(1000, 2000, 512 *
-  1024)).cache(300_000, 5_000).rateLimited(30_000).outageTolerant(3_600_000).build())` (refresh-ahead is the
-  builder's default). Boot's `issuer-uri` and `audiences` then no longer apply, so the validator is
-  `JwtValidators.createDefaultWithIssuer(issuer)`, a `JwtTimestampValidator(clockSkew)` and a `JwtClaimValidator`
-  for `aud` ∋ the single `audiences` value. Nothing is fetched at startup.
+- Its own decoder, as Boot's drops cached keys 5 min into an outage and refetches every unknown `kid`:
+  `NimbusJwtDecoder.withJwkSource(keys)`; `keys` is a `RealmKeys` bean wrapping `JWKSourceBuilder.create(url, new
+  DefaultResourceRetriever(1000, 2000, 512 * 1024)).cache(300_000, 5_000).rateLimited(30_000).outageTolerant(3_600_000)
+  .build()` (refresh-ahead is the default) that records whether keys ever `loaded()`. Validator, as Boot's `issuer-uri`
+  and `audiences` no longer apply: `JwtValidators.createDefaultWithIssuer(issuer)`, `JwtTimestampValidator(clockSkew)`,
+  a `JwtClaimValidator` for `aud` ∋ the single `audiences` value. Nothing is fetched at startup.
 - Roles: `resource_access.<server>-api.roles` → `ROLE_<role>`, principal `sub`; no other client's roles.
 - 401 and 403 write the envelope after `BearerTokenAuthenticationEntryPoint` / `BearerTokenAccessDeniedHandler` set
   the status and `WWW-Authenticate`; the message never says which check failed.
 - A failure handler on `BearerTokenAuthenticationFilter`, set through `oauth2ResourceServer(o ->
   o.withObjectPostProcessor(...))`: an `AuthenticationServiceException` (keys could not be fetched) → 503,
-  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; but when its cause chain holds Nimbus' `RateLimitReachedException` (an
-  unknown, most likely forged `kid`) → 401. Without the handler Spring answers 500; without the exception, a burst
-  of forged `kid`s answers 503.
+  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; but when keys have loaded and its cause chain holds Nimbus'
+  `RateLimitReachedException` (an unknown, most likely forged `kid`) → 401. Before any key loaded, the rate limit's
+  refusals are the outage (503): a cold instance must not 401 valid tokens. Without the handler Spring answers 500.
 
 `GlobalExceptionHandler.java` gains `@ExceptionHandler(AccessDeniedException.class)` → 403 `FORBIDDEN`: otherwise its
 catch-all turns a `@PreAuthorize` denial into a 500. Green: the wiring test passes.
@@ -127,13 +128,11 @@ catch-all turns a `@PreAuthorize` denial into a 500. Green: the wiring test pass
 
 Every HTTP integration test gets `@DynamicPropertySource` → `TestTokens.register(registry, TestTokens.shared())` (in
 `IntegrationTestBase.java` if there is one) and a token on each protected call. In the scaffold that is
-`PingIntegrationTest.java`'s unknown route: `.headers(h -> h.setBearerAuth(TestTokens.tokenFor("dev-user")))`. Never
-open a path, or stub the decoder, to make a test pass.
+`PingIntegrationTest.java`'s unknown route: `.headers(h -> h.setBearerAuth(TestTokens.tokenFor("dev-user")))`.
 
 ## 7. Check, notes and commit
 
-- `./gradlew check` in `<server>` → `BUILD SUCCESSFUL` (Java 25, Docker). If `spotlessCheck` fails, run
-  `./gradlew spotlessApply` and check again.
+- `./gradlew check` in `<server>` → `BUILD SUCCESSFUL` (Java 25, Docker; `spotlessApply` if `spotlessCheck` fails).
 - Add to the `## Project notes` section of `<server>/CLAUDE.md` (outside the `keel:` markers), as the fixture: sign-in
   goes through `../<iam>`; the audience, role and authority names; the acting user is `jwt.getSubject()`, never an
   email, username or request field; the local URL and its two variables; 503 when keys can't be had; `TestTokens`.
@@ -147,4 +146,5 @@ open a path, or stub the decoder, to make a test pass.
 | "Boot's decoder is enough with `issuer-uri`" | It drops keys 5 minutes into an outage and makes Keycloak a per-request dependency on unknown `kid`s |
 | "A key-fetch failure is a bad token: 401" | 503: the token may be fine, and a 401 tells clients to sign in again |
 | "Give the test client full scope, it's simpler" | Then `roles` adds the audience anyway and the wrong-audience test proves nothing |
+| "Open the path or stub the decoder so a test passes" | Tests send real tokens from `TestTokens` |
 | "Add Keycloak to readiness" | An outage would pull every instance while cached keys still work |

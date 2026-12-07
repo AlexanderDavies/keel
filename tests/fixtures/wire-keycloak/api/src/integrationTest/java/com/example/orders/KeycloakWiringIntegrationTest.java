@@ -62,13 +62,13 @@ class KeycloakWiringIntegrationTest {
   private static final Duration WAIT = Duration.ofSeconds(30);
   private static final String PROBE = "/v1/wiring-probe";
   private static final Pattern KID = Pattern.compile("\"kid\"\\s*:\\s*\"([^\"]+)\"");
-  private static final HttpClient HTTP = HttpClient.newHttpClient();
+  private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(WAIT).build();
 
-  /** A token signed with a key the app has cached, taken before Keycloak stops. */
-  private static String cachedKeyToken;
+  /** A valid token, taken while Keycloak runs, for the outage tests. */
+  private static final String VALID;
 
   /** Where Keycloak was, for the fresh context started once it has stopped. */
-  private static String issuer;
+  private static final String ISSUER;
 
   static {
     KEYCLOAK.start();
@@ -81,7 +81,8 @@ class KeycloakWiringIntegrationTest {
     // without api-user holds a test-only role of api-api, in the api-api scope.
     otherRole("api-other");
     TestTokens.user(KEYCLOAK, "wiring-no-role", "api-other");
-    issuer = TestTokens.issuer(KEYCLOAK);
+    ISSUER = TestTokens.issuer(KEYCLOAK);
+    VALID = token("wiring-probe", "wiring-user");
   }
 
   @DynamicPropertySource
@@ -240,40 +241,46 @@ class KeycloakWiringIntegrationTest {
   @Test
   @Order(9)
   void keycloakStopped_keysCached_returns200() {
-    cachedKeyToken = token("wiring-probe", "wiring-user");
-    assertThat(status(port, cachedKeyToken)).isEqualTo(200);
-    KEYCLOAK.stop();
-    assertThat(status(port, cachedKeyToken)).isEqualTo(200);
+    if (KEYCLOAK.isRunning()) {
+      assertThat(status(port, VALID)).as("keys cached before the outage").isEqualTo(200);
+    }
+    stopKeycloak();
+    assertThat(status(port, VALID)).isEqualTo(200);
   }
 
   @Test
   @Order(10)
-  void freshContext_keycloakStopped_startsAndReturns503Envelope() {
+  void freshContext_keycloakStopped_startsAndEveryRequestIs503() {
+    stopKeycloak();
     try (ConfigurableApplicationContext fresh =
         new SpringApplicationBuilder(OrdersApplication.class)
             .run(
                 "--server.port=0",
                 "--OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:1",
                 "--OTLP_HTTP_URL=http://localhost:1",
-                "--spring.security.oauth2.resourceserver.jwt.issuer-uri=" + issuer,
+                "--spring.security.oauth2.resourceserver.jwt.issuer-uri=" + ISSUER,
                 "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri="
-                    + issuer
+                    + ISSUER
                     + "/protocol/openid-connect/certs")) {
       int freshPort = Integer.parseInt(fresh.getEnvironment().getProperty("local.server.port"));
-      client(freshPort)
-          .get()
-          .uri("/v1/any-protected-route")
-          .headers(h -> h.setBearerAuth(cachedKeyToken))
-          .exchange()
-          .expectStatus()
-          .isEqualTo(503)
-          .expectHeader()
-          .valueEquals("Retry-After", "30")
-          .expectBody()
-          .jsonPath("$.errors[0].code")
-          .isEqualTo("DEPENDENCY_UNAVAILABLE")
-          .jsonPath("$.traceId")
-          .exists();
+      // More requests than the rate limit lets through in its 30 s window: with no keys ever
+      // loaded, each is an outage (503), never a bad token (401).
+      for (int i = 0; i < 4; i++) {
+        client(freshPort)
+            .get()
+            .uri(PROBE)
+            .headers(h -> h.setBearerAuth(VALID))
+            .exchange()
+            .expectStatus()
+            .isEqualTo(503)
+            .expectHeader()
+            .valueEquals("Retry-After", "30")
+            .expectBody()
+            .jsonPath("$.errors[0].code")
+            .isEqualTo("DEPENDENCY_UNAVAILABLE")
+            .jsonPath("$.traceId")
+            .exists();
+      }
       client(freshPort).get().uri("/actuator/health/readiness").exchange().expectStatus().isOk();
     }
   }
@@ -281,6 +288,7 @@ class KeycloakWiringIntegrationTest {
   @Test
   @Order(11)
   void keycloakStopped_readinessStaysUp() {
+    stopKeycloak();
     client(port)
         .get()
         .uri("/actuator/health/readiness")
@@ -290,6 +298,14 @@ class KeycloakWiringIntegrationTest {
         .expectBody()
         .jsonPath("$.status")
         .isEqualTo("UP");
+  }
+
+  /** Idempotent: the outage tests stop Keycloak whatever order they run in. */
+  private static void stopKeycloak() {
+    if (KEYCLOAK.isRunning()) {
+      KEYCLOAK.stop();
+    }
+    assertThat(KEYCLOAK.isRunning()).as("Keycloak stopped").isFalse();
   }
 
   private static void otherRole(String name) {
@@ -324,6 +340,7 @@ class KeycloakWiringIntegrationTest {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + PROBE))
             .header("Authorization", "Bearer " + token)
+            .timeout(WAIT)
             .build();
     try {
       return HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
