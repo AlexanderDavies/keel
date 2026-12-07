@@ -75,7 +75,10 @@ Check, on every request, before anything else runs:
 ## 5. Roles and ownership
 
 - **Map the server's own client roles to permissions**: `resource_access.<server>-api.roles`, nothing else (another
-  server's roles mean nothing here). Missing or invalid token → **401**; valid token without the role → **403**.
+  server's roles mean nothing here). Missing or invalid token, or one not for this server → **401**; a token for this
+  server without the role an endpoint requires (`<server>-admin`, say) → **403**. Keycloak puts a server in `aud`
+  only for a user holding one of its roles, so every user holds `<server>-user` through `default-roles-<app>`
+  (`keel-keycloak:realm` §6).
 - **Roles say what kind of caller this is; ownership stays in the app.** "Only the owner may see this order" is a
   query scoped by `sub` (`WHERE owner_sub = :sub`), never a Keycloak role or group per object. Data is keyed by
   `sub` in every table and event key.
@@ -97,9 +100,10 @@ Answers when the keys cannot be had:
 
 - **Keys could not be fetched** (Keycloak unreachable, nothing cached): **503** with `Retry-After` and the error
   envelope. Not 401: the caller's token may be fine, and a 401 tells clients to drop it and sign in again.
-- **Unknown `kid` and the rate limit allows no refetch**, or a refetch that doesn't have it: **401**. The token is
-  most likely forged, and a 503 here would let anyone make the server look down. (Some libraries report the rate
-  limit as a key-fetch failure; map that cause to 401.)
+- **Unknown `kid` and the rate limit allows no refetch**, or a refetch that doesn't have it: **401**, but only while
+  the server holds usable keys (the last successful fetch, a body that parses as a key set, within the outage
+  tolerance); otherwise **503**, as above. The token is most likely forged, and a 503 here would let anyone make the
+  server look down. (Some libraries report the rate limit as a key-fetch failure; map that cause to 401.)
 - **Start lazily**: no call to Keycloak at startup, so a server starts while Keycloak is down. **Readiness does not
   include Keycloak**: an outage would otherwise pull every instance out of the load balancer, while cached keys
   still work.
@@ -116,10 +120,12 @@ Answers when the keys cannot be had:
 
 - **Integration tests use real tokens** from a Keycloak container on the image the component pins, importing the
   project's realm file: never a mocked decoder or a hand-signed token standing in for Keycloak.
-- Cover: a valid token → 200; no token, a wrong audience, an expired token and a bad signature → 401; a token
-  without the role → 403; Keycloak stopped with keys cached → still 200; keys never fetched and Keycloak stopped → 503.
+- Cover: a valid token → 200; no token, a wrong audience, a wrong issuer, an expired token and a bad signature → 401;
+  a token for the server without the endpoint's role → 403; Keycloak stopped with keys cached → still 200; keys
+  never fetched and Keycloak stopped → 503.
 - A wrong-audience token comes from a client with `fullScopeAllowed: false` that lacks the scope, or from a user
-  without the server's roles; otherwise the `roles` scope adds the audience anyway.
+  without any of the server's roles (its default roles removed); otherwise the `roles` scope adds the audience anyway.
+  A 403 test's user likewise has its default roles removed and holds another role of the server.
 - An "expired" test waits out the lifespan plus the clock skew, or the test configures a smaller skew.
 - Locally, by hand: the `curl` in the component's `README.md` gets a `dev-cli` token for the test user that every
   wired server accepts.

@@ -26,14 +26,15 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
   volume, and a restart loads the file again. Console changes are written back with `lib/export-realm.sh`.
 - A starting realm with practices 2–5, 8 and 13 in place: realm named after the product, never `master`; brute-force
   protection, a length-based password policy, email verification, OTP and WebAuthn available; 5-minute access tokens,
-  single-use refresh tokens, session limits, RS256; login and admin events with short retention; the `basic` and
-  `roles` client scopes, so tokens carry `sub` and `resource_access`.
+  single-use refresh tokens, session limits, RS256; login and admin events kept 7 days (`eventsExpiration`,
+  `adminEventsExpiration`); the `basic` and `roles` client scopes, so tokens carry `sub` and `resource_access`;
+  `default-roles-<app>` declared, so each wired server's `<server>-user` joins it and every user can call that server.
 - Test users only in `realm/<app>-users-0.json`, with local-only passwords; never in the realm file, which holds only
   clients' service-account users (their role grants are client configuration).
 - Client secrets as `${NAME}` placeholders that Keycloak fills at import. `.env.example` holds the local values and
-  the admin login; `dev.sh up` copies it to `.env` when missing (a keel-core change that applies to every component
-  with an `.env.example`), and the compose file passes each value as `${NAME:?}`, so a missing one fails `up` instead
-  of being imported as the literal text.
+  the admin login; `dev.sh` copies it to `.env` when missing (a keel-core change that applies to every component
+  with a compose file and an `.env.example`), and the compose file passes each value as `${NAME:?}`, so a missing one
+  fails `up` instead of being imported as the literal text.
 - A one-shot `setup` (the same image, `kcadm.sh`) that, on every `dev.sh up`, creates the local-only `dev-cli` client
   (public, password grant only, never in the realm file) and gives it every client scope named after a client in the
   realm, so one `curl` gets a token that every wired server accepts. `dev.sh up` waits for it through `ready`.
