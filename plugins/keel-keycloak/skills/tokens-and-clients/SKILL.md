@@ -22,8 +22,9 @@ description: Use when writing or reviewing code that checks Keycloak tokens, cal
   scope**. With `fullScopeAllowed: false` a held role that is not in scope never reaches the token. For a server's
   role, the `<server>-api` scope carries it (and the audience); for `view-users`, the `realm-management` scope mapping
   above does. The grant itself is a user entry `service-account-<client>` with `"serviceAccountClientId": "<client>"`
-  and `clientRoles`: the realm file holds no users, so locally it goes in `realm/<app>-users-0.json`, and other
-  environments grant it at deploy time.
+  and `clientRoles` (and no password or email) **in the realm file**: it is client configuration, so every
+  environment imports it, and the export keeps it and the scope mapping. Never in the users file, which only local
+  Keycloak loads.
 - **The admin API (Keycloak 26.8) also needs its audience**, which only the `kc-admin-api` scope adds: tested, a
   token with `view-users` in scope but without that audience gets **401**, and one with the audience but without
   `view-users` in scope gets **403**. Its admin client is the one client that takes `kc-admin-api`. In the realm

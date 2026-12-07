@@ -14,7 +14,7 @@ workflow and principles. How a Spring Boot server checks tokens lives in `keel-s
 | `realm/{{app_name}}-users-0.json` | **Local test users only**, with local-only passwords; project-owned |
 | `.env.example` | Local-only admin login and the value of each `${NAME}` placeholder in `realm/`; copied to `.env` (git-ignored) |
 | `lib/realm-check.py` | Keel-owned (`keel upgrade` replaces it): the realm check CI runs |
-| `lib/export-realm.sh` | Keel-owned: writes a realm changed in the admin console back to `realm/` (without users or secrets) |
+| `lib/export-realm.sh` | Keel-owned: writes a realm changed in the admin console back to `realm/` (without test users or secrets) |
 | `runbooks/` | Failed logins and lockouts, linked by the `obs` alerts |
 | `README.md` | Ports (loopback only), getting a token, changing the realm, what production needs |
 
@@ -22,7 +22,8 @@ workflow and principles. How a Spring Boot server checks tokens lives in `keel-s
 
 1. The realm file is the only copy; nothing survives a restart. Console changes are exported back or lost.
 2. One realm, `{{app_name}}`; never `master` for app users. Admin console and login are local only.
-3. Test users only in the users file; no `users` in the realm file.
+3. Test users only in the users file; the realm file's `users` are only clients' service accounts (no password,
+   no email).
 4. No literal client secrets: `${NAME}` placeholders, passed by `docker-compose.yml` as `${NAME:?}`.
 5. PKCE (`S256`) for apps on the user's device; no implicit or password grant; exact redirect URIs and web origins;
    `fullScopeAllowed: false` on every client with a flow.

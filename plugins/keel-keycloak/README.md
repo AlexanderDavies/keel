@@ -28,7 +28,8 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
   protection, a length-based password policy, email verification, OTP and WebAuthn available; 5-minute access tokens,
   single-use refresh tokens, session limits, RS256; login and admin events with short retention; the `basic` and
   `roles` client scopes, so tokens carry `sub` and `resource_access`.
-- Test users only in `realm/<app>-users-0.json`, with local-only passwords; never in the realm file.
+- Test users only in `realm/<app>-users-0.json`, with local-only passwords; never in the realm file, which holds only
+  clients' service-account users (their role grants are client configuration).
 - Client secrets as `${NAME}` placeholders that Keycloak fills at import. `.env.example` holds the local values and
   the admin login; `dev.sh up` copies it to `.env` when missing (a keel-core change that applies to every component
   with an `.env.example`), and the compose file passes each value as `${NAME:?}`, so a missing one fails `up` instead
@@ -38,11 +39,13 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
   realm, so one `curl` gets a token that every wired server accepts. `dev.sh up` waits for it through `ready`.
 - `lib/realm-check.py` (Keel-owned, Python standard library, refreshed by `keel upgrade`): fails wildcard redirect
   URIs or web origins, implicit and password grants, public clients without PKCE `S256`, literal secrets, long access
-  tokens, reusable refresh tokens, brute-force protection off, `sslRequired: none`, users in the realm file, the
-  `master` realm, clients with a flow and `fullScopeAllowed` not false, a `clientScopes` array without `basic` and
-  `roles`, and Keycloak's built-in clients or `dev-cli` in the file.
-- `lib/export-realm.sh` (Keel-owned): exports the running realm through the admin API, drops users, built-in clients
-  and `dev-cli`, turns secrets back into placeholders, and runs the check.
+  tokens, reusable refresh tokens, brute-force protection off, `sslRequired: none`, users in the realm file (other
+  than clients' service-account users, without password or email), the `master` realm, clients with a flow and
+  `fullScopeAllowed` not false, a `clientScopes` array without `basic` and `roles`, and Keycloak's built-in clients or
+  `dev-cli` in the file.
+- `lib/export-realm.sh` (Keel-owned): exports the running realm through the admin API, drops users (keeping the
+  service-account users of the project's clients, with their role grants), built-in clients and `dev-cli`, turns
+  secrets back into placeholders, and runs the check.
 - A CI job that runs the realm check, then starts Keycloak with the realm and waits for it to be ready, printing the
   last log lines on failure.
 - Runbooks for failed logins and lockouts, linked by the `obs` alerts when Keycloak reports to `obs`.

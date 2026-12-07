@@ -18,8 +18,8 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
   `../dev.sh down` and `../dev.sh up` to load it (about 10 s). Not `docker compose restart`: it reloads the realm but
   does not rerun `setup`, so `dev-cli` is gone.
 - **Or change it in the admin console**, then write it back before stopping:
-  `bash lib/export-realm.sh $(docker compose ps -q keycloak)`. The export drops users, Keycloak's built-in clients
-  and `dev-cli`, turns secrets back into placeholders, and runs the check. Read the diff before committing: an export
+  `bash lib/export-realm.sh $(docker compose ps -q keycloak)`. The export drops users (except service accounts), Keycloak's
+  built-in clients and `dev-cli`, turns secrets back into placeholders, and runs the check. Read the diff before committing: an export
   carries every default Keycloak writes, so keep only what you meant to change.
 - `lib/realm-check.py` and `lib/export-realm.sh` are Keel's (`keel upgrade` replaces them); never edit them.
 
@@ -32,8 +32,11 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
 
 ## 3. Test users only in the users file
 
-- Test users live in **`realm/<app>-users-0.json`**, which Keycloak imports with the realm; never a `users` key in the
-  realm file (the check fails it), because the realm file is what production imports.
+- Test users live in **`realm/<app>-users-0.json`**, which Keycloak imports with the realm; never in the realm file
+  (the check fails them), because the realm file is what production imports.
+- The realm file's only users are **clients' service accounts** (`service-account-<client>`, `serviceAccountClientId`,
+  role grants, no password or email): client configuration every environment needs
+  (`keel-keycloak:tokens-and-clients` §1).
 - Each password says it is local only (`dev-local-only`: the check fails a password without `local-only`).
 - A user here gets no `default-roles-<app>` by itself: keep `"realmRoles": ["default-roles-<app>"]`. Grant a server's
   role with `"clientRoles": {"<server>-api": ["<server>-user"]}`, so the test user's token works on that server.
