@@ -616,7 +616,7 @@ class SharedQuestionTests(unittest.TestCase):
             self.assertIn(needle, flat, needle)
         self.assertNotIn("name every candidate", flat)
         # R15: obs added after kafka asks about kafka separately; `--all` takes only own clients.
-        for needle in ("**Send `<kafka>` telemetry to `<obs>`**", "keel wiring record <kafka> --to <obs>",
+        for needle in ("**Send `<shared>` telemetry to `<obs>`**", "keel wiring record <shared> --to <obs>",
                        "`--all` records only the own clients"):
             self.assertIn(needle, flat, needle)
         self.assertIn("/keel-kafka:refresh", self.skill("keel-core", "upgrade"))
@@ -634,6 +634,25 @@ class SharedQuestionTests(unittest.TestCase):
                              ("keel-core", "definition-of-done"), ("keel-core", "no-behaviour-change"),
                              ("keel-kafka", "scaffold")):
             self.assertLessEqual(len(self.skill(plugin, name).splitlines()), 150, name)
+
+    def test_keycloak_question_wording(self):
+        text = self.skill("keel-core", "add-component")
+        flat = " ".join(text.split())
+        for needle in ("| Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |",
+                       "**Sign in with `<iam>`**", "**Send `<shared>` telemetry to `<obs>`**",
+                       "one per shared folder", "keel-spring-boot:wire-keycloak"):
+            self.assertIn(needle, flat, needle)
+        self.assertNotIn("(iOS, Keycloak)", flat)
+        self.assertIn("/keel-keycloak:refresh", self.skill("keel-core", "upgrade"))
+        self.assertIn("keel-keycloak", self.skill("keel-core", "plan-inputs"))
+        for name in ("definition-of-done", "no-behaviour-change"):
+            flat_skill = " ".join(self.skill("keel-core", name).split())
+            self.assertIn("keel-keycloak:reviewer", flat_skill, name)
+            self.assertIn("security configuration, token validation or the realm file for `keel-keycloak:reviewer`",
+                          flat_skill, name)
+        for name in ("add-component", "upgrade", "plan-inputs", "definition-of-done", "no-behaviour-change"):
+            self.assertLessEqual(len(self.skill("keel-core", name).splitlines()), 150, name)
+        self.assertLessEqual(len(self.skill("keel-keycloak", "scaffold").splitlines()), 150)
 
 
 class EvalTests(unittest.TestCase):
