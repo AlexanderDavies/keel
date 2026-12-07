@@ -89,7 +89,7 @@ Important. Then every practice; name the rule each finding breaks (skill and sec
 | 4 | No literal secrets | Every `secret` a `${NAME}` placeholder, with its `.env.example` value and a `${NAME:?}` compose line |
 | 5 | PKCE, no risky grants | Apps on the device: public, Authorization Code, PKCE `S256`; no implicit or password grant in the file; exact redirect URIs and web origins; `fullScopeAllowed: false` on every client with a flow |
 | 6 | One audience per server | Server client `<server>-api` with no flow; client scope `<server>-api` with its audience mapper; the server requires `aud` ∋ `<server>-api` and rejects other audiences |
-| 7 | Service clients | Service-to-service calls use their own confidential client with client credentials and the narrowest role; the admin API client holds only `view-users`; no shared clients or secrets; the user's token never forwarded |
+| 7 | Service clients | Service-to-service calls use their own confidential client with client credentials and the narrowest role; each role both held and in the client's scope (`<server>-api` scope; `realm-management` scope mapping); the admin API client holds only `view-users` and takes `kc-admin-api`; no shared clients or secrets; the user's token never forwarded |
 | 8 | Token lifetimes | `accessTokenLifespan` about 300 (at most 900); `revokeRefreshToken` true with reuse 0; session idle and maximum set; RS256 |
 | 9 | Local checks | Signature against the published keys, exact `iss`, `aud`, `exp` with a small clock skew, on every request; no per-request introspection or userinfo |
 | 10 | `sub` and few claims | The actor is `sub`, never email or username; no identity fields in requests; no extra personal claims mapped into access tokens |

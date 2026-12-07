@@ -63,7 +63,8 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
   mapper adds every server whose role the user holds to `aud`, so one app's token is accepted by servers it was never
   meant to call. Without it, a role reaches a token only when it is mapped to the client or to a scope the client takes.
 - A server is a client that **only receives tokens** (`<server>-api`, no flow enabled); a service that calls another
-  is a confidential client with only the service-account flow. Both are in `keel-keycloak:tokens-and-clients`.
+  is a confidential client with only the service-account flow, and its role must be both granted and in its scope.
+  Both are in `keel-keycloak:tokens-and-clients` §1.
 - Never put Keycloak's built-in clients (`account`, `account-console`, `admin-cli`, `broker`, `realm-management`,
   `security-admin-console`) or `dev-cli` in the file: Keycloak and `setup` create them, and the check fails them.
 
@@ -77,8 +78,10 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
   (`clientScopeMappings`), so a client that takes the scope gets the audience and the role together.
   `keel-spring-boot:wire-keycloak` adds all three; a client that calls the server lists the scope in
   `defaultClientScopes`.
-- **`kc-admin-api` is Keycloak's own scope** (it adds the admin API to `aud`): never give it to an app, and never name
-  a scope of yours `kc-...`. `setup` attaches to `dev-cli` only the scopes named after a client in the realm.
+- **`kc-admin-api` is Keycloak's own scope** (it adds the admin API to `aud`): never give it to an app; the one
+  exception is a server's admin API client (`keel-keycloak:tokens-and-clients` §1). Keep it in the `clientScopes`
+  array when a client names it, or the import drops the reference. Never name a scope of yours `kc-...`. `setup`
+  attaches to `dev-cli` only the scopes named after a client in the realm.
 - Roles are **client roles on the server's client** (`<server>-user`, `<server>-admin`), named for what they allow;
   realm roles only for something every server means the same way.
 

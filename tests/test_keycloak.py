@@ -218,7 +218,9 @@ class KeycloakSkillsTests(unittest.TestCase):
         tokens = self.skill("tokens-and-clients")[1]
         for needle in ("aud", "sub", "503", "Retry-After", "401", "kid", "client credentials", "<server>-api",
                        "<server>-user", "view-users", "issuer", "clock skew", "introspection", "never logged",
-                       "keel-keycloak:realm", "keel-spring-boot:wire-keycloak"):
+                       "keel-keycloak:realm", "keel-spring-boot:wire-keycloak", "kc-admin-api",
+                       '"realm-management": [{"client": "<client>", "roles": ["view-users"]}]',
+                       "serviceAccountClientId", "in the client's", "fullScopeAllowed: false"):
             self.assertIn(needle, tokens, needle)
 
         meta, scaffold = self.skill("scaffold")
@@ -249,7 +251,8 @@ class KeycloakSkillsTests(unittest.TestCase):
         section = security.split("### 16.1", 1)[1].split("### 16.4", 1)[0]
         for needle in ("<server>-api", "issuer-uri", "jwk-set-uri", "keel-keycloak:tokens-and-clients",
                        "keel-keycloak:realm", "keel-spring-boot:wire-keycloak", "jwt.getSubject()", "view-users",
-                       "client credentials"):
+                       "client credentials", "JwtValidators.createDefaultWithIssuer(issuer)", "JwtClaimValidator",
+                       "withJwkSource", "AuthenticationServiceException"):
             self.assertIn(needle, section, needle)
         testing = (SPRING_SKILLS / "testing/SKILL.md").read_text()
         self.assertIn("quay.io/keycloak/keycloak:26.8.2", testing)
