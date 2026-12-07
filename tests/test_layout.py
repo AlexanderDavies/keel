@@ -616,7 +616,7 @@ class SharedQuestionTests(unittest.TestCase):
                        "--to <obs>", "Not now"):
             self.assertIn(needle, text, needle)
         flat = " ".join(text.split())
-        for needle in ("lists only other shared folders", "only that question", "own clients",
+        for needle in ("lists only other shared folders", "only those questions (one per shared folder)", "own clients",
                        "**Connect to `<kafka>`**", "`client_label` only as what `keel state` shows",
                        "feat: connect <clients> to <kafka>", "feat: send telemetry from <clients> to <obs>"):
             self.assertIn(needle, flat, needle)
@@ -646,8 +646,14 @@ class SharedQuestionTests(unittest.TestCase):
         flat = " ".join(text.split())
         for needle in ("| Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |",
                        "**Sign in with `<iam>`**", "**Send `<shared>` telemetry to `<obs>`**",
-                       "one per shared folder", "keel-spring-boot:wire-keycloak"):
+                       "one per shared folder", "keel-spring-boot:wire-keycloak", "kafka or iam just added",
+                       '`"feat: sign in <clients> with <iam>"`',
+                       # obs added while kafka exists: Send `kafka` telemetry, one question per shared folder.
+                       "a shared folder among them is another shared component that reports to obs (kafka, iam)",
+                       "the questions (one per shared folder)", "only those questions (one per shared folder)"):
             self.assertIn(needle, flat, needle)
+        for stale in ("both questions", "only that question"):
+            self.assertNotIn(stale, flat, stale)
         self.assertNotIn("(iOS, Keycloak)", flat)
         self.assertIn("/keel-keycloak:refresh", self.skill("keel-core", "upgrade"))
         self.assertIn("keel-keycloak", self.skill("keel-core", "plan-inputs"))
