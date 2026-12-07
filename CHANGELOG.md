@@ -72,10 +72,13 @@
   Keycloak container: a wired server is secure by default (every endpoint but `/v1/ping` and health needs a valid
   token for `<server>-api`). A custom decoder checks tokens locally (keys cached 5 minutes, kept through 1 hour of
   outage, an unknown key id refetched at most every 30 s); a key-fetch failure answers 503 with `Retry-After`, except a
-  rate-limited fetch answers 401 only while the server holds usable keys, and a server started during an outage
-  answers 503. Roles come only from `resource_access.<server>-api`. Keycloak adds a server's audience only for users
-  holding one of its roles, so a signed-in user with no role on a server gets 401, not 403. The server client
-  `<server>-api` is a public client with every flow off (no secret).
+  rate-limited fetch answers 401 only while the server holds usable keys (the last fetch that parsed as a key set, not
+  any 200, within the outage tolerance), and a server started during an outage answers 503. Roles come only from
+  `resource_access.<server>-api`. Keycloak adds a server's audience only for users holding one of its roles, so
+  `wire-keycloak` adds `<server>-user` to the realm's `default-roles-<app>`: every user, a real sign-up included, can
+  call the server (the users file grants nothing); a user with another role of the server but not that one gets 403.
+  The proof test also sends a validly signed token with the wrong `iss` (401). The server client `<server>-api` is a
+  public client with every flow off (no secret).
 
 ### keel-postgres (new)
 - Postgres 18.7 and Flyway 13.13.0 as a compose component with `<app_name_sql>_owner`, `<app_name_sql>_app`
@@ -133,6 +136,8 @@
   The realm file may hold service-account users (no credentials, no email) so client role grants reach production,
   where only the realm file is imported. Secrets are `${NAME}` placeholders filled from `.env` (copied from
   `.env.example` by `dev.sh`; the CI job copies it before the realm check). A one-shot `setup` creates the local-only `dev-cli` client on every `up`.
+- The skeleton realm declares `default-roles-<app>` (with Keycloak's own composites, so servers' roles can join it)
+  and expires admin events after 7 days (`attributes.adminEventsExpiration`), like login events.
 - `lib/realm-check.py` (CI and local) fails wildcard redirects, implicit and password grants, public clients without
   PKCE, literal secrets, long tokens, reusable refresh tokens, brute-force protection off, `master`, ordinary users in
   the realm file, and clients with a flow and a full scope.

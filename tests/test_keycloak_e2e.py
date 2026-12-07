@@ -211,7 +211,7 @@ class KeycloakE2ETest(unittest.TestCase):
 
     def apply_keycloak(self, ports):
         """wire-keycloak's api files with its literal ports substituted (CLAUDE.md's project note is documentation,
-        so it is left out); its realm and users additions merged into iam's realm files as the skill says."""
+        so it is left out); its realm additions merged into iam's realm file as the skill says."""
         api_fixture = KC_FIXTURE / "api"
         for src in sorted(p for p in api_fixture.rglob("*") if p.is_file() and p.name != "CLAUDE.md"):
             text = src.read_text()
@@ -227,19 +227,16 @@ class KeycloakE2ETest(unittest.TestCase):
 
         realm_dir = self.root / "iam" / "realm"
         realm_path = realm_dir / ("%s-realm.json" % REALM)
-        users_path = realm_dir / ("%s-users-0.json" % REALM)
         realm = json.loads(realm_path.read_text())
-        users = json.loads(users_path.read_text())
         add = json.loads((KC_FIXTURE / "iam" / "realm-additions.json").read_text())
         realm["clients"] = realm.get("clients", []) + add["clients"]
         realm["clientScopes"] = realm["clientScopes"] + add["clientScopes"]
-        realm.setdefault("roles", {}).setdefault("client", {}).update(add["roles"]["client"])
+        realm["roles"].setdefault("client", {}).update(add["roles"]["client"])
+        for extra in add["roles"]["realm"]:
+            role = next(r for r in realm["roles"]["realm"] if r["name"] == extra["name"])
+            role["composites"].setdefault("client", {}).update(extra["composites"]["client"])
         realm.setdefault("clientScopeMappings", {}).update(add["clientScopeMappings"])
-        for grant in json.loads((KC_FIXTURE / "iam" / "users-additions.json").read_text())["users"]:
-            user = next(u for u in users["users"] if u["username"] == grant["username"])
-            user.setdefault("clientRoles", {}).update(grant["clientRoles"])
         realm_path.write_text(json.dumps(realm, indent=2) + "\n")
-        users_path.write_text(json.dumps(users, indent=2) + "\n")
         check = self.run_in(self.root / "iam", "python3", "lib/realm-check.py", "realm", REALM)
         self.assertEqual((check.returncode, check.stdout.strip()), (0, "realm ok: 1 clients"),
                          check.stdout + check.stderr)

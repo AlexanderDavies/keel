@@ -21,13 +21,14 @@ class RealmKeysTest {
 
   private final MutableClock clock = new MutableClock(T0);
   private boolean keycloakUp = true;
+  private String body = "{\"keys\":[]}";
   private final RealmKeys keys =
       new RealmKeys(
           url -> {
             if (!keycloakUp) {
               throw new IOException("Connection refused");
             }
-            return new Resource("{\"keys\":[]}", "application/json");
+            return new Resource(body, "application/json");
           },
           clock);
 
@@ -40,6 +41,23 @@ class RealmKeysTest {
   void failedFetchOnly_keysAreNotUsable() {
     keycloakUp = false;
     assertThatThrownBy(() -> keys.retrieveResource(jwks())).isInstanceOf(IOException.class);
+    assertThat(keys.usable()).isFalse();
+  }
+
+  @Test
+  void okResponseWithoutKeys_doesNotCountAsFetched() throws IOException {
+    body = "<html>Sign in to the proxy</html>";
+    keys.retrieveResource(jwks());
+    assertThat(keys.usable()).isFalse();
+  }
+
+  @Test
+  void refetchWithoutKeys_doesNotExtendTheWindow() throws IOException {
+    keys.retrieveResource(jwks());
+    body = "<html>Sign in to the proxy</html>";
+    clock.now = T0.plus(Duration.ofMinutes(30));
+    keys.retrieveResource(jwks());
+    clock.now = T0.plus(TOLERANCE).plusMillis(1);
     assertThat(keys.usable()).isFalse();
   }
 

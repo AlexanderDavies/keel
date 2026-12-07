@@ -43,7 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Proves the wiring to {@code ../iam} against a real Keycloak importing the project's realm: real
- * tokens are accepted, every bad one is a 401, a missing role a 403, and a Keycloak outage is
+ * tokens are accepted (a user's default roles carry the server's role), every bad one is a 401, a
+ * token whose audience comes from another role of the server a 403, and a Keycloak outage is
  * survived with cached keys (and is a 503, never a 401, when no key was ever fetched). The methods
  * run in order: the last ones stop Keycloak.
  */
@@ -76,11 +77,12 @@ class KeycloakWiringIntegrationTest {
     TestTokens.client(KEYCLOAK, "wiring-probe", true, Map.of());
     TestTokens.client(KEYCLOAK, "wiring-other", false, Map.of());
     TestTokens.client(KEYCLOAK, "wiring-short", true, Map.of("access.token.lifespan", "2"));
-    TestTokens.user(KEYCLOAK, "wiring-user", TestTokens.ROLE);
+    // No role granted: api-user comes through default-roles-orders, as for a user who signs up.
+    TestTokens.user(KEYCLOAK, "wiring-user");
     // Keycloak adds a server's audience only for a user holding one of its roles, so the user
-    // without api-user holds a test-only role of api-api, in the api-api scope.
+    // without api-user (its default roles removed) holds a test-only role of api-api, in its scope.
     otherRole("api-other");
-    TestTokens.user(KEYCLOAK, "wiring-no-role", "api-other");
+    withoutDefaultRoles(TestTokens.user(KEYCLOAK, "wiring-no-role", "api-other"));
     ISSUER = TestTokens.issuer(KEYCLOAK);
     VALID = token("wiring-probe", "wiring-user");
   }
@@ -175,6 +177,19 @@ class KeycloakWiringIntegrationTest {
 
   @Test
   @Order(5)
+  void tokenFromAnotherIssuer_returns401() {
+    // The same realm and keys reached through another host name: without KC_HOSTNAME the test
+    // container stamps that host into iss, so the signature is valid and only iss is wrong.
+    String issuer = TestTokens.issuer(KEYCLOAK);
+    String other = issuer.replace("://localhost:", "://127.0.0.1:");
+    assertThat(other).as("Keycloak reached as localhost").isNotEqualTo(issuer);
+    String otherIssuer = TestTokens.token(other, "wiring-probe", "wiring-user");
+    assertThat(payload(otherIssuer)).contains("\"iss\":\"" + other + "\"");
+    assertThat(status(port, otherIssuer)).isEqualTo(401);
+  }
+
+  @Test
+  @Order(6)
   void expiredToken_returns401() throws InterruptedException {
     // A 2 s lifespan on this client and a 1 s clock skew in this context.
     String shortLived = token("wiring-short", "wiring-user");
@@ -183,7 +198,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(6)
+  @Order(7)
   void validTokenWithoutTheRole_returns403Envelope() {
     client(port)
         .get()
@@ -198,7 +213,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(7)
+  @Order(8)
   void newRealmKey_tokenSignedWithIt_returns200() throws InterruptedException {
     final String before = kid(token("wiring-probe", "wiring-user"));
     RealmResource realm = TestTokens.realm(KEYCLOAK);
@@ -220,7 +235,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(8)
+  @Order(9)
   void burstOfForgedKids_returns401_never503() {
     String[] valid = token("wiring-probe", "wiring-user").split("\\.");
     for (int i = 0; i < 10; i++) {
@@ -239,7 +254,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(9)
+  @Order(10)
   void keycloakStopped_keysCached_returns200() {
     if (KEYCLOAK.isRunning()) {
       assertThat(status(port, VALID)).as("keys cached before the outage").isEqualTo(200);
@@ -249,7 +264,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(10)
+  @Order(11)
   void freshContext_keycloakStopped_startsAndEveryRequestIs503() {
     stopKeycloak();
     try (ConfigurableApplicationContext fresh =
@@ -286,7 +301,7 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
-  @Order(11)
+  @Order(12)
   void keycloakStopped_readinessStaysUp() {
     stopKeycloak();
     client(port)
@@ -306,6 +321,13 @@ class KeycloakWiringIntegrationTest {
       KEYCLOAK.stop();
     }
     assertThat(KEYCLOAK.isRunning()).as("Keycloak stopped").isFalse();
+  }
+
+  private static void withoutDefaultRoles(String userId) {
+    RealmResource realm = TestTokens.realm(KEYCLOAK);
+    RoleRepresentation defaults =
+        realm.roles().get("default-roles-" + TestTokens.REALM).toRepresentation();
+    realm.users().get(userId).roles().realmLevel().remove(List.of(defaults));
   }
 
   private static void otherRole(String name) {

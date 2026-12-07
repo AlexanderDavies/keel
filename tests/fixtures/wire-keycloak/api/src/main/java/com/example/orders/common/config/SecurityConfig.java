@@ -92,8 +92,8 @@ public class SecurityConfig {
     // A token was sent and failed. Keys that couldn't be fetched are Keycloak's problem: 503, so
     // the caller keeps its token. While usable keys are held, a rate-limited refetch (an unknown
     // kid, most likely forged) is a 401, or anyone could make the server look down; with none
-    // (never
-    // fetched, or past the outage tolerance) it is still the outage. Never say which check failed.
+    // (never fetched, or past the outage tolerance) it is still the outage. Never say which check
+    // failed.
     AuthenticationFailureHandler failure =
         (request, response, ex) -> {
           if (ex instanceof AuthenticationServiceException && !(rateLimited(ex) && keys.usable())) {
