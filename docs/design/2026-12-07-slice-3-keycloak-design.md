@@ -1,7 +1,7 @@
 # Slice 3, part 4: keel-keycloak — Design
 
 - **Date:** 2026-12-07
-- **Status:** Draft, for the user's approval
+- **Status:** Approved (2026-12-07)
 - **Builds on:** `main` at 533282f (Slice 3 part 3: `keel-kafka`), `docs/design/2026-12-06-slice-3-kafka-design.md`
 - **Source material:** the Spring Boot `security-and-config` skill §16 (OIDC resource server, trust the token, IdP
   admin API), the `resilience` skill's OIDC/JWKS row (§10.4), the `testing` skill's Keycloak row (realm import from
@@ -87,10 +87,10 @@ it test-first, including how a server behaves when Keycloak is down.
 | Shared wiring | `keel-spring-boot`'s `stack.json` `wires` gains `"keycloak": "keel-spring-boot:wire-keycloak"`; `keel-otel`'s `stack.json` gains `receivers.keycloak` and `client_alerts.keycloak`. No core change is expected: shared-of-shared and per-kind receivers landed in part 3 | Same paths as Kafka |
 | Metrics and alerts | The Collector scrapes `host.docker.internal:{{port_keycloak_management}}/metrics` with a `prometheus` receiver. User event metrics are on (`KC_EVENT_METRICS_USER_ENABLED`), and two alerts use them: failed logins above a threshold, and any brute-force lockout. Each links `iam/runbooks/<alert>.md` | Practice 19; metric names are confirmed in the spike |
 | CI | The `iam` job runs `iam/lib/realm-check.py` (Python standard library; Keel-owned, one Keel block over the whole file, refreshed by `keel upgrade`), then starts Keycloak with the realm and waits for `/health/ready`, failing with the last log lines | Goal 4. The GitHub runner has `python3`; JSON is awkward in shell |
-| Realm check rules | Fails: a redirect URI or web origin with `*`; `implicitFlowEnabled`; `directAccessGrantsEnabled` on any client; a public client with standard flow and without `pkce.code.challenge.method` = `S256`; a `secret` that isn't a `${…}` placeholder; `accessTokenLifespan` > 900 s; refresh-token reuse allowed (`revokeRefreshToken` false); `bruteForceProtected` false; `sslRequired` = `none`; any `users` in the realm file; a realm named `master` | Practices 1–13 that a file can show. Thresholds are the builder's to tune, within these |
-| Server resilience | The server's JWT decoder caches keys, refetches on an unknown `kid` (rate-limited), keeps cached keys when a refresh fails, has short connect and read timeouts, and maps a key-fetch failure to 503 with the error envelope. Startup looks Keycloak up lazily. The readiness group doesn't include Keycloak | Practice 22. The spike finds which of these Spring Security already does, and `wire-keycloak` sets the rest explicitly |
+| Realm check rules | Fails: a redirect URI or web origin with `*`; `implicitFlowEnabled`; `directAccessGrantsEnabled` on any client; a public client with standard flow and without `pkce.code.challenge.method` = `S256`; a `secret` that isn't a `${…}` placeholder; `accessTokenLifespan` > 900 s; refresh-token reuse allowed (`revokeRefreshToken` false); `bruteForceProtected` false; `sslRequired` = `none`; any `users` in the realm file; a realm named `master`; a client with a flow enabled and `fullScopeAllowed` not false; a `clientScopes` array without `basic` and `roles` | Practices 1–13 that a file can show. Thresholds are the builder's to tune, within these |
+| Server resilience | The server's JWT decoder caches keys, refetches on an unknown `kid` (rate-limited), keeps cached keys when a refresh fails, has short connect and read timeouts, and maps a key-fetch failure to 503 with the error envelope. Startup looks Keycloak up lazily. The readiness group doesn't include Keycloak | Practice 22. Built from the spike: Spring's defaults do none of the first three, so `wire-keycloak` sets them (see Spike first) |
 | Keycloak's built-in clients | The realm file holds only the project's own clients. `export-realm.sh` drops Keycloak's built-in clients (`account`, `account-console`, `admin-cli`, `broker`, `realm-management`, `security-admin-console`) and `dev-cli`, drops users, and turns secret values back into `${…}` placeholders; Keycloak creates the built-ins itself on import. The realm check applies every rule to every client in the file and fails a client named after a built-in ("remove it: Keycloak creates it") | No exemption to dodge by naming, and a console round-trip passes CI. The spike confirms Keycloak recreates the built-ins |
-| The `dev-cli` token | On every start, `setup` creates `dev-cli` and attaches every client scope whose name ends in `-api` as a default scope, so its token carries every server's audience. `wire-keycloak` grants the server's example role to the test user in the users file. The README's `curl` therefore gets a token every wired server accepts | Nothing to edit in `setup` when a server joins; a developer's token works across servers |
+| The `dev-cli` token | On every start, `setup` creates `dev-cli` and attaches every client scope whose name is also a client in the realm (each server's `<server>-api`; never the built-in `kc-admin-api`) as a default scope, so its token carries every server's audience. `wire-keycloak` grants the server's example role to the test user in the users file. The README's `curl` therefore gets a token every wired server accepts | Nothing to edit in `setup` when a server joins; a developer's token works across servers |
 | What a wired server protects | Secure by default: every endpoint except `/v1/ping` and the actuator health endpoints needs a valid token addressed to the server; a role is required only where a feature's spec says so. `wire-keycloak` gives existing HTTP integration tests a token helper that gets real tokens from the test container, and they keep passing. The proof test protects one test endpoint with the example role to show 403 | Practice 6 and the invariant that the acting user comes from the token; a server half-protected by default is the dangerous case |
 | Issuer and key URLs | `wire-keycloak` sets both `issuer-uri` (`${KEYCLOAK_ISSUER_URI:…}`) and `jwk-set-uri` (`${KEYCLOAK_JWK_SET_URI:…/protocol/openid-connect/certs}`). The decoder fetches keys from the second and checks `iss` against the first, so it makes no discovery call at start, and a server in a container can point the key URL at `host.docker.internal` while `iss` stays `localhost` | Costs one property; makes lazy start (practice 22) the default and keeps containerised servers possible. Today servers run on the host, as with Kafka |
 | When the spike disproves an assumption | The build carries on with the named fallback, writes a "Built:" note here, and stops for the user only if a practice can't be met at all. Fallbacks: no import-time placeholders → `setup` sets client secrets through `kcadm.sh`; users file not loaded → `setup` imports it with `kcadm.sh`; no `curl` or bash in the image → a health check from a sidecar; Spring drops cached keys on a failed refresh → `wire-keycloak` supplies its own caching key source; other metric names → the alerts use what the spike finds | The build is subagent-driven, so each fallback has to be decided up front |
@@ -200,20 +200,35 @@ skill text changes (audience `<server>-api`, the pinned image) apply to new work
 
 ## Spike first
 
-Before the plan is final, a throwaway spike settles:
-
-1. The pinned image; `start-dev --import-realm` with tmpfs data; which `VOLUME`s the image declares; the readiness
-   check without `curl`; time to ready.
-2. `${ENV}` placeholders in an imported realm file, and the `<realm>-users-0.json` file loaded beside the realm.
-3. Spring Security in Boot 4.0.6: the default key cache and its lifetime, refetch on an unknown `kid` and its rate
-   limit, whether cached keys survive a failed refresh, the status code when keys can't be fetched, and lazy issuer
-   lookup. What `wire-keycloak` must set explicitly follows from this.
-4. The Testcontainers Keycloak module with the pinned image and Boot 4; creating a client, user and token through the
-   admin API in a test; rotating the realm's key mid-test.
-5. Metric names for failed logins and lockouts with user event metrics on, scraped by the Collector's `prometheus`
-   receiver through `host.docker.internal`.
-6. `kcadm.sh` from a one-shot container creating the `dev-cli` client and attaching the `-api` scopes.
-7. A realm file without Keycloak's built-in clients imports, and Keycloak creates them.
+Ran 2026-12-07: [docs/history/2026-12-07-slice-3-keycloak-spike.md](../history/2026-12-07-slice-3-keycloak-spike.md).
+What it settles here:
+- Pinned `quay.io/keycloak/keycloak:26.8.2`; no image `VOLUME`; data on tmpfs
+  (`/opt/keycloak/data:uid=1000,gid=0,mode=0770`) with the realm bind-mounted read-only at `/opt/keycloak/data/import`;
+  readiness by bash `/dev/tcp` on port 9000 checking the ` 200` status line; `up --wait` about 10 s; `KC_HOSTNAME`
+  fixes `iss`.
+- `${ENV}` placeholders are filled at import, but an unset one silently becomes the literal text: compose passes each
+  as `${VAR:?}` so `up` fails instead. The users file loads beside the realm; its users need
+  `"realmRoles": ["default-roles-<app>"]`. Built-in clients are recreated.
+- **Cached keys** (false assumption): Spring keeps them only 5 minutes into an outage, refetches on every unknown
+  `kid` without a limit, and answers 500 when it can't fetch. Fallback applied: `wire-keycloak` builds the decoder from
+  its own key source (`JWKSourceBuilder` with a 5 min cache, a 30 s rate limit on refetches and 1 h outage tolerance;
+  1 s connect and 2 s read timeouts), and a failure handler on the bearer-token filter answers 503 with `Retry-After`
+  when keys can't be fetched, but 401 when the cause is the rate limit (a forged `kid` must not look like an outage).
+  Both issuer and key URLs set: no discovery call at start; readiness stays `UP`.
+- **Default scopes** (false assumption): a realm file with a `clientScopes` array gets none of Keycloak's default
+  scopes, so tokens lose `sub` and `resource_access`. The skeleton realm ships the `basic` and `roles` scopes (from a
+  26.8.2 export) with `defaultDefaultClientScopes: ["basic", "roles"]`, and the realm check fails a file without them.
+- **Audience leak** (false assumption): the `roles` scope adds `<server>-api` to `aud` for any client whose user holds
+  that server's roles. Every client with a flow enabled must have `fullScopeAllowed: false`; the realm check fails one
+  that doesn't. The proof test's wrong-audience token comes from such a client.
+- **`dev-cli` scopes:** Keycloak 26.8 has a built-in `kc-admin-api` scope, so `setup` attaches only scopes whose name is
+  also a client in the realm. `docker compose restart` wipes `dev-cli`; `dev.sh up` reruns `setup`.
+- Testcontainers: `com.github.dasniko:testcontainers-keycloak:4.4.1` (Keycloak 26.8.2, Testcontainers 2.0.5 as Boot
+  4.0.6's BOM). Key rotation mid-test works.
+- Metrics: `keycloak_user_events_total{realm,event,error}`. Failed logins `event="login",error!=""`; lockouts
+  `event="user_disabled_by_temporary_lockout"`. Scraped through `host.docker.internal` on Docker Desktop.
+- Clock skew: 30 s by default in `wire-keycloak` (`app.security.clock-skew`), so the expired-token test can set it low.
+  An existing test of an unknown route now needs a token.
 
 ## Review focus for the plan
 
