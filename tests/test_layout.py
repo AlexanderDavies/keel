@@ -390,7 +390,8 @@ class SpringBootTests(unittest.TestCase):
         files = sorted(p.name for p in KEYCLOAK_FIXTURE.rglob("*") if p.is_file())
         for name in ("build.gradle", "application.yml", "CLAUDE.md", "SecurityConfig.java",
                      "GlobalExceptionHandler.java", "KeycloakWiringIntegrationTest.java", "TestTokens.java",
-                     "PingIntegrationTest.java", "realm-additions.json", "users-additions.json"):
+                     "PingIntegrationTest.java", "realm-additions.json", "users-additions.json",
+                     "RealmKeys.java", "RealmKeysTest.java"):
             self.assertIn(name, files)
         for name in files:
             self.assertIn(name, text, name)
@@ -421,15 +422,26 @@ class SpringBootTests(unittest.TestCase):
         # google-java-format wraps chains, so the config is compared without whitespace.
         config = re.sub(r"\s+", "", next(KEYCLOAK_FIXTURE.rglob("SecurityConfig.java")).read_text())
         for needle in ("JWKSourceBuilder.create(", "new DefaultResourceRetriever(1000, 2000, 512 * 1024)",
-                       ".cache(300_000, 5_000)", ".rateLimited(30_000)", ".outageTolerant(3_600_000)",
+                       ".cache(300_000, 5_000)", ".rateLimited(30_000)",
+                       ".outageTolerant(RealmKeys.OUTAGE_TOLERANCE_MS)",
                        "NimbusJwtDecoder.withJwkSource(", "JwtValidators.createDefaultWithIssuer(",
                        "JwtClaimValidator", "JwtTimestampValidator", "RateLimitReachedException",
                        "AuthenticationServiceException", "BearerTokenAuthenticationEntryPoint",
                        "withObjectPostProcessor", "BearerTokenAuthenticationFilter", "RETRY_AFTER",
                        "DEPENDENCY_UNAVAILABLE", '"/v1/ping"', '"/actuator/health/**"',
                        "anyRequest().authenticated()", '"resource_access"',
-                       "rateLimited(ex) && keys.loaded()"):
+                       "rateLimited(ex) && keys.usable()"):
             self.assertIn(re.sub(r"\s+", "", needle), config, needle)
+        realm_keys = next(KEYCLOAK_FIXTURE.rglob("RealmKeys.java")).read_text()
+        for needle in ("OUTAGE_TOLERANCE_MS = 3_600_000", "implements ResourceRetriever", "Clock clock",
+                       "boolean usable()"):
+            self.assertIn(needle, realm_keys, needle)
+        # One constant: the key source's outage tolerance and the 401 window are the same number.
+        self.assertNotIn("3_600_000", config)
+        keys_test = next(KEYCLOAK_FIXTURE.rglob("RealmKeysTest.java")).read_text()
+        for needle in ("neverFetched_keysAreNotUsable", "fetched_keysStayUsableForTheOutageToleranceThenNot",
+                       "failedRefetch_doesNotExtendTheWindow", "extends Clock"):
+            self.assertIn(needle, keys_test, needle)
         test = next(KEYCLOAK_FIXTURE.rglob("KeycloakWiringIntegrationTest.java")).read_text()
         self.assertGreaterEqual(len(re.findall(r"(?m)^\s*@Test\s*$", test)), 8)
         for needle in ("isUnauthorized()", "isForbidden()", "isEqualTo(503)", "Retry-After",

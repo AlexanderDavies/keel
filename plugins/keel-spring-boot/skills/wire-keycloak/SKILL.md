@@ -106,20 +106,20 @@ app:
 
 - One `SecurityFilterChain`: `/v1/ping`, `/actuator/health` and `/actuator/health/**` `permitAll()`,
   `anyRequest().authenticated()`; CSRF off and sessions `STATELESS` (bearer tokens only).
-- Its own decoder, as Boot's drops cached keys 5 min into an outage and refetches every unknown `kid`:
-  `NimbusJwtDecoder.withJwkSource(keys)`; `keys` is a `RealmKeys` bean wrapping `JWKSourceBuilder.create(url, new
-  DefaultResourceRetriever(1000, 2000, 512 * 1024)).cache(300_000, 5_000).rateLimited(30_000).outageTolerant(3_600_000)
-  .build()` (refresh-ahead is the default) that records whether keys ever `loaded()`. Validator, as Boot's `issuer-uri`
-  and `audiences` no longer apply: `JwtValidators.createDefaultWithIssuer(issuer)`, `JwtTimestampValidator(clockSkew)`,
-  a `JwtClaimValidator` for `aud` ∋ the single `audiences` value. Nothing is fetched at startup.
+- Its own decoder (Boot's drops keys 5 min into an outage, refetches every unknown `kid`), nothing fetched at start:
+  `NimbusJwtDecoder.withJwkSource(JWKSourceBuilder.create(url, keys).cache(300_000, 5_000).rateLimited(30_000)
+  .outageTolerant(RealmKeys.OUTAGE_TOLERANCE_MS).build())`, refresh-ahead by default. `RealmKeys.java` (a bean,
+  `RealmKeysTest.java` moves a `Clock`) fetches via `new DefaultResourceRetriever(1000, 2000, 512 * 1024)`; keys are
+  `usable()` while the last successful fetch is within `OUTAGE_TOLERANCE_MS = 3_600_000`. Validators (Boot's own no
+  longer apply): `JwtValidators.createDefaultWithIssuer(issuer)`, `JwtTimestampValidator(clockSkew)`, `aud` ∋ audience.
 - Roles: `resource_access.<server>-api.roles` → `ROLE_<role>`, principal `sub`; no other client's roles.
 - 401 and 403 write the envelope after `BearerTokenAuthenticationEntryPoint` / `BearerTokenAccessDeniedHandler` set
   the status and `WWW-Authenticate`; the message never says which check failed.
 - A failure handler on `BearerTokenAuthenticationFilter`, set through `oauth2ResourceServer(o ->
   o.withObjectPostProcessor(...))`: an `AuthenticationServiceException` (keys could not be fetched) → 503,
-  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; but when keys have loaded and its cause chain holds Nimbus'
-  `RateLimitReachedException` (an unknown, most likely forged `kid`) → 401. Before any key loaded, the rate limit's
-  refusals are the outage (503): a cold instance must not 401 valid tokens. Without the handler Spring answers 500.
+  `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; but while keys are `usable()` and its cause chain holds Nimbus'
+  `RateLimitReachedException` (an unknown, likely forged `kid`) → 401. With no usable keys its refusals are the
+  outage (503), never a 401 for valid tokens. Without the handler Spring answers 500.
 
 `GlobalExceptionHandler.java` gains `@ExceptionHandler(AccessDeniedException.class)` → 403 `FORBIDDEN`: otherwise its
 catch-all turns a `@PreAuthorize` denial into a 500. Green: the wiring test passes.
