@@ -2,6 +2,8 @@
 import json
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -138,10 +140,12 @@ class SkillTests(unittest.TestCase):
 
 
 SPRING = PLUGINS / "keel-spring-boot"
-NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres", "wire-otel", "wire-kafka"}
+NON_GUIDE_SKILLS = {"scaffold", "refresh", "wire-postgres", "wire-otel", "wire-kafka", "wire-keycloak"}
 WIRE_FIXTURE = ROOT / "tests" / "fixtures" / "wire-postgres"
 OTEL_FIXTURE = ROOT / "tests" / "fixtures" / "wire-otel"
 KAFKA_FIXTURE = ROOT / "tests" / "fixtures" / "wire-kafka"
+KEYCLOAK_FIXTURE = ROOT / "tests" / "fixtures" / "wire-keycloak"
+KEYCLOAK_SKELETON = PLUGINS / "keel-keycloak" / "assets" / "component" / "skeleton"
 
 
 class SpringBootTests(unittest.TestCase):
@@ -375,6 +379,111 @@ class SpringBootTests(unittest.TestCase):
                        "byte[].class", "Object.class"):
             self.assertIn(needle, config, needle)
         self.assertIn("../kafka", (KAFKA_FIXTURE / "api/CLAUDE.md").read_text())
+
+    def test_wire_keycloak_skill_matches_fixture(self):
+        skill = SPRING / "skills/wire-keycloak/SKILL.md"
+        self.assertTrue(skill.exists())
+        text = skill.read_text()
+        self.assertTrue(frontmatter(skill)["description"].startswith("Use when"))
+        self.assertLessEqual(len(text.splitlines()), 150)
+        self.assertNotRegex(text, r"(?i)\b(opus|sonnet|haiku|gpt)\b")  # no vendor model names
+        files = sorted(p.name for p in KEYCLOAK_FIXTURE.rglob("*") if p.is_file())
+        for name in ("build.gradle", "application.yml", "CLAUDE.md", "SecurityConfig.java",
+                     "GlobalExceptionHandler.java", "KeycloakWiringIntegrationTest.java", "TestTokens.java",
+                     "PingIntegrationTest.java", "realm-additions.json", "users-additions.json"):
+            self.assertIn(name, files)
+        for name in files:
+            self.assertIn(name, text, name)
+        for needle in ("keel wiring record", "ports.<iam>.keycloak", "app_name", "stacks.<iam>.image",
+                       "tests/fixtures/wire-keycloak/", "realm-check.py", "jwt.getSubject()",
+                       "quay.io/keycloak/keycloak:26.8.2", "<server>-api", "<server>-user", "fullScopeAllowed"):
+            self.assertIn(needle, text, needle)
+        # Every Gradle and YAML line the skill shows appears verbatim in the fixture.
+        gradle = (KEYCLOAK_FIXTURE / "api/build.gradle").read_text()
+        yml = (KEYCLOAK_FIXTURE / "api/src/main/resources/application.yml").read_text()
+        for lang, fixture in (("groovy", gradle), ("yaml", yml)):
+            fixture_lines = {line.strip() for line in fixture.splitlines()}
+            blocks = re.findall(r"```%s\n(.*?)```" % lang, text, re.S)
+            self.assertTrue(blocks, lang)
+            for block in blocks:
+                for line in block.splitlines():
+                    if line.strip():
+                        self.assertIn(line.strip(), fixture_lines, line)
+        for needle in ("implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'",
+                       "testImplementation 'com.github.dasniko:testcontainers-keycloak:4.4.1'"):
+            self.assertIn(needle, gradle, needle)
+        for needle in ("issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/orders}",
+                       "jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:"
+                       "http://localhost:8180/realms/orders/protocol/openid-connect/certs}",
+                       "audiences: api-api", "clock-skew: 30s"):
+            self.assertIn(needle, yml, needle)
+        self.assertNotIn("readiness", yml.split("security:")[-1])  # Keycloak never joins the readiness group
+        # google-java-format wraps chains, so the config is compared without whitespace.
+        config = re.sub(r"\s+", "", next(KEYCLOAK_FIXTURE.rglob("SecurityConfig.java")).read_text())
+        for needle in ("JWKSourceBuilder.create(", "new DefaultResourceRetriever(1000, 2000, 512 * 1024)",
+                       ".cache(300_000, 5_000)", ".rateLimited(30_000)", ".outageTolerant(3_600_000)",
+                       "NimbusJwtDecoder.withJwkSource(", "JwtValidators.createDefaultWithIssuer(",
+                       "JwtClaimValidator", "JwtTimestampValidator", "RateLimitReachedException",
+                       "AuthenticationServiceException", "BearerTokenAuthenticationEntryPoint",
+                       "withObjectPostProcessor", "BearerTokenAuthenticationFilter", "RETRY_AFTER",
+                       "DEPENDENCY_UNAVAILABLE", '"/v1/ping"', '"/actuator/health/**"',
+                       "anyRequest().authenticated()", '"resource_access"'):
+            self.assertIn(re.sub(r"\s+", "", needle), config, needle)
+        test = next(KEYCLOAK_FIXTURE.rglob("KeycloakWiringIntegrationTest.java")).read_text()
+        self.assertGreaterEqual(len(re.findall(r"(?m)^\s*@Test\s*$", test)), 8)
+        for needle in ("isUnauthorized()", "isForbidden()", "isEqualTo(503)", "Retry-After",
+                       "DEPENDENCY_UNAVAILABLE", '"access.token.lifespan"',
+                       "app.security.clock-skew=1s", '"rsa-generated"', '"org.keycloak.keys.KeyProvider"',
+                       "/actuator/health/readiness", "KEYCLOAK.stop()", "SpringApplicationBuilder"):
+            self.assertIn(needle, test, needle)
+        # Every wait is bounded at 30 s and names what was missing.
+        self.assertNotRegex(test, r"Duration\.ofSeconds\((?!30\))\d+\)|\b(?!30\b)\d+, TimeUnit\.SECONDS")
+        self.assertIn("Missing after 30 s: ", test)
+        tokens = next(KEYCLOAK_FIXTURE.rglob("TestTokens.java")).read_text()
+        for needle in ('"quay.io/keycloak/keycloak:26.8.2"', '"../iam/realm/orders-realm.json"',
+                       '"../iam/realm/orders-users-0.json"', "static String tokenFor(",
+                       "setFullScopeAllowed(false)"):
+            self.assertIn(needle, tokens, needle)
+        ping = next(KEYCLOAK_FIXTURE.rglob("PingIntegrationTest.java")).read_text()
+        self.assertIn("TestTokens.tokenFor(", ping)
+        claude = (KEYCLOAK_FIXTURE / "api/CLAUDE.md").read_text()
+        for needle in ("../iam", "jwt.getSubject()"):
+            self.assertIn(needle, claude, needle)
+        self._realm_additions_pass_the_realm_check()
+
+    def _realm_additions_pass_the_realm_check(self):
+        """The skill's realm and users additions, merged into the iam skeleton, pass realm-check.py."""
+        def render(path):
+            return json.loads(path.read_text().replace("{{app_name}}", "orders"))
+
+        realm = render(KEYCLOAK_SKELETON / "realm/{{app_name}}-realm.json")
+        users = render(KEYCLOAK_SKELETON / "realm/{{app_name}}-users-0.json")
+        add = json.loads((KEYCLOAK_FIXTURE / "iam/realm-additions.json").read_text())
+        server = next(c for c in add["clients"] if c["clientId"] == "api-api")
+        for flow in ("standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled",
+                     "serviceAccountsEnabled"):
+            self.assertIs(server.get(flow), False, flow)
+        self.assertIs(server.get("fullScopeAllowed"), False)
+        scope = next(s for s in add["clientScopes"] if s["name"] == "api-api")
+        mapper = next(m for m in scope["protocolMappers"] if m["protocolMapper"] == "oidc-audience-mapper")
+        self.assertEqual(mapper["config"]["included.client.audience"], "api-api")
+        self.assertEqual([r["name"] for r in add["roles"]["client"]["api-api"]], ["api-user"])
+        self.assertEqual(add["clientScopeMappings"]["api-api"], [{"clientScope": "api-api", "roles": ["api-user"]}])
+        realm["clients"] = realm.get("clients", []) + add["clients"]
+        realm["clientScopes"] = realm["clientScopes"] + add["clientScopes"]
+        realm.setdefault("roles", {}).setdefault("client", {}).update(add["roles"]["client"])
+        realm.setdefault("clientScopeMappings", {}).update(add["clientScopeMappings"])
+        grants = json.loads((KEYCLOAK_FIXTURE / "iam/users-additions.json").read_text())["users"]
+        self.assertEqual(grants, [{"username": "dev-user", "clientRoles": {"api-api": ["api-user"]}}])
+        for grant in grants:
+            user = next(u for u in users["users"] if u["username"] == grant["username"])
+            user.setdefault("clientRoles", {}).update(grant["clientRoles"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "orders-realm.json").write_text(json.dumps(realm))
+            (Path(tmp) / "orders-users-0.json").write_text(json.dumps(users))
+            out = subprocess.run([sys.executable, str(KEYCLOAK_SKELETON / "lib/realm-check.py"), tmp, "orders"],
+                                 capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "realm ok: 1 clients"), out.stdout)
 
     def test_references_linked_from_skills_exist(self):
         for path in [f for plugin in plugin_dirs() for f in skill_files(plugin)]:

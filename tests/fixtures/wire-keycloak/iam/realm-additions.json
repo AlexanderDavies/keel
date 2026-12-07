@@ -1,0 +1,63 @@
+{
+  "clients": [
+    {
+      "clientId": "api-api",
+      "name": "api (server: only receives tokens)",
+      "description": "The api server. Callers get its audience through the client scope api-api.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "api-api",
+      "description": "Audience api-api and the api-user role: take it to call the api server",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience api-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "api-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "api-api": [
+        {
+          "name": "api-user",
+          "description": "May call the api server",
+          "clientRole": true
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "api-api": [
+      {
+        "clientScope": "api-api",
+        "roles": [
+          "api-user"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "users": [
+    {
+      "username": "dev-user",
+      "clientRoles": {
+        "api-api": [
+          "api-user"
+        ]
+      }
+    }
+  ]
+}

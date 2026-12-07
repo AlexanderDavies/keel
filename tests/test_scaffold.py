@@ -167,6 +167,14 @@ class AddComponentTests(TempDirTest):
         project = json.loads((root / ".keel/project.json").read_text())
         self.assertEqual(project["stacks"]["api"]["wires"]["kafka"], "keel-spring-boot:wire-kafka")
 
+    def test_server_wires_keycloak(self):
+        root = self.project()
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
+        project = json.loads((root / ".keel/project.json").read_text())
+        self.assertEqual(project["stacks"]["api"]["wires"]["keycloak"], "keel-spring-boot:wire-keycloak")
+        skill = Path(__file__).resolve().parents[1] / "plugins/keel-spring-boot/skills/wire-keycloak/SKILL.md"
+        self.assertTrue(skill.is_file(), "the recorded wiring skill exists")
+
     def test_server_telemetry_defaults(self):
         root = self.project()
         sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
