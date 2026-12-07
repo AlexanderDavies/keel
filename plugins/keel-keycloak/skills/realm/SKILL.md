@@ -38,8 +38,9 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
   role grants, no password or email): client configuration every environment needs
   (`keel-keycloak:tokens-and-clients` §1).
 - Each password says it is local only (`dev-local-only`: the check fails a password without `local-only`).
-- A user here gets no `default-roles-<app>` by itself: keep `"realmRoles": ["default-roles-<app>"]`. Grant a server's
-  role with `"clientRoles": {"<server>-api": ["<server>-user"]}`, so the test user's token works on that server.
+- A user here gets no `default-roles-<app>` by itself: keep `"realmRoles": ["default-roles-<app>"]`. Through it the
+  test user holds each server's `<server>-user` (§6), as everyone who signs up does. Grant any other role with
+  `"clientRoles": {"<server>-api": ["<role>"]}`.
 - Real people never go in either file: they register, or come from a provider, in each environment.
 
 ## 4. No literal secrets
@@ -87,6 +88,11 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
   attaches to `dev-cli` only the scopes named after a client in the realm.
 - Roles are **client roles on the server's client** (`<server>-user`, `<server>-admin`), named for what they allow;
   realm roles only for something every server means the same way.
+- **`default-roles-<app>` carries each server's `<server>-user`** (`composites.client` of that role in `roles.realm`;
+  `wire-keycloak` adds it). Keycloak gives the default roles to everyone who signs up, and adds a server's audience
+  only for a user holding one of its roles: without it a real user gets 401 from every server. Roles only some users
+  should hold (`<server>-admin`) stay out of it. Keep the skeleton's `defaultRole` and the role's other composites:
+  without `defaultRole` the import creates a second, empty-handed `default-roles-<app>-1` as the default.
 
 ## 7. Tokens and sessions
 
@@ -112,8 +118,8 @@ Raise a lifetime only with a written reason in the component's `CLAUDE.md`.
 ## 9. Events: short retention
 
 - **`eventsEnabled: true`** with **`eventsExpiration: 604800`** (7 days), and **`adminEventsEnabled: true`**: login
-  and admin events hold IP addresses and usernames, so keep them only as long as an investigation needs. Give admin
-  events an expiry too (set it in the console's realm events settings and export it), and leave
+  and admin events hold IP addresses and usernames, so keep them only as long as an investigation needs. Admin events
+  expire through **`"attributes": {"adminEventsExpiration": "604800"}`** (seconds, a string); leave
   `adminEventsDetailsEnabled` off: details store whole request bodies.
 - The metrics `obs` alerts on come from `KC_EVENT_METRICS_USER_ENABLED` in the compose file, not from stored events.
 

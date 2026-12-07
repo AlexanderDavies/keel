@@ -102,6 +102,21 @@ class KeycloakComponentTests(unittest.TestCase):
         self.assertEqual(lib.read_text(), (IAM_ASSETS / "skeleton/lib/realm-check.py").read_text())
         self.assertEqual(realm.read_text(), hand_edited)
 
+    def test_skeleton_realm_default_role_and_event_retention(self):
+        realm = json.loads((IAM_ASSETS / "skeleton/realm/{{app_name}}-realm.json").read_text())
+        # Admin events expire (seconds, as a realm attribute: what Keycloak 26.8's event store reads).
+        self.assertEqual(realm["eventsExpiration"], 604800)
+        self.assertEqual(realm["attributes"]["adminEventsExpiration"], "604800")
+        self.assertIs(realm.get("adminEventsDetailsEnabled", False), False)
+        # The default role is declared with Keycloak's own composites, so wire-keycloak can add each server's role
+        # to it; without `defaultRole` the import makes a second `default-roles-<app>-1` the default.
+        self.assertEqual(realm["defaultRole"]["name"], "default-roles-{{app_name}}")
+        roles = {r["name"]: r for r in realm["roles"]["realm"]}
+        self.assertEqual(set(roles), {"offline_access", "uma_authorization", "default-roles-{{app_name}}"})
+        self.assertEqual(roles["default-roles-{{app_name}}"]["composites"],
+                         {"realm": ["offline_access", "uma_authorization"],
+                          "client": {"account": ["view-profile", "manage-account"]}})
+
     def test_ports_skip_ones_already_recorded(self):
         project = self.project()
         project["ports"] = {"api": {"http": 8180, "management": 9180}}
@@ -213,7 +228,8 @@ class KeycloakSkillsTests(unittest.TestCase):
         for needle in ("export-realm.sh", "users-0.json", "${", "${NAME:?", "PKCE", "S256", "master",
                        '"fullScopeAllowed": false', "basic", "roles", "kc-admin-api", "bruteForceProtected",
                        "revokeRefreshToken", "eventsExpiration", "python3 lib/realm-check.py realm",
-                       "keel-keycloak:tokens-and-clients", "HTTPS"):
+                       "keel-keycloak:tokens-and-clients", "HTTPS", "default-roles-<app>", "defaultRole",
+                       '"adminEventsExpiration": "604800"'):
             self.assertIn(needle, realm, needle)
         tokens = self.skill("tokens-and-clients")[1]
         for needle in ("aud", "sub", "503", "Retry-After", "401", "kid", "client credentials", "<server>-api",
