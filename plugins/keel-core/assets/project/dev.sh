@@ -9,9 +9,10 @@ COMPONENTS=(
 )
 
 # keel:begin dev-logic
-# Skips a component without a compose file; otherwise returns docker compose's own exit code.
+# Skips a component without a compose file; otherwise gives it its `.env` and returns docker compose's own exit code.
 compose() {
   [ -f "$ROOT/$1/docker-compose.yml" ] || return 0
+  local_env "$1"
   docker compose -f "$ROOT/$1/docker-compose.yml" "${@:2}"
 }
 
@@ -23,8 +24,8 @@ failed_logs() {
   [ -z "$services" ] || compose "$1" logs --no-color --tail 50 $services >&2 || true
 }
 
-# A component whose compose file reads local-only settings from `.env` ships `.env.example`; the first `up` copies it.
-# An existing `.env` is never overwritten.
+# A component whose compose file reads local-only settings from `.env` ships `.env.example`; the first command run on
+# it (up, down or status) copies it. An existing `.env` is never overwritten.
 local_env() {
   if [ -f "$ROOT/$1/.env.example" ] && [ ! -f "$ROOT/$1/.env" ]; then
     cp "$ROOT/$1/.env.example" "$ROOT/$1/.env"
@@ -34,7 +35,6 @@ local_env() {
 case "${1:-}" in
   up) for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do
         echo "▶ $c"
-        local_env "$c"
         compose "$c" up -d --wait || { code=$?; failed_logs "$c"; exit "$code"; }
       done ;;
   down) for (( i=${#COMPONENTS[@]}-1; i>=0; i-- )); do compose "${COMPONENTS[$i]}" down; done ;;
