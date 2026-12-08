@@ -19,6 +19,16 @@ def known_names():
     return names
 
 
+# The iOS architecture guide's own rules, carried word for word (tests/test_ios_guide.py): they tell the project to
+# scan, they don't claim Keel scans, so test_no_overclaims skips exactly these lines.
+GUIDE_RULES = {
+    "plugins/keel-ios/skills/auth-and-security/SKILL.md": [
+        "SDK versions pinned (tags + checksums); CI dependency and secret scanning; review SDK privacy manifests (§20.4)."],
+    "plugins/keel-ios/skills/tooling-and-release/SKILL.md": [
+        "lint → build → test → coverage → dependency/secret scan; green before review."],
+}
+
+
 class DocsTests(unittest.TestCase):
     def test_guides_exist(self):
         for name in ("getting-started", "workflow", "adding-a-component", "releasing-and-upgrading"):
@@ -86,7 +96,11 @@ class DocsTests(unittest.TestCase):
                    and p.relative_to(ROOT).parts[2:4] != ("evals", "results")
                    and p.suffix in (".md", ".json", ".yml", ".yaml", ".py", ".sh", ".txt", ".toml"))]
         for path in files:
-            text = path.read_text(errors="replace").lower()  # case-insensitive
+            text = path.read_text(errors="replace")
+            for line in GUIDE_RULES.get(path.relative_to(ROOT).as_posix(), ()):
+                self.assertIn(line, text, f"{path.relative_to(ROOT)}: exempt guide line is gone; drop it from GUIDE_RULES")
+                text = text.replace(line, "")
+            text = text.lower()  # case-insensitive
             for phrase in phrases:
                 self.assertFalse(phrase.lower() in text, f"{path.relative_to(ROOT)} contains '{phrase}'")
         # Designs are read as the current description of Keel, so they may not make the claims either. They may
