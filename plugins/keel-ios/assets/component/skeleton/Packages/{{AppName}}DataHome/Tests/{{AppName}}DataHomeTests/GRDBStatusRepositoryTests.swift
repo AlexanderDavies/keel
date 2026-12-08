@@ -46,11 +46,19 @@ struct GRDBStatusRepositoryTests {
         #expect(try await database.writer.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM status") } == 1)
     }
 
-    @Test func unmigrated_latest_throws() async throws {
-        let repository = GRDBStatusRepository(database: try AppDatabase.inMemory())
+    @Test func unreadableStore_latest_throwsReadFailed() async throws {
+        let repository = GRDBStatusRepository(database: try AppDatabase.inMemory())   // no `status` table
 
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: StatusStoreError.readFailed) {
             try await repository.latest()
+        }
+    }
+
+    @Test func unwritableStore_save_throwsWriteFailed() async throws {
+        let repository = GRDBStatusRepository(database: try AppDatabase.inMemory())   // no `status` table
+
+        await #expect(throws: StatusStoreError.writeFailed) {
+            try await repository.save(.sample)
         }
     }
 }
