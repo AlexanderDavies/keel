@@ -58,7 +58,7 @@ A project can hold several components of one stack (two databases, two servers),
      for obs just added, one per shared folder among its candidates: **Send `<shared>` telemetry to `<obs>`** /
      **Not now**. Either way yes is `keel wiring record <shared> --to <obs>` (the same record in both orders); "Not now"
      records nothing, no CLI call.
-   - Any other component while a shared folder exists: a question with **Send telemetry to `<obs>`** (obs) or
+   - Any other component (not an app: see the app bullet) while a shared folder exists: a question with **Send telemetry to `<obs>`** (obs) or
      **Connect to `<kafka>`** (a server joining kafka) or **Sign in with `<iam>`** (a server joining iam) and **Not now**. Put it in the same `AskUserQuestion` call
      as the one-to-one question, as two objects in `questions`. A shared partner is any
      `stacks.<partner>.role == "shared"` in `.keel/project.json`. State the option labels as written here; use
@@ -78,6 +78,8 @@ A project can hold several components of one stack (two databases, two servers),
      **Just the component** ← your answer
    Send telemetry to `<obs>`? (kafka or iam just added) **Send telemetry to `<obs>`** / **Not now** ← your answer
    Send `<shared>` telemetry to `<obs>`? (obs just added; one per shared folder) **Send `<shared>` telemetry to `<obs>`** / **Not now**
+   Call <server>? (app) **Call <server>** (one per candidate) / **Not now** ← your answer
+   Sign in with <iam>? (app; only if offered after the server is recorded) **Sign in with <iam>** / **Not now** ← your answer
    ```
    Then what was recorded and committed.
    - `keel wiring record <folder> --none` prints `RECORDED <folder>: just the component`; commit the record
