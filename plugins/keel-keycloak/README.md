@@ -51,6 +51,8 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
   last log lines on failure.
 - Runbooks for failed logins and lockouts, linked by the `obs` alerts when Keycloak reports to `obs`.
 
+`keel-ios:wire-keycloak` adds an iOS app's own public client (`<app>-ios`, PKCE, an exact redirect URI) to the realm file.
+
 `iam` is a shared component: servers are recorded as its clients (`project.json` `shared`) and shown as
 `sign-in via iam/`. Existing projects are asked nothing until they add `iam`.
 

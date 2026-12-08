@@ -51,7 +51,7 @@ Model Selection in `superpowers:subagent-driven-development`; Keel names no spec
 
 | Command | Does |
 |---------|------|
-| `keel new-project` · `add-component` · `enable-plugin` · `upgrade` | Scaffolding and Keel-owned block upgrades |
+| `keel new-project` · `add-component` · `enable-plugin` · `upgrade` | Scaffolding and Keel-owned block upgrades. `add-component --value NAME=VALUE` passes a stack's own input (the iOS bundle id); a stack's `project_files` are written outside its folder, only where missing |
 | `keel suggest-component` · `keel wiring candidates\|record` | A free folder name for a stack; the partners a component can be wired to, and the recorded answer (one server to one database; for a shared component, `record <shared> --all\|--to\|--none`, recorded in `shared`; `record kafka --to obs` and `record obs --to kafka` both record `kafka` under `obs`, as do `iam` and `obs`; `--all` records only non-shared clients) |
 | `keel state` · `keel checkpoint` | Project state and session memory |
 | `keel lane set` · `keel review record` · `keel gate` | Record the lane and reviews; check the lane's steps (CI runs the same gate) |
@@ -65,11 +65,12 @@ of the same stack. `.keel/project.json` records them under `components`, with `p
 `stacks` facts and `wiring`. Stack rules are path-scoped under `.claude/rules/<folder>/`, and the session-start state
 lists each component's folder and stack. A shared component (`obs`, `kafka`, `iam`) is recorded in `shared` as its folder and
 its clients, and a shared component can be a client of another (`kafka` or `iam` of `obs`). `keel state` shows them as `clients:`.
-`keel upgrade` adds to each `stacks.<c>` the facts its stack has gained since it was
+An app (`stacks.<c>.role` is `app`) is not wired one-to-one: `project.json` `calls` records the one server it calls (`keel wiring record <app> --to <server>|--none`), and `add-component` asks about `iam` only after that. `keel upgrade` adds to each `stacks.<c>` the facts its stack has gained since it was
 recorded (for example `wires.otel`, `roles.monitor`), never overwriting a recorded value. The definition of done
 reviews every touched component's stack.
 
-`dev.sh up` (written into the project, refreshed by `keel upgrade`) copies a component's `.env.example` to `.env` when
+`dev.sh up` (written into the project, refreshed by `keel upgrade`) prints each component's `dev-hint.txt` after the
+containers are up (an iOS app has no containers; the file says how to run it), copies a component's `.env.example` to `.env` when
 `.env` is missing (it never overwrites one; a placeholder added to `.env.example` later is not copied into an
 existing `.env`, and `up` fails pointing at `.env.example`), and prints the last 50 log lines of the containers
 that exited with an error when a component fails to come up, so a failed one-shot (migrations, topics) says why. This
