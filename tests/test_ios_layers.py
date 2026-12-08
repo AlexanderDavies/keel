@@ -40,6 +40,11 @@ class CheckLayersTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.strip(), "layers ok: 8 packages")
 
+    def test_packages_block_counts_as_listed(self):
+        result = run("packages-form")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), "layers ok: 2 packages")
+
     def test_rules(self):
         for case, line in RULES.items():
             with self.subTest(case=case):

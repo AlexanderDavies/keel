@@ -27,6 +27,23 @@ def app_name(project_yml):
     return match.group(1) if match else None
 
 
+def packages_block_keys(project_yml):
+    """Child keys of the top-level `packages:` block (XcodeGen's form for local packages)."""
+    keys, inside, indent = set(), False, None
+    for line in project_yml.splitlines():
+        if re.match(r"^packages:\s*$", line):
+            inside = True
+        elif inside and line.strip() and not line.lstrip().startswith("#"):
+            if not line[0].isspace():
+                break
+            width = len(line) - len(line.lstrip())
+            indent = width if indent is None else indent
+            match = re.match(r"^\s+([A-Za-z0-9_]+):", line)
+            if width == indent and match:
+                keys.add(match.group(1))
+    return keys
+
+
 def layer_of(app, name):
     if name == app:
         return "App"
@@ -52,6 +69,7 @@ def check(root):
     if not app:
         return ["check-layers: project.yml: no name:"], 0
     listed = set(re.findall(r"\bpackage:\s*([A-Za-z0-9_]+)", strip_comments(project_yml)))
+    listed |= packages_block_keys(project_yml)
     folders = sorted(os.path.basename(os.path.dirname(p))
                      for p in glob.glob(os.path.join(root, "Packages", "*", "Package.swift")))
     problems = []
