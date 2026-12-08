@@ -79,7 +79,8 @@ Take from the fixture, unchanged but for the names:
 - `AppAuthService.swift`: the app's `AuthService`. AppAuth runs Authorization Code + PKCE S256 on the hosted page with
   `OIDExternalUserAgentIOS(presenting:prefersEphemeralSession: true)`: no cookie is shared or kept (so the next
   sign-in always shows the form, and the UI test is reliable) and iOS shows no "wants to use … to sign in" prompt.
-  Refresh and RFC 7009 revocation go to Keycloak's `protocol/openid-connect/*` endpoints under the issuer. AppAuth's
+  Refresh and RFC 7009 revocation go to Keycloak's `protocol/openid-connect/*` endpoints under the issuer. Build
+  `OIDServiceConfiguration` with `issuer:` (`OIDC_ISSUER`): without it AppAuth skips the ID token's `iss` check. AppAuth's
   callbacks are not `Sendable`: resume one continuation with the `Sendable` result, as the file does.
 
 The skeleton's `AuthService`, `TokenCache` and `FakeAuthService` stay as they are. There is no password field and no
