@@ -805,6 +805,35 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.saved()["shared"], {"iam": ["api", "app"]})
         self.assertNotIn("app2", [partner for partner, _ in kc.candidates(self.root, "iam")])
 
+    def test_apps_left_behind_are_offered_later_partners(self):
+        """add-component's "Apps left behind" step: a server or iam that arrives after the app is offered to it."""
+        kc.record_calls(self.root, "app", "api")
+        done = self.run_keel("wiring", "record", "iam", "--all")  # iam added after the app: only api is a candidate
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.saved()["shared"], {"iam": ["api"]})
+        self.assertEqual(kc.candidates(self.root, "app"), [("iam", self.IOS_KC)])
+        self.assertEqual(kc.candidates(self.root, "app2"), [("api", self.SERVER)])  # absent call: servers offered
+        # An app that answered "Not now" before any server existed (`calls.app: null`) is offered a server added later.
+        project = self.saved()
+        del project["components"]["api"], project["stacks"]["api"]
+        self.write(project | {"calls": {}, "shared": {}})
+        self.assertEqual(kc.candidates(self.root, "app"), [])
+        kc.record_calls(self.root, "app", None)
+        self.write(self.saved() | {"components": self.saved()["components"] | {"api": "keel-spring-boot@keel"},
+                                   "stacks": self.saved()["stacks"] | {"api": {"kind": "spring-boot",
+                                                                              "wires": {"keycloak": self.KC}}}})
+        self.assertEqual(kc.calls(self.root), {"app": None})
+        self.assertEqual(kc.candidates(self.root, "app"), [("api", self.SERVER)])
+        done = self.run_keel("wiring", "candidates", "app")
+        self.assertEqual(done.stdout.splitlines()[0], f"api {self.SERVER}")
+
+    def test_state_lines_server_none_called_by_app(self):
+        self.write(self.saved() | {"wiring": {"api": None}, "calls": {"app": "api"}})
+        lines = kc.state_lines(self.root)
+        self.assertIn("`api/` keel-spring-boot@keel (spring-boot), called by `app/`", lines)
+        self.write(self.saved() | {"calls": {}})
+        self.assertIn("`api/` keel-spring-boot@keel (spring-boot), just the component", kc.state_lines(self.root))
+
     def test_state_lines_app(self):
         self.write(self.saved() | {"wiring": {"db": "api"}, "calls": {"app": "api", "app2": None},
                                    "shared": {"iam": ["api", "app"]}})
