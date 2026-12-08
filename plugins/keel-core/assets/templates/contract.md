@@ -12,7 +12,7 @@
 
 ## Transport
 
-`<METHOD> /v1/<path>` · auth: bearer (Keycloak, audience `<server>-api`) · idempotency: `Idempotency-Key` header
+`<METHOD> /v1/<path>` · auth: bearer (Keycloak, audience `<server>-api`; an iOS app calls it as a public client with PKCE) · idempotency: `Idempotency-Key` header
 <or: WebSocket frame type `<type>` · or: Kafka topic `<app>.<domain>.<event>`, key `<field>`>
 
 ## Request

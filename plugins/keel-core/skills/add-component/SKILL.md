@@ -12,8 +12,9 @@ description: Use when a Keel product design calls for a component such as the Sp
 | OTel (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 | Kafka (shared) | `kafka` | `keel-kafka@keel` | `/keel-kafka:scaffold` |
 | Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |
+| iOS app | `app` | `keel-ios@keel` | `/keel-ios:scaffold` |
 
-Other stacks (iOS) arrive as Keel adds their plugins; if the user asks for one that
+Other stacks arrive as Keel adds their plugins; if the user asks for one that
 isn't in the table, say it isn't available yet rather than improvising a layout.
 
 A project can hold several components of one stack (two databases, two servers), each in its own folder.
@@ -34,6 +35,16 @@ A project can hold several components of one stack (two databases, two servers),
    is `(receiver)` for infrastructure the Collector scrapes. For a non-shared folder its one-to-one candidates come
    first, then any shared folder it could send to. `candidates` marks no shared folder: a partner is shared when
    `.keel/project.json` `stacks.<partner>.role` is `"shared"`. With no output, go to step 7 and record `--none`.
+   - An app (`stacks.<folder>.role` is `"app"`; not a one-to-one wiring, so no **Just the component** / **Wire to**):
+     ask with `AskUserQuestion` one option **Call `<server>`** per candidate line (`keel-ios:wire-server`; at most 3,
+     with more the user types the folder) plus **Not now**. Record the answer with `keel wiring record <app> --to <server>`
+     (`CALLS <app> → <server>`; commit `"feat: call <server> from <app>"`), load `keel-ios:wire-server` on this branch, run
+     its gates and commit it as its own commit. **Not now** is `keel wiring record <app> --none`, and no sign-in
+     question follows. Then re-run `keel wiring candidates <app>`: only if it now lists `<iam>` (`keel-ios:wire-keycloak`)
+     ask **Sign in with `<iam>`** / **Not now**; a line that merely explains `<iam>` is offered later is not a candidate.
+     The sign-in question is not in the same `AskUserQuestion` call as the server question: it is only offered once the
+     server is recorded. Yes is `keel wiring record <app> --to <iam>`, commit
+     `"feat: sign in <app> with <iam>"`, then load `keel-ios:wire-keycloak`, run its gates, commit it.
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.

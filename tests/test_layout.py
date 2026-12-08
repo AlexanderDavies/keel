@@ -668,6 +668,24 @@ class SharedQuestionTests(unittest.TestCase):
             self.assertLessEqual(len(self.skill("keel-core", name).splitlines()), 150, name)
         self.assertLessEqual(len(self.skill("keel-keycloak", "scaffold").splitlines()), 150)
 
+    def test_ios_question_wording(self):
+        flat = " ".join(self.skill("keel-core", "add-component").split())
+        for needle in ("| iOS app | `app` | `keel-ios@keel` | `/keel-ios:scaffold` |", "**Call `<server>`**",
+                       "keel wiring record <app> --to <server>", "keel wiring record <app> --none",
+                       "keel-ios:wire-server", "keel-ios:wire-keycloak", "**Sign in with `<iam>`**",
+                       "not in the same `AskUserQuestion` call", "`stacks.<folder>.role` is `\"app\"`",
+                       '`"feat: call <server> from <app>"`'):
+            self.assertIn(needle, flat, needle)
+        self.assertNotIn("Other stacks (iOS)", flat)
+        for name in ("definition-of-done", "no-behaviour-change"):
+            self.assertIn("keel-ios:reviewer", self.skill("keel-core", name), name)
+        self.assertIn("/keel-ios:refresh", self.skill("keel-core", "upgrade"))
+        self.assertIn("keel-ios", self.skill("keel-core", "plan-inputs"))
+        contract = (PLUGINS / "keel-core/assets/templates/contract.md").read_text()
+        self.assertIn("public client", contract)
+        for name in ("add-component", "upgrade", "plan-inputs", "definition-of-done", "no-behaviour-change"):
+            self.assertLessEqual(len(self.skill("keel-core", name).splitlines()), 150, name)
+
 
 class EvalTests(unittest.TestCase):
     def test_eval_script_copies_every_dependency_a_case_lists(self):
