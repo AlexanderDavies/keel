@@ -94,3 +94,4 @@ SDK versions pinned (tags + checksums); CI dependency and secret scanning; revie
 > Keychain-held key and the backup exclusion (§16.2), with the threat model in its spec. Only Debug-Local allows plain
 > HTTP, and only to `localhost`. `PrivacyInfo.xcprivacy` is in the app target (§20.4). Third-party packages are
 > exact-version SwiftPM pins in the package that owns them, listed in the app README (§16.6).
+> The app's CI job does not yet scan dependencies or secrets (§19.4).
