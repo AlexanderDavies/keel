@@ -1,0 +1,10 @@
+{
+  "project": "orders",
+  "base_pkg": "com.example.orders",
+  "calls": {"app": "api"},
+  "ports": {"api": {"http": 8081}, "app": {}},
+  "stacks": {
+    "api": {"kind": "spring-boot", "role": "server", "source_dir": "api"},
+    "app": {"kind": "ios", "role": "app", "source_dir": "app", "bundle_id": "com.example.orders.app"}
+  }
+}
