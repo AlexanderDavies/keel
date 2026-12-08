@@ -1,4 +1,4 @@
-"""Read the project's components map (.keel/project.json `components`, `stacks`, `wiring`, `shared`)."""
+"""Read the project's components map (.keel/project.json `components`, `stacks`, `wiring`, `shared`, `calls`)."""
 from __future__ import annotations
 
 import argparse
@@ -57,17 +57,33 @@ def _clients_note(root: Path, clients: List[str]) -> str:
     return ", clients: " + ", ".join(present) if present else ", just the component"
 
 
+def _calls_note(called: Dict[str, Optional[str]], folder: str) -> str:
+    if folder not in called:
+        return ""
+    return f", calls `{called[folder]}/`" if called[folder] else ", just the component"
+
+
+def _called_by_note(called: Dict[str, Optional[str]], folder: str) -> str:
+    apps = sorted(app for app, server in called.items() if server == folder)
+    return ", called by " + ", ".join(f"`{app}/`" for app in apps) if apps else ""
+
+
 def state_lines(root: Path) -> List[str]:
     """One line per component, for the session-start state."""
     root = Path(root)
     wiring = _values(root).get("wiring")
-    facts, recorded = stacks(root), shared(root)
+    facts, recorded, called = stacks(root), shared(root), calls(root)
     comps = components(root)
     lines = []
     for folder, plugin_id in comps.items():
         kind = facts.get(folder, {}).get("kind")
         label = f"`{folder}/` {plugin_id}" + (f" ({kind})" if kind else "")
-        note = _clients_note(root, recorded[folder]) if folder in recorded else _wiring_note(wiring, folder)
+        if folder in recorded:
+            note = _clients_note(root, recorded[folder])
+        elif is_app(facts.get(folder, {})):
+            note = _calls_note(called, folder)
+        else:
+            note = _wiring_note(wiring, folder) + _called_by_note(called, folder)
         for owner in comps:
             if folder in recorded.get(owner, []):
                 note += f", {facts.get(owner, {}).get('client_label', 'client of')} `{owner}/`"
@@ -78,6 +94,12 @@ def state_lines(root: Path) -> List[str]:
 def wiring(root: Path) -> Dict[str, Optional[str]]:
     """Recorded wiring: infrastructure folder -> server folder (or None); {} when absent."""
     found = _values(root).get("wiring")
+    return dict(found) if isinstance(found, dict) else {}
+
+
+def calls(root: Path) -> Dict[str, Optional[str]]:
+    """Recorded calls: app folder -> the server folder it calls (or None); {} when absent ("no calls")."""
+    found = _values(root).get("calls")
     return dict(found) if isinstance(found, dict) else {}
 
 
@@ -94,20 +116,31 @@ def is_shared(facts: dict) -> bool:
     return facts.get("role") == "shared"
 
 
+def is_app(facts: dict) -> bool:
+    """An app (`role: "app"`): it calls one server (`calls`) and joins shared components through its `wires`; it is
+    neither a server nor infrastructure, so the one-to-one database wiring never sees it."""
+    return facts.get("role") == "app"
+
+
 def _is_server(facts: dict) -> bool:
-    return isinstance(facts.get("wires"), dict) and not is_shared(facts)
+    return isinstance(facts.get("wires"), dict) and not is_shared(facts) and not is_app(facts)
 
 
 def _is_infrastructure(facts: dict) -> bool:
-    return not _is_server(facts) and not is_shared(facts)
+    return not _is_server(facts) and not is_shared(facts) and not is_app(facts)
+
+
+# Shared kinds an app joins only through the server it calls: its sign-in client needs that server's audience.
+SERVER_GATED_KINDS = frozenset({"keycloak"})
 
 
 def client_skill(shared_facts: dict, client_facts: dict) -> Optional[str]:
-    """How a component connects to a shared one: a server's wire skill, "(receiver)" for infrastructure or another
-    shared component whose kind the shared stack has a receiver for, or None."""
+    """How a component connects to a shared one: a server's or an app's wire skill, "(receiver)" for infrastructure
+    or another shared component whose kind the shared stack has a receiver for, or None."""
     kind = shared_facts.get("kind")
-    if _is_server(client_facts):
-        return client_facts["wires"].get(kind)
+    if _is_server(client_facts) or is_app(client_facts):
+        wires = client_facts.get("wires")
+        return wires.get(kind) if isinstance(wires, dict) else None
     receivers = shared_facts.get("receivers")
     if isinstance(receivers, dict) and client_facts.get("kind") in receivers:
         return "(receiver)"
@@ -164,6 +197,33 @@ def _wired_servers(recorded: dict) -> set:
     return {value for value in recorded.values() if value}
 
 
+def _gate_open(root: Path, known: Dict[str, dict], recorded: Dict[str, List[str]], shared_folder: str,
+               client: str, joining: Tuple[str, ...] = ()) -> bool:
+    """False when `client` is an app and `shared_folder` a server-gated kind (`iam`) that the server the app calls is
+    not a client of (recorded, or among `joining`); True otherwise."""
+    if not is_app(known.get(client, {})) or known.get(shared_folder, {}).get("kind") not in SERVER_GATED_KINDS:
+        return True
+    server = calls(root).get(client)
+    return bool(server) and (server in recorded.get(shared_folder, []) or server in joining)
+
+
+def gate_message(shared_folder: str, app: str) -> str:
+    return f"`{shared_folder}` is offered once `{app}` calls a server that signs in via `{shared_folder}`"
+
+
+def gated_out(root: Path, app: str) -> List[str]:
+    """Shared folders an app could join through its `wires` but is not offered yet, because its server has not."""
+    root = Path(root)
+    known, recorded = _known(root), shared(root)
+    mine = known.get(app, {})
+    if not is_app(mine):
+        return []
+    return [partner for partner in components(root)
+            if partner != app and is_shared(known.get(partner, {})) and client_skill(known[partner], mine)
+            and app not in recorded.get(partner, []) and (root / partner).is_dir()
+            and not _gate_open(root, known, recorded, partner, app)]
+
+
 def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
     """(partner folder, wire skill) pairs the folder could still be wired to; existing folders only."""
     root = Path(root)
@@ -174,6 +234,8 @@ def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
     recorded = shared(root)
     if is_shared(mine):
         found = _client_candidates(root, folder, known, recorded)
+    elif is_app(mine):
+        found = _call_candidates(root, folder, known, mine)
     else:
         found = _one_to_one_candidates(root, folder, known, mine)
     for partner in components(root):
@@ -181,7 +243,22 @@ def candidates(root: Path, folder: str) -> List[Tuple[str, str]]:
             continue
         theirs = known.get(partner, {})
         skill = client_skill(theirs, mine) if is_shared(theirs) else None
-        if skill and folder not in recorded.get(partner, []) and (root / partner).is_dir():
+        if (skill and folder not in recorded.get(partner, []) and (root / partner).is_dir()
+                and _gate_open(root, known, recorded, partner, folder)):
+            found.append((partner, skill))
+    return found
+
+
+def _call_candidates(root: Path, app: str, known: Dict[str, dict], mine: dict) -> List[Tuple[str, str]]:
+    """(server folder, skill) pairs an app that calls no server yet could call: servers of a kind in its `calls`."""
+    if calls(root).get(app):
+        return []
+    wanted = mine.get("calls") if isinstance(mine.get("calls"), dict) else {}
+    found = []
+    for partner in components(root):
+        theirs = known.get(partner, {})
+        skill = wanted.get(theirs.get("kind")) if _is_server(theirs) else None
+        if skill and (root / partner).is_dir():
             found.append((partner, skill))
     return found
 
@@ -192,7 +269,8 @@ def _client_candidates(root: Path, folder: str, known: Dict[str, dict],
     found = []
     for partner in components(root):
         skill = client_skill(known[folder], known.get(partner, {}))
-        if skill and partner not in recorded.get(folder, []) and (root / partner).is_dir():
+        if (skill and partner not in recorded.get(folder, []) and (root / partner).is_dir()
+                and _gate_open(root, known, recorded, folder, partner)):
             found.append((partner, skill))
     return found
 
@@ -221,7 +299,9 @@ def _one_to_one_candidates(root: Path, folder: str, known: Dict[str, dict], mine
 
 
 def record_wiring(root: Path, folder: str, partner: Optional[str]) -> None:
-    """Store the answer under the infrastructure folder: {db: server}, or {folder: None} for "just the component"."""
+    """Store the answer under the infrastructure folder: {db: server}, or {folder: None} for "just the component".
+
+    When either folder is an app, the answer is what the app calls (record_calls)."""
     root = Path(root)
     values = keel_scaffold.load_values(root)
     comps, known, recorded = components(root), stacks(root), wiring(root)
@@ -230,6 +310,10 @@ def record_wiring(root: Path, folder: str, partner: Optional[str]) -> None:
             _check_folder(root, comps, name)
             if is_shared(known.get(name, {})):
                 raise keel_scaffold.ScaffoldError(f"`{name}` is a shared component: record its clients with record_shared")
+    if is_app(known.get(folder, {})) or (partner is not None and is_app(known.get(partner, {}))):
+        app, server = (folder, partner) if is_app(known.get(folder, {})) else (partner, folder)
+        record_calls(root, app, server)
+        return
     taken = _wired_servers(recorded)
     if partner is None:
         if recorded.get(folder) or folder in taken:
@@ -252,6 +336,38 @@ def record_wiring(root: Path, folder: str, partner: Optional[str]) -> None:
         if recorded.get(server, 1) is None:
             del recorded[server]
     values["wiring"] = recorded
+    (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def record_calls(root: Path, app: str, server: Optional[str]) -> None:
+    """Store what an app calls under project.json `calls`: {app: server}, or {app: None} for "just the component".
+
+    An app calls at most one server; a server may be called by any number of apps and keeps its own `wiring`."""
+    root = Path(root)
+    values = keel_scaffold.load_values(root)
+    comps, known, called = components(root), stacks(root), calls(root)
+    for name in (app, server):
+        if name is not None:
+            _check_folder(root, comps, name)
+    mine = known.get(app, {})
+    if not is_app(mine):
+        raise keel_scaffold.ScaffoldError(f"`{app}` is not an app")
+    if called.get(app):
+        raise keel_scaffold.ScaffoldError(f"`{app}` already calls `{called[app]}`")
+    if server is None:
+        called.setdefault(app, None)
+    else:
+        theirs = known.get(server, {})
+        if not _is_server(theirs):
+            what = "an app" if is_app(theirs) else "a shared component" if is_shared(theirs) else "infrastructure"
+            raise keel_scaffold.ScaffoldError(f"`{app}` cannot call `{server}`: `{server}` is {what}; "
+                                              "an app calls a server")
+        wanted = mine.get("calls") if isinstance(mine.get("calls"), dict) else {}
+        if theirs.get("kind") not in wanted:
+            raise keel_scaffold.ScaffoldError(f"`{app}` ({mine.get('kind')}) has no call wiring for `{server}` "
+                                              f"({theirs.get('kind')})")
+        called[app] = server
+    values["calls"] = called
     (root / keel_scaffold.PROJECT_FILE).write_text(json.dumps(values, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -288,6 +404,10 @@ def record_shared(root: Path, shared_folder: str, clients: List[str],
         skill = client_skill(mine, client_facts)
         if skill is None:
             raise keel_scaffold.ScaffoldError(f"`{client}` cannot be a client of `{shared_folder}`")
+        if not _gate_open(root, known, shared(root), shared_folder, client, tuple(clients)):
+            raise keel_scaffold.ScaffoldError(f"`{client}` cannot sign in via `{shared_folder}` yet: "
+                                              f"{gate_message(shared_folder, client)} (record what `{client}` "
+                                              f"calls, then wire that server to `{shared_folder}`)")
         if (skill == "(receiver)" and client_facts.get("kind") == "postgres"
                 and keel_scaffold.receiver_facts(client_facts) is None):
             raise keel_scaffold.ScaffoldError(keel_scaffold.receiver_gap_message(client))
@@ -328,6 +448,8 @@ def _run(args: argparse.Namespace) -> int:
     if args.wiring_action == "candidates":
         for partner, skill in candidates(root, args.folder):
             print(f"{partner} {skill}")
+        for partner in gated_out(root, args.folder):
+            print(gate_message(partner, args.folder))
         return 0
     known = stacks(root)
     if args.all or is_shared(known.get(args.folder, {})) or is_shared(known.get(args.partner, {})):
@@ -335,6 +457,9 @@ def _run(args: argparse.Namespace) -> int:
     record_wiring(root, args.folder, None if args.none else args.partner)
     if args.none:
         print(f"RECORDED {args.folder}: just the component")
+    elif is_app(known.get(args.folder, {})) or is_app(known.get(args.partner, {})):
+        app, server = (args.folder, args.partner) if is_app(known.get(args.folder, {})) else (args.partner, args.folder)
+        print(f"CALLS {app} \u2192 {server}")
     else:
         first_is_server = _is_server(stacks(root).get(args.folder, {}))
         database, server = (args.partner, args.folder) if first_is_server else (args.folder, args.partner)

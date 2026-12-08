@@ -28,6 +28,8 @@ DEFAULT_KEEL_REPO = "AlexanderDavies/keel"
 DEFAULT_KEEL_REF = "stable"
 KEEL_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$")
 KEEL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+BUNDLE_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z][A-Za-z0-9-]*)+$")
+INPUT_NAME_RE = re.compile(r"^[A-Za-z_]+$")  # what a {{placeholder}} can name
 
 
 class Source(NamedTuple):
@@ -370,6 +372,30 @@ def validate_base_pkg(pkg: str) -> None:
         raise ScaffoldError("invalid base package '': e.g. com.example.orders")
 
 
+def validate_bundle_id(bundle_id: str) -> None:
+    if not isinstance(bundle_id, str) or not BUNDLE_ID_RE.fullmatch(bundle_id):
+        raise ScaffoldError(f"invalid bundle id {bundle_id!r}: use a reverse-DNS identifier, two or more "
+                            "dot-separated parts of letters, digits and hyphens, each starting with a letter, "
+                            "e.g. com.example.orders.app")
+
+
+# Component inputs (`keel add-component --value NAME=VALUE`) that have a rule of their own.
+INPUT_VALIDATORS = {"bundle_id": validate_bundle_id}
+
+
+def parse_inputs(pairs: List[str], project: dict) -> Dict[str, str]:
+    """`NAME=VALUE` strings as values; a name must be a placeholder name the project does not already define."""
+    inputs: Dict[str, str] = {}
+    for pair in pairs:
+        name, sep, value = pair.partition("=")
+        if not sep or not INPUT_NAME_RE.fullmatch(name):
+            raise ScaffoldError(f"invalid --value {pair!r}: use NAME=VALUE, NAME being letters and underscores")
+        if name in project or name in COMPUTED_VALUES or name.startswith("port_"):
+            raise ScaffoldError(f"invalid --value {pair!r}: {name} is already a project value")
+        inputs[name] = value
+    return inputs
+
+
 def stack_facts(assets: Path) -> dict:
     path = Path(assets) / "stack.json"
     try:
@@ -399,11 +425,21 @@ def allocate_ports(project: dict, wanted: Dict[str, int]) -> Dict[str, int]:
     return allocated
 
 
+COMPUTED_VALUES = frozenset({"component", "base_pkg_path", "app_name_sql", "routing"})
+
+
 def component_values(project: dict, component: str) -> Dict[str, str]:
+    """The project's string values plus the component's own: its folder, derived names, ports, and the string facts
+    recorded under `stacks.<component>` (so an input such as `bundle_id` renders again from its record)."""
     values = {k: v for k, v in project.items() if isinstance(v, str)}
     app_name = values.get("app_name", "")
     values.update(component=component, base_pkg_path=values.get("base_pkg", "").replace(".", "/"),
                   app_name_sql=app_name.replace("-", "_"))
+    stacks = project.get("stacks")
+    record = stacks.get(component) if isinstance(stacks, dict) else None
+    for key, value in (record.items() if isinstance(record, dict) else []):
+        if isinstance(value, str) and key not in values:
+            values[key] = value
     ports = project.get("ports")
     own = ports.get(component) if isinstance(ports, dict) else None
     for name, port in (own.items() if isinstance(own, dict) else []):
@@ -481,7 +517,45 @@ def shared_values(root: Path, project: dict, component: str, assets: Path) -> Di
 
 def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
     """What project.json's `stacks` keeps for a component: its stack.json facts, rendered, minus what lives elsewhere."""
-    return _render_deep({k: v for k, v in facts.items() if k not in ("component", "source_dir", "ports")}, values)
+    return _render_deep({k: v for k, v in facts.items() if k not in NOT_RECORDED}, values)
+
+
+# stack.json keys that are not facts about the project: `ports` live in project.json `ports`, `project_files` are
+# assets to copy.
+NOT_RECORDED = ("component", "source_dir", "ports", "project_files")
+
+
+def _inside(base: Path, rel: object, what: str) -> Path:
+    """base / rel, refused unless rel is a relative path that stays under base."""
+    if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+        raise ScaffoldError(f"stack.json `project_files`: {what} {rel!r} must be a relative path inside it")
+    return base / rel
+
+
+def _plan_project_files(root: Path, assets: Path, facts: dict,
+                        values: Dict[str, str]) -> List[Tuple[Path, Path, Optional[str]]]:
+    """The stack's `project_files` ({project-rel path: assets-rel path}) whose target is missing, rendered."""
+    wanted = facts.get("project_files")
+    if wanted is None:
+        return []
+    if not isinstance(wanted, dict):
+        raise ScaffoldError("stack.json `project_files` must map project paths to asset paths")
+    planned = []
+    for target_rel, source_rel in sorted(wanted.items()):
+        target = _inside(root, render(target_rel, values) if isinstance(target_rel, str) else target_rel,
+                         "project path")
+        source = _inside(assets, source_rel, "asset path")
+        if not source.is_file():
+            raise ScaffoldError(f"stack.json `project_files`: asset {source_rel} not found")
+        if target.exists():
+            continue
+        try:
+            text = source.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            planned.append((source, target, None))
+            continue
+        planned.append((source, target, render(text, values)))
+    return planned
 
 
 def _render_deep(value, values: Dict[str, str]):
@@ -600,10 +674,16 @@ BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
                  ("product-row.md", "docs/specs/product.md", "component-map"))
 
 
-def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str]) -> List[Path]:
+def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str],
+                  report: Optional[List[str]] = None) -> List[Path]:
+    """Scaffold a component. `values` are the project's plus any inputs (`--value`); `report`, when given, gains a
+    `WROTE <path> (was missing)` line per project file written."""
     root, assets = Path(root), Path(assets)
     validate_component_name(root, component)
     facts = stack_facts(assets)
+    for name, validate in INPUT_VALIDATORS.items():
+        if name in values:
+            validate(values[name])
     project = load_values(root) if (root / PROJECT_FILE).exists() else None
     if project is not None:
         project = _backfill_components(project, skip=component)
@@ -626,6 +706,8 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     clashes = [t for _, t, _ in planned if t.exists()]
     if clashes:
         raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
+    project_files = _plan_project_files(root, assets, facts, values)  # written only where missing: never a clash
+    record = _stack_record(facts, values)
 
     edits: Dict[Path, str] = {}
     for asset_name, project_rel, block_id in BLOCK_INSERTS:
@@ -638,20 +720,22 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     settings = merge_settings(settings, {"enabledPlugins": {plugin_id: True}})
 
     written = _write_planned(planned)
+    extra = _write_planned(project_files)
+    if report is not None:
+        report.extend(f"WROTE {target.relative_to(root).as_posix()} (was missing)" for target in extra)
     for target, text in edits.items():
         target.write_text(text, encoding="utf-8")
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-    _record_delivered(root, _blocks_of(root, written))
+    _record_delivered(root, _blocks_of(root, written + extra))
     if project is not None:
         project["ports"] = ports
         stacks = project.get("stacks")
-        project["stacks"] = dict(stacks if isinstance(stacks, dict) else {},
-                                 **{component: _stack_record(facts, values)})
+        project["stacks"] = dict(stacks if isinstance(stacks, dict) else {}, **{component: record})
         components = project.get("components")
         project["components"] = dict(components if isinstance(components, dict) else {}, **{component: plugin_id})
         (root / PROJECT_FILE).write_text(json.dumps(project, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return written + list(edits) + [settings_path]
+    return written + extra + list(edits) + [settings_path]
 
 
 def _read_settings(settings_path: Path) -> dict:
@@ -888,6 +972,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     add.add_argument("component", help="folder name, e.g. api")
     add.add_argument("--plugin", required=True, help="plugin id to enable, e.g. keel-spring-boot@keel")
     add.add_argument("--assets", required=True, help="the stack plugin's assets/component directory")
+    add.add_argument("--value", action="append", default=[], metavar="NAME=VALUE",
+                     help="an input the stack's templates use, e.g. bundle_id=com.example.orders.app (repeatable)")
     add.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
 
     suggest = sub.add_parser("suggest-component", help="print a free folder name for a stack's component")
@@ -919,8 +1005,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             written = new_project(root, values, Path(args.assets))
             print(f"CREATED {len(written)} files in {root.resolve()}")
         elif args.command == "add-component":
-            written = add_component(root, args.component, args.plugin, Path(args.assets), load_values(root))
+            project, report = load_values(root), []
+            values = dict(project, **parse_inputs(args.value, project))
+            written = add_component(root, args.component, args.plugin, Path(args.assets), values, report=report)
             print(f"ADDED {args.component}: {len(written)} files written or updated")
+            for line in report:
+                print(line)
         elif args.command == "suggest-component":
             assets = Path(args.assets) if args.assets else stack_assets(CORE_ROOT, args.plugin)
             if assets is None:
