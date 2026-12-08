@@ -45,7 +45,7 @@ Plugin manifests carry **no** `version`, so projects follow commits on `stable`.
    Runs use your own Claude credential. The HTML report is written under `plugins/<plugin>/evals/results/`
    (git-ignored) and, when your account supports it, also published to claude.ai as a private artifact; add
    `--no-publish` to keep it local. Compare against the last baseline in `docs/history/` (the first is
-   `2026-11-24-eval-baseline.md`, the latest `2026-12-07-slice-3-keycloak-eval-baseline.md`) and record a new one when
+   `2026-11-24-eval-baseline.md`, the latest `2026-12-08-release-0.1.2-eval-baseline.md`) and record a new one when
    scores move. A failing case is fixed in the skill text, never by loosening its grader.
 3. Update `CHANGELOG.md` (`## X.Y.Z — date`). Breaking changes bump the major version and include migration notes.
 4. Tag and move `stable`:

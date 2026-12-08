@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 — 2026-12-08
+
+Slice 3: shared components and wiring. New plugins keel-postgres, keel-otel, keel-kafka and keel-keycloak.
 
 ### keel-core
 - The workflow guard denies a gated push, merge or PR when `keel gate` cannot finish (for example, git cannot read
@@ -104,6 +106,12 @@
   search.
 - Skills `telemetry`, `dashboards-and-alerts`, `scaffold` and `refresh`, and a `reviewer` agent. `dev.sh up` waits
   for the Collector and Grafana.
+- `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
+  `obs` folders made before this change lack it: copy `grafana/alerting/infra.yaml` from the plugin's
+  `assets/component/skeleton/` into the folder, or `keel upgrade` and `keel wiring record` report
+  `missing file <folder>/grafana/alerting/infra.yaml` (for example `missing file obs/grafana/alerting/infra.yaml`).
+- Receiver and alert templates are rendered per client kind (`receivers`, `client_alerts` in `stack.json`).
+- Receiver and alert templates for Keycloak (`prometheus/<iam folder>` scraping the management port, two alerts).
 
 ### keel-kafka (new)
 - Local Kafka in `kafka/`: `apache/kafka:4.3.2` (KRaft, one node) and `confluentinc/cp-schema-registry:8.3.3`, which is
@@ -156,15 +164,9 @@
 - Open risk, Linux: the management port is published on 127.0.0.1 only, so the Collector cannot reach it through
   `host-gateway`; the Keycloak alerts stay silent. Untested; see keel-otel's README.
 
-### keel-otel
-- `obs` gains `grafana/alerting/infra.yaml` (a Keel block of generated alerts), listed in `block_files`. Development
-  `obs` folders made before this change lack it: copy `grafana/alerting/infra.yaml` from the plugin's
-  `assets/component/skeleton/` into the folder, or `keel upgrade` and `keel wiring record` report
-  `missing file <folder>/grafana/alerting/infra.yaml` (for example `missing file obs/grafana/alerting/infra.yaml`).
-- Receiver and alert templates are rendered per client kind (`receivers`, `client_alerts` in `stack.json`).
-- Receiver and alert templates for Keycloak (`prometheus/<iam folder>` scraping the management port, two alerts).
-
 ### Repository
+- Release evals: keel-core, keel-spring-boot and keel-keycloak re-run (the suites whose skills changed since their last
+  run); every case meets the bar of 2 of 3 with the plugins. Baseline `docs/history/2026-12-08-release-0.1.2-eval-baseline.md`.
 - Evals: keel-keycloak suite and the keel-core `wiring-iam-question` case; baseline
   `docs/history/2026-12-07-slice-3-keycloak-eval-baseline.md`: 3 of 3 with the plugins on all four cases; the
   without-plugins arm ran for two of them only, to stay within the $15 cap.
