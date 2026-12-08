@@ -24,7 +24,8 @@
   commits on both paths. Recording a client rewrites only `obs/collector.yaml`; `keel upgrade` and refresh rewrite all
   Keel blocks. A Postgres whose `roles.monitor` is not recorded is refused with a message: run `keel upgrade`, or add
   `database` and `roles.monitor` to `stacks.<c>` by hand; the role itself exists once the development volume is
-  recreated.
+  recreated, or once you run `CREATE ROLE <app_name_sql>_monitor LOGIN PASSWORD 'local-only-monitor'; GRANT pg_monitor
+  TO <app_name_sql>_monitor;` as `postgres` (the component README has the command).
 - A shared component can report to another: when the second's stack lists the first's kind in `receivers`, it owns
   the relation, so `keel wiring record kafka --to obs` and `record obs --to kafka` both record `kafka` under
   `shared.obs`. Adding `kafka` while `obs` exists asks Send telemetry to `obs` / Not now (records nothing) as a second

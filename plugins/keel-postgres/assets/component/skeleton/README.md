@@ -20,7 +20,15 @@ Postgres listens on `localhost:{{port_postgres}}`, database `{{app_name_sql}}`. 
 | `{{app_name_sql}}_monitor` | `local-only-monitor` | The telemetry Collector; member of `pg_monitor` only, no other grants |
 
 The roles are created once per volume. A development volume made before the monitor role existed is recreated:
-`../dev.sh down`, then remove the volume (`docker compose down -v` here).
+`../dev.sh down`, then remove the volume (`docker compose down -v` here). To keep its data instead, add the role by
+hand once, with the database running:
+
+```bash
+docker compose exec -T postgres psql -U postgres -d {{app_name_sql}} <<'SQL'
+CREATE ROLE {{app_name_sql}}_monitor LOGIN PASSWORD 'local-only-monitor';
+GRANT pg_monitor TO {{app_name_sql}}_monitor;
+SQL
+```
 
 The Flyway container exits once migrations are applied; that is expected. The idle `migrated` service starts only
 after Flyway succeeds, so `../dev.sh up` waits for the migrations and fails when one fails: its exit 0 is the signal
