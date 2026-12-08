@@ -61,6 +61,24 @@ struct TransportTests {
         }
     }
 
+    @Test func fake_fetchTraced_returnsDataAndTraceId() async throws {
+        let fake = FakeHTTPTransport([.json(#"{"data": {"status": "ok"}, "traceId": "t-2"}"#)])
+
+        let (ping, traceId) = try await fake.fetchTraced(try pingRequest(), as: Ping.self)
+
+        #expect(ping == Ping(status: "ok"))
+        #expect(traceId == "t-2")
+    }
+
+    @Test func fake_cancelledURLSession_fetchIsCancelled() async throws {
+        let fake = FakeHTTPTransport([.failure(URLError(.cancelled))])
+        let request = try pingRequest()
+
+        await #expect(throws: APIError.cancelled) {
+            try await fake.fetch(request, as: Ping.self)
+        }
+    }
+
     @Test func fake_scriptUsedUp_throwsResourceUnavailable() async throws {
         let fake = FakeHTTPTransport()
         let request = try pingRequest()

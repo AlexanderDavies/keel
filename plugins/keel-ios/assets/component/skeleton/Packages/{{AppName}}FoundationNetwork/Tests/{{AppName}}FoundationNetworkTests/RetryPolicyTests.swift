@@ -79,20 +79,74 @@ struct RetryPolicyTests {
         #expect(policy(recorder, jitter: 0.5).delay(beforeRetry: 3) == .milliseconds(400))
     }
 
-    @Test func cancelledWhileWaiting_run_throwsTimeout() async {
+    @Test func cancelledWhileWaiting_run_throwsCancelled() async {
         let recorder = Recorder()
         let policy = RetryPolicy(sleep: { _ in throw CancellationError() })
 
-        await #expect(throws: APIError.timeout) {
+        await #expect(throws: APIError.cancelled) {
             try await policy.run(method: "GET", failing(recorder, with: .offline))
         }
         #expect(recorder.attempts == 1)
+    }
+
+    @Test func cancelledOperation_get_isNotRetried() async {
+        let recorder = Recorder()
+
+        await #expect(throws: APIError.cancelled) {
+            try await policy(recorder).run(method: "GET", failing(recorder, with: .cancelled))
+        }
+        #expect(recorder.attempts == 1)
+        #expect(recorder.sleeps.isEmpty)
+    }
+
+    @Test func cancelledTask_realSleep_throwsCancelled() async {
+        let policy = RetryPolicy(baseDelay: .seconds(60))
+        let task = Task { () async throws(APIError) -> Int in
+            try await policy.run(method: "GET") { () async throws(APIError) -> Int in throw .offline }
+        }
+        task.cancel()
+
+        let result = await task.result
+
+        #expect(throws: APIError.cancelled) { try result.get() }
+    }
+
+    @Test func rateLimitedWithRetryAfter_get_waitsRetryAfter() async {
+        let recorder = Recorder()
+        let limited = APIError.rateLimited(retryAfter: .seconds(2), traceId: "t")
+
+        await #expect(throws: limited) {
+            try await policy(recorder).run(method: "GET", failing(recorder, with: limited))
+        }
+        #expect(recorder.attempts == 3)
+        #expect(recorder.sleeps == [.seconds(2), .seconds(2)])
+    }
+
+    @Test func rateLimitedWithoutRetryAfter_get_backsOff() async {
+        let recorder = Recorder()
+
+        await #expect(throws: APIError.rateLimited(retryAfter: nil, traceId: nil)) {
+            try await policy(recorder).run(method: "GET", failing(recorder, with: .rateLimited(retryAfter: nil, traceId: nil)))
+        }
+        #expect(recorder.sleeps == [.milliseconds(100), .milliseconds(200)])
+    }
+
+    @Test func rateLimitedBeyondTheCap_get_failsWithoutWaiting() async {
+        let recorder = Recorder()
+        let limited = APIError.rateLimited(retryAfter: .seconds(600), traceId: nil)
+
+        await #expect(throws: limited) {
+            try await policy(recorder).run(method: "GET", failing(recorder, with: limited))
+        }
+        #expect(recorder.attempts == 1)
+        #expect(recorder.sleeps.isEmpty)
     }
 
     @Test func defaults_areThreeAttempts() {
         let policy = RetryPolicy(maxAttempts: 0)
 
         #expect(RetryPolicy().maxAttempts == 3)
+        #expect(RetryPolicy().maxRetryAfter == .seconds(30))
         #expect(policy.maxAttempts == 1)
         #expect(RetryPolicy().delay(beforeRetry: 1) <= .milliseconds(375))
     }

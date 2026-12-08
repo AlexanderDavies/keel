@@ -25,6 +25,7 @@ BUNDLE = "com.example.orders.app"
 VALUES = {"app_name": "orders", "AppName": "Orders", "base_pkg": "com.example.orders",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
 FOUNDATION = ("Utilities", "Diagnostics", "Storage", "Network", "Auth")
+PACKAGES = tuple(f"Foundation{n}" for n in FOUNDATION) + ("UI", "DataHome", "FeatureHome")
 SKILLS = ("architecture", "concurrency", "screens-and-design-system", "accessibility-and-localization",
           "data-and-sync", "api-and-errors", "auth-and-security", "sdks-and-lifecycle", "observability", "testing",
           "tooling-and-release")
@@ -65,13 +66,17 @@ class IosRenderTest(unittest.TestCase):
         for rel in ("Orders/OrdersApp.swift", "Orders/AppConfig.swift", "Orders/RootView.swift", "Orders/Info.plist",
                     "Orders/PrivacyInfo.xcprivacy", "Orders/Localizable.xcstrings",
                     "Orders/Assets.xcassets/Contents.json", "Orders/Assets.xcassets/AccentColor.colorset/Contents.json",
-                    "OrdersTests/AppConfigTests.swift", "OrdersAppUITests/LaunchTests.swift", "project.yml",
+                    "OrdersTests/AppConfigTests.swift", "OrdersTests/AppEnvironmentTests.swift",
+                    "OrdersTests/DeepLinkHandlerTests.swift", "OrdersAppUITests/HomeUITests.swift",
+                    "Orders/AppEnvironment.swift", "Orders/ViewModelFactory.swift", "Orders/LifecycleCoordinator.swift",
+                    "Orders/DeepLinkHandler.swift", "project.yml",
                     ".swiftlint.yml", ".gitignore", ".test-simulator", "README.md", "CLAUDE.md", "dev-hint.txt",
                     "scripts/coverage.sh", "scripts/check-layers", "Config/Debug-Local.xcconfig",
                     "Config/Staging.xcconfig", "Config/Release.xcconfig"):
             self.assertTrue((self.app / rel).is_file(), rel)
-        for name in FOUNDATION:
-            self.assertTrue((self.app / f"Packages/OrdersFoundation{name}/Package.swift").is_file(), name)
+        for name in PACKAGES:
+            self.assertTrue((self.app / f"Packages/Orders{name}/Package.swift").is_file(), name)
+        self.assertFalse((self.app / "OrdersAppUITests/LaunchTests.swift").exists())
         self.assertTrue(os.access(self.app / "scripts/coverage.sh", os.X_OK))
         self.assertTrue(os.access(self.app / "scripts/check-layers", os.X_OK))
         self.assertIn(f"PRODUCT_BUNDLE_IDENTIFIER: {BUNDLE}", (self.app / "project.yml").read_text())
@@ -93,7 +98,7 @@ class IosRenderTest(unittest.TestCase):
 
     def test_every_package_shape(self):
         packages = sorted((self.app / "Packages").iterdir())
-        self.assertEqual([p.name for p in packages], sorted(f"OrdersFoundation{n}" for n in FOUNDATION))
+        self.assertEqual([p.name for p in packages], sorted(f"Orders{n}" for n in PACKAGES))
         for package in packages:
             text = (package / "Package.swift").read_text()
             with self.subTest(package=package.name):
@@ -111,6 +116,64 @@ class IosRenderTest(unittest.TestCase):
                 self.assertTrue(list((package / "Tests" / f"{package.name}Tests").glob("*Tests.swift")))
         storage = (self.app / "Packages/OrdersFoundationStorage/Package.swift").read_text()
         self.assertIn('.package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1")', storage)
+        ui = (self.app / "Packages/OrdersUI/Package.swift").read_text()
+        self.assertIn('.package(url: "https://github.com/pointfreeco/swift-snapshot-testing", exact: "1.19.7")', ui)
+        self.assertIn('exclude: ["__Snapshots__"]', ui)
+        feature = (self.app / "Packages/OrdersFeatureHome/Package.swift").read_text()
+        self.assertNotIn("Foundation", feature.replace("// Feature", ""))
+        self.assertNotIn(".package(url:", feature)
+
+    def test_ui_snapshots_committed(self):
+        """Every <App>UI component is recorded in light, dark and an accessibility size (pinned simulator)."""
+        shots = self.app / "Packages/OrdersUI/Tests/OrdersUITests/__Snapshots__"
+        names = sorted(p.name for p in shots.rglob("*.png"))
+        for component in ("offlineBanner", "emptyState", "errorState", "errorStateWithoutRetry"):
+            for variant in ("light", "dark", "accessibility"):
+                self.assertIn(f"{component}.{variant}.png", names)
+        for path in shots.rglob("*.png"):
+            self.assertEqual(path.read_bytes()[:8], b"\x89PNG\r\n\x1a\n", path)
+        tests = (self.app / "Packages/OrdersUI/Tests/OrdersUITests/ComponentSnapshotTests.swift").read_text()
+        self.assertIn("perceptualPrecision: 0.98", tests)
+
+    def test_home_fixture_read_in_place(self):
+        test = (self.app / "Packages/OrdersDataHome/Tests/OrdersDataHomeTests/HomeFixtureTests.swift").read_text()
+        self.assertIn("#filePath", test)
+        self.assertIn('"docs/contracts/fixtures/home-ping-response-ok.json"', test)
+        self.assertIn('".keel"', test)
+
+    def test_url_scheme_is_the_bundle_id(self):
+        info = (self.app / "Orders/Info.plist").read_text()
+        self.assertIn("<key>CFBundleURLTypes</key>", info)
+        self.assertIn("<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>\n\t\t\t</array>", info)
+        handler = (self.app / "Orders/DeepLinkHandler.swift").read_text()
+        self.assertIn("oauth2redirect", handler)
+
+    def test_project_files_contract(self):
+        ping = self.root / "docs/contracts/ping.md"
+        fixture = self.root / "docs/contracts/fixtures/home-ping-response-ok.json"
+        self.assertIn(ping, self.written)
+        self.assertIn(fixture, self.written)
+        envelope = json.loads(fixture.read_text())
+        self.assertEqual(envelope["data"], {"status": "ok"})
+        self.assertIsNone(envelope["errors"])
+        self.assertRegex(envelope["traceId"], r"^[0-9a-f]{32}$")
+        text = ping.read_text()
+        self.assertIn("`GET /v1/ping`", text)
+        self.assertIn("auth: none", text)
+        self.assertIn("fixtures/home-ping-response-ok.json", text)
+        self.assertNotIn("{{", text)
+        self.assertNotRegex(text, r"<(Contract name|capability|feature|server)>")
+        # A project with its own ping contract keeps it.
+        with tempfile.TemporaryDirectory() as other:
+            root = Path(other)
+            sc.new_project(root, dict(VALUES), CORE_ASSETS)
+            mine = root / "docs/contracts/ping.md"
+            mine.parent.mkdir(parents=True, exist_ok=True)
+            mine.write_text("# my ping\n")
+            written = sc.add_component(root, "app", IOS_ID, IOS_ASSETS, dict(VALUES, bundle_id=BUNDLE))
+            self.assertEqual(mine.read_text(), "# my ping\n")
+            self.assertNotIn(mine, written)
+            self.assertTrue((root / "docs/contracts/fixtures/home-ping-response-ok.json").is_file())
 
     def test_xcconfig_urls(self):
         configs = {name: (self.app / "Config" / f"{name}.xcconfig").read_text()
@@ -146,10 +209,11 @@ class IosRenderTest(unittest.TestCase):
                        "ENABLE_USER_SCRIPT_SANDBOXING: NO", "gatherCoverageData: true", "  OrdersTests:\n",
                        "  OrdersAppUITests:\n", "swiftlint --strict", "GENERATE_INFOPLIST_FILE: NO"):
             self.assertIn(needle, text)
-        self.assertNotIn("OrdersUITests", text)
+        self.assertNotIn("  OrdersUITests:", text)          # the app's UI tests are OrdersAppUITests (R5)
+        self.assertNotIn("- OrdersUITests\n", text)
         self.assertNotIn("DEFAULT_ACTOR_ISOLATION", text)
-        for name in FOUNDATION:
-            package = f"OrdersFoundation{name}"
+        for name in PACKAGES:
+            package = f"Orders{name}"
             self.assertIn(f"  {package}:\n    path: Packages/{package}\n", text)
             self.assertIn(f"- package: {package}/{package}Tests\n", text)
 
@@ -191,7 +255,7 @@ class IosRenderTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(self.app / "scripts/check-layers")], capture_output=True,
                                 text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.strip(), "layers ok: 5 packages")
+        self.assertEqual(result.stdout.strip(), "layers ok: 8 packages")
 
     def test_upgrade_refreshes_check_layers(self):
         path = self.app / "scripts/check-layers"
@@ -219,8 +283,9 @@ class IosRenderTest(unittest.TestCase):
 
     def test_ui_tests_target_is_app_ui_tests(self):
         self.assertFalse((self.app / "OrdersUITests").exists())
-        test = (self.app / "OrdersAppUITests/LaunchTests.swift").read_text()
+        test = (self.app / "OrdersAppUITests/HomeUITests.swift").read_text()
         self.assertIn("XCUIApplication()", test)
+        self.assertIn("performAccessibilityAudit()", test)
 
 
 class IosAssetTests(unittest.TestCase):
@@ -230,7 +295,10 @@ class IosAssetTests(unittest.TestCase):
                           "wires": {"keycloak": "keel-ios:wire-keycloak"},
                           "calls": {"spring-boot": "keel-ios:wire-server"},
                           "block_files": ["scripts/check-layers"], "bundle_id": "{{bundle_id}}",
-                          "project_files": {}})
+                          "project_files": {
+                              "docs/contracts/ping.md": "project/docs/contracts/ping.md",
+                              "docs/contracts/fixtures/home-ping-response-ok.json":
+                                  "project/docs/contracts/fixtures/home-ping-response-ok.json"}})
 
     def test_plugin_manifest(self):
         manifest = json.loads((IOS / ".claude-plugin/plugin.json").read_text())

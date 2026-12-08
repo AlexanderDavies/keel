@@ -44,6 +44,11 @@ Pinned exactly in the package that owns them:
 | Package | Version | Owner |
 |---------|---------|-------|
 | GRDB.swift | 7.12.1 | `{{AppName}}FoundationStorage` |
+| swift-snapshot-testing | 1.19.7 | `{{AppName}}UI` (tests only) |
+
+Snapshot references live in `Packages/{{AppName}}UI/Tests/{{AppName}}UITests/__Snapshots__/`, recorded on the
+`.test-simulator` pair. A missing reference is recorded by the next test run, which fails once; delete a reference
+to re-record it after a deliberate design change, and commit the new image.
 
 CocoaPods only when an SDK can't be consumed through SwiftPM: with a `Podfile`, `coverage.sh` runs `pod install` and
 builds the `.xcworkspace`.

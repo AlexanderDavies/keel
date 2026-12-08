@@ -16,6 +16,13 @@ struct AppConfig: Equatable, Sendable {
     /// `CFBundleShortVersionString`, sent as `X-App-Version`.
     let appVersion: String
 
+    init(apiBaseURL: URL, oidcIssuer: URL?, oidcClientID: String?, appVersion: String) {
+        self.apiBaseURL = apiBaseURL
+        self.oidcIssuer = oidcIssuer
+        self.oidcClientID = oidcClientID
+        self.appVersion = appVersion
+    }
+
     init(info: [String: Any]) throws(LoadError) {
         apiBaseURL = try Self.url(info, "API_BASE_URL")
         let issuer = Self.text(info, "OIDC_ISSUER")
