@@ -36,6 +36,10 @@ case "${1:-}" in
   up) for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do
         echo "▶ $c"
         compose "$c" up -d --wait || { code=$?; failed_logs "$c"; exit "$code"; }
+      done
+      # A component that runs outside Docker (an app on a simulator) says how to run it in `dev-hint.txt`.
+      for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do
+        if [ -f "$ROOT/$c/dev-hint.txt" ]; then cat "$ROOT/$c/dev-hint.txt"; fi
       done ;;
   down) for (( i=${#COMPONENTS[@]}-1; i>=0; i-- )); do compose "${COMPONENTS[$i]}" down; done ;;
   status) for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do echo "— $c"; compose "$c" ps; done ;;

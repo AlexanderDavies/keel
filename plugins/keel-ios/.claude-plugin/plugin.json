@@ -1,0 +1,11 @@
+{
+  "name": "keel-ios",
+  "description": "Keel stack plugin for iOS apps: layered SwiftPM packages, Swift 6 concurrency, offline-first data, AppAuth sign-in and Swift Testing TDD",
+  "author": {
+    "name": "Alexander Davies"
+  },
+  "dependencies": [
+    "keel-core"
+  ],
+  "license": "MIT"
+}

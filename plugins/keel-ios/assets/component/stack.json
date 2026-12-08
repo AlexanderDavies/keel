@@ -1,0 +1,1 @@
+{"component": "app", "kind": "ios", "role": "app", "source_dir": "app", "ports": {}, "wires": {"keycloak": "keel-ios:wire-keycloak"}, "calls": {"spring-boot": "keel-ios:wire-server"}, "block_files": ["scripts/check-layers"], "bundle_id": "{{bundle_id}}", "project_files": {}}

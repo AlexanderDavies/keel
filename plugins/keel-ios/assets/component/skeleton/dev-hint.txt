@@ -1,0 +1,3 @@
+ℹ {{component}} is an iOS app (no containers): run it on a simulator against the stack above
+    cd {{component}} && xcodegen generate && open {{AppName}}.xcodeproj
+    then run the {{AppName}} scheme (Debug-Local); the gate is {{component}}/scripts/coverage.sh

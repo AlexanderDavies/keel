@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "root.placeholder" : {
+      "comment" : "The first screen until the Home feature replaces it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{{AppName}} is ready."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

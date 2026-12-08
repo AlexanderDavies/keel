@@ -15,6 +15,8 @@
     {"name": "keel-kafka", "source": "./plugins/keel-kafka",
      "description": "Kafka: a local broker and Schema Registry, with topics and Avro schemas as code, checked in CI"},
     {"name": "keel-keycloak", "source": "./plugins/keel-keycloak",
-     "description": "Keycloak: a local identity server with the realm as code, checked in CI, and dev users for local tokens"}
+     "description": "Keycloak: a local identity server with the realm as code, checked in CI, and dev users for local tokens"},
+    {"name": "keel-ios", "source": "./plugins/keel-ios",
+     "description": "iOS app: layered SwiftPM packages, Swift 6, offline-first data, AppAuth sign-in, Swift Testing TDD and a coverage gate"}
   ]
 }

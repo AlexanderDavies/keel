@@ -1,0 +1,8 @@
+// Debug-Local: the simulator against the local stack (`../dev.sh up`). Non-secret and checked in; read into
+// AppConfig through Info.plist. URLs are written http:/$()/host because an xcconfig line ends at a double slash.
+API_BASE_URL = http:/$()/localhost:8080
+// OIDC_ISSUER and OIDC_CLIENT_ID are filled when the app is wired to `iam` (sign-in).
+OIDC_ISSUER =
+OIDC_CLIENT_ID =
+// Only Debug-Local allows plain HTTP, and only to localhost (the ATS exception in Info.plist).
+INFOPLIST_PREPROCESSOR_DEFINITIONS = KEEL_ATS_LOCALHOST=1
