@@ -108,7 +108,7 @@ class IosE2ETest(unittest.TestCase):
         keel(*args)
 
     def delete_simulator(self):
-        """Removes this app's own `Orders-Tests` device (named after the app, so never another project's)."""
+        """Removes every `Orders-Tests` device: named after the app, so another project also named orders shares it."""
         try:
             out = run(["xcrun", "simctl", "list", "devices", "-j"], timeout=60).stdout
             for devices in json.loads(out)["devices"].values():
