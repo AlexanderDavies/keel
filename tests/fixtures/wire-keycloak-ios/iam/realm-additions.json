@@ -1,0 +1,32 @@
+{
+  "clients": [
+    {
+      "clientId": "app-ios",
+      "name": "app (iOS app)",
+      "description": "The iOS app in app/: signs users in on the hosted page and calls the api server.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "com.example.orders.app:/oauth2redirect"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "com.example.orders.app:/oauth2redirect"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "api-api"
+      ],
+      "optionalClientScopes": []
+    }
+  ]
+}

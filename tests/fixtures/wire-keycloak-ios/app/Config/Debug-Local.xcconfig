@@ -1,0 +1,8 @@
+// Debug-Local: the simulator against the local stack (`../dev.sh up`). Non-secret and checked in; read into
+// AppConfig through Info.plist. URLs are written http:/$()/host because an xcconfig line ends at a double slash.
+API_BASE_URL = http:/$()/localhost:8081
+// Sign-in: the realm on ../iam's Keycloak and this app's public client (no secret: Authorization Code + PKCE).
+OIDC_ISSUER = http:/$()/localhost:8180/realms/orders
+OIDC_CLIENT_ID = app-ios
+// Only Debug-Local allows plain HTTP, and only to localhost (the ATS exception in Info.plist).
+INFOPLIST_PREPROCESSOR_DEFINITIONS = KEEL_ATS_LOCALHOST=1

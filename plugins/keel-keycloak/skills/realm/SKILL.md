@@ -6,7 +6,7 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
 # Keycloak — the realm
 
 > Clients, flows, audiences, and checking tokens in a server: `keel-keycloak:tokens-and-clients`. Wiring a Spring
-> Boot server: `keel-spring-boot:wire-keycloak`. Paths below are in the `keel-keycloak` component (`iam/` by default);
+> Boot server: `keel-spring-boot:wire-keycloak`; an iOS app: `keel-ios:wire-keycloak`. Paths below are in the `keel-keycloak` component (`iam/` by default);
 > `<app>` is `app_name` in `.keel/project.json`.
 
 ## 1. The realm is code, and the file is the only copy
@@ -58,6 +58,8 @@ description: Use when editing a Keel project's Keycloak realm or its test users,
 
 - **Apps on the user's device** (browser, mobile, desktop) are public clients with Authorization Code and **PKCE**:
   `"publicClient": true`, `"standardFlowEnabled": true`, `"attributes": {"pkce.code.challenge.method": "S256"}`.
+  An iOS app is `<app-folder>-ios`: only that flow, redirect `<bundle_id>:/oauth2redirect` (the custom scheme is the
+  app's recorded bundle id), no `webOrigins`, `defaultClientScopes` with the `<server>-api` of the server it calls.
 - **No implicit and no password grant** on any client in the file (`implicitFlowEnabled` and
   `directAccessGrantsEnabled` stay false): both hand tokens or passwords to places that leak them. The local `dev-cli`
   has the password grant because `setup` creates it outside the file.

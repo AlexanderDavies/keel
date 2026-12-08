@@ -77,6 +77,7 @@ snapshot inputs; force-unwraps in tests (use `try #require`).
 > `FakeHTTPTransport`, `FakeHomeClient`, `FakeStatusRepository`, `InMemoryKeyStorage`); `AppDatabase.inMemory()`
 > backs data tests. Snapshots use Point-Free `swift-snapshot-testing` at `perceptualPrecision: 0.98`: every `<App>UI`
 > component in light, dark and an accessibility size, references in `__Snapshots__/` recorded on the pinned
-> simulator; a missing reference is recorded and the test fails once. The UI-test target is `<App>AppUITests`; the
-> sign-in UI test runs only with `KEEL_IOS_SIGNIN_TESTS=1`, against a running identity server. Contract fixtures are
-> the project's `docs/contracts/fixtures/`. Run the gate as a background task: it takes minutes.
+> simulator; a missing reference is recorded and the test fails once. The UI-test target is `<App>AppUITests`;
+> the sign-in UI test (added by `keel-ios:wire-keycloak`) runs only with `KEEL_IOS_SIGNIN_TESTS=1`, against a
+> running identity server. Contract fixtures are the project's `docs/contracts/fixtures/`. Run the gate as a
+> background task: it takes minutes.

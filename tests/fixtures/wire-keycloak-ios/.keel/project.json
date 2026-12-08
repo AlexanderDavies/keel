@@ -1,0 +1,14 @@
+{
+  "app_name": "orders",
+  "AppName": "Orders",
+  "base_pkg": "com.example.orders",
+  "calls": {"app": "api"},
+  "shared": {"iam": ["api", "app"]},
+  "ports": {"api": {"http": 8081}, "app": {}, "iam": {"keycloak": 8180, "keycloak_management": 9180}},
+  "stacks": {
+    "api": {"kind": "spring-boot", "wires": {"keycloak": "keel-spring-boot:wire-keycloak"}},
+    "app": {"kind": "ios", "role": "app", "bundle_id": "com.example.orders.app",
+            "wires": {"keycloak": "keel-ios:wire-keycloak"}, "calls": {"spring-boot": "keel-ios:wire-server"}},
+    "iam": {"kind": "keycloak", "role": "shared", "client_label": "sign-in via", "image": "quay.io/keycloak/keycloak:26.8.2"}
+  }
+}

@@ -34,6 +34,17 @@ public struct GRDBStatusRepository: StatusRepository {
         }
     }
 
+    public func wipeUserData() async throws {
+        do {
+            _ = try await database.writer.write { db in
+                try StatusRecord.deleteAll(db)
+            }
+        } catch {
+            log.error("status wipe failed: \(Self.describe(error), privacy: .public)")
+            throw StatusStoreError.wipeFailed
+        }
+    }
+
     /// The error's kind and SQLite code only, never row content.
     private static func describe(_ error: any Error) -> String {
         if let error = error as? DatabaseError {

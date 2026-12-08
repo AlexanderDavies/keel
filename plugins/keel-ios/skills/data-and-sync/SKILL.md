@@ -67,7 +67,8 @@ the encrypted store.
 
 > **In this project:** `<App>FoundationStorage` opens the one database (`AppDatabase`) and owns
 > `KeyStorage`; `<App>DataHome` registers `HomeMigrations` (append-only, a retention comment per table) and
-> maps store failures to `StatusStoreError` in `GRDBStatusRepository`; `ClientID` (in
+> maps store failures to `StatusStoreError` in `GRDBStatusRepository`, whose `wipeUserData()` empties its table on
+> sign-out (§6.6, called from the composition root once the app signs in); `ClientID` (in
 > `<App>FoundationUtilities`) is the client id §8.1 asks for.
 
 ## 8. Offline & sync
