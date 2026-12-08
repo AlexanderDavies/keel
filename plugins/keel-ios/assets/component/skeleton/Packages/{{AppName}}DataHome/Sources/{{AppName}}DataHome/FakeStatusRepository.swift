@@ -4,6 +4,8 @@ public actor FakeStatusRepository: StatusRepository {
     private var nextError: (any Error)?
     /// Every status saved, in order.
     public private(set) var saved: [ServerStatus] = []
+    /// How many times `wipeUserData()` succeeded.
+    public private(set) var wipeCount = 0
 
     public init(stored: ServerStatus? = nil) {
         self.stored = stored
@@ -22,6 +24,12 @@ public actor FakeStatusRepository: StatusRepository {
         try throwIfFailing()
         stored = status
         saved.append(status)
+    }
+
+    public func wipeUserData() async throws {
+        try throwIfFailing()
+        stored = nil
+        wipeCount += 1
     }
 
     private func throwIfFailing() throws {

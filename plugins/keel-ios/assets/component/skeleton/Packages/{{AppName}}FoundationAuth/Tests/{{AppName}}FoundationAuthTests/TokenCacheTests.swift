@@ -110,6 +110,59 @@ struct TokenCacheTests {
         #expect(try await cache.validToken { try await refresher.refresh() }.value == "token-1")
     }
 
+    @Test func clearedWhileRefreshing_throwsSignedOutToEveryWaiter() async throws {
+        let cache = TokenCache(clock: Self.clock)
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        let (release, gate) = AsyncStream.makeStream(of: Void.self)
+        let refresh: @Sendable () async throws -> AccessToken = {
+            signal.yield()
+            for await _ in release { break }
+            return AccessToken(value: "pre-sign-out", expiresAt: Self.now.addingTimeInterval(300))
+        }
+
+        let owner = Task { try await cache.validToken(refresh: refresh) }
+        for await _ in started { break }
+        // The joiner finds the refresh in flight and waits for it (were it late, its own refresh would fail instead).
+        let joiner = Task { try await cache.validToken { throw RefreshFailed() } }
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        await cache.clear()
+        gate.yield()
+
+        await #expect(throws: AuthError.signedOut) { try await owner.value }
+        await #expect(throws: AuthError.signedOut) { try await joiner.value }
+    }
+
+    @Test func invalidatedToken_validToken_refreshesOnceForEveryCaller() async throws {
+        let rejected = AccessToken(value: "rejected", expiresAt: Self.now.addingTimeInterval(600))
+        let cache = TokenCache(clock: Self.clock, token: rejected)
+        let refresher = Refresher(expiresAt: Self.now.addingTimeInterval(300))
+
+        await cache.invalidate("rejected")
+        await cache.invalidate("rejected")
+        let tokens = try await withThrowingTaskGroup(of: AccessToken.self) { group in
+            for _ in 0..<5 {
+                group.addTask { try await cache.validToken { try await refresher.refresh() } }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+
+        #expect(Set(tokens.map(\.value)) == ["token-1"])
+        #expect(await refresher.count == 1)
+    }
+
+    @Test func otherToken_invalidate_keepsTheCurrentOne() async throws {
+        let fresh = AccessToken(value: "fresh", expiresAt: Self.now.addingTimeInterval(600))
+        let cache = TokenCache(clock: Self.clock, token: fresh)
+        let refresher = Refresher(expiresAt: Self.now.addingTimeInterval(300))
+
+        await cache.invalidate("older")
+
+        #expect(try await cache.validToken { try await refresher.refresh() } == fresh)
+        #expect(await refresher.count == 0)
+    }
+
     @Test func expiry_isExpiring_usesTheLeeway() {
         let token = AccessToken(value: "t", expiresAt: Self.now.addingTimeInterval(30))
 

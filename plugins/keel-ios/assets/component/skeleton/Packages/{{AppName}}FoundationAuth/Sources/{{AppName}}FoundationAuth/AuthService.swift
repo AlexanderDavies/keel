@@ -11,7 +11,10 @@ public protocol AuthService: Sendable {
 }
 
 public enum AuthError: Error, Equatable, Sendable {
+    /// No session, or the identity server ended it: show sign-in.
     case signedOut
+    /// The user closed the sign-in page: not a failure, never shown or logged as one.
+    case cancelled
 }
 
 /// An access token and when it expires.

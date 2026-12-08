@@ -42,4 +42,16 @@ struct FakesTests {
         await #expect(throws: Broken.self) { try await repository.save(newer) }
         #expect(try await repository.latest() == newer)
     }
+
+    @Test func fakeRepository_wipeUserData_forgetsTheStatus() async throws {
+        let repository = FakeStatusRepository(stored: .sample)
+
+        await repository.failNext(with: Broken())
+        await #expect(throws: Broken.self) { try await repository.wipeUserData() }
+        #expect(try await repository.latest() == .sample)
+        try await repository.wipeUserData()
+
+        #expect(try await repository.latest() == nil)
+        #expect(await repository.wipeCount == 1)
+    }
 }

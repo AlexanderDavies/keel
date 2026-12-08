@@ -5,4 +5,6 @@ public protocol StatusRepository: Sendable {
     func latest() async throws -> ServerStatus?
     /// Saves `status` as the latest, replacing the previous one.
     func save(_ status: ServerStatus) async throws
+    /// Deletes everything this store saved for the user: called on sign-out (guide §6.6).
+    func wipeUserData() async throws
 }

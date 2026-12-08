@@ -387,6 +387,176 @@ class WireServerSkillTest(unittest.TestCase):
         self.assertIn("`keel-ios:wire-server`", (IOS / "README.md").read_text())
 
 
+def merge_server_realm_additions(realm, add):
+    """`keel-spring-boot:wire-keycloak` step 3: the server's client, scope, role and default-role composite."""
+    realm["clients"] = realm.get("clients", []) + add["clients"]
+    realm["clientScopes"] = realm["clientScopes"] + add["clientScopes"]
+    realm["roles"].setdefault("client", {}).update(add["roles"]["client"])
+    for extra in add["roles"]["realm"]:
+        role = next(r for r in realm["roles"]["realm"] if r["name"] == extra["name"])
+        role["composites"].setdefault("client", {}).update(extra["composites"]["client"])
+    realm.setdefault("clientScopeMappings", {}).update(add["clientScopeMappings"])
+
+
+class WireKeycloakSkillTest(unittest.TestCase):
+    """`keel-ios:wire-keycloak`: the app's public client in the realm and AppAuth sign-in, against its fixture."""
+    SKILL = IOS / "skills" / "wire-keycloak" / "SKILL.md"
+    FIXTURE = ROOT / "tests" / "fixtures" / "wire-keycloak-ios"
+    SERVER_FIXTURE = ROOT / "tests" / "fixtures" / "wire-keycloak"
+    IAM_ASSETS = ROOT / "plugins" / "keel-keycloak" / "assets" / "component"
+    AUTH = "Packages/OrdersFoundationAuth"
+
+    def project(self):
+        return json.loads((self.FIXTURE / ".keel" / "project.json").read_text())
+
+    def facts(self):
+        """(client id, redirect, server scope, issuer line) from the fixture's recorded facts, as the skill derives them."""
+        project = self.project()
+        server = project["calls"]["app"]
+        self.assertIn(server, project["shared"]["iam"])
+        self.assertIn("app", project["shared"]["iam"])
+        return ("app-ios", project["stacks"]["app"]["bundle_id"] + ":/oauth2redirect", server + "-api",
+                "OIDC_ISSUER = http:/$()/localhost:%d/realms/%s" % (project["ports"]["iam"]["keycloak"],
+                                                                     project["app_name"]))
+
+    def test_ios_realm_client_passes_check(self):
+        client_id, redirect, scope, _ = self.facts()
+        self.assertEqual((redirect, scope), ("com.example.orders.app:/oauth2redirect", "api-api"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sc.new_project(root, dict(VALUES), CORE_ASSETS)
+            sc.add_component(root, "iam", "keel-keycloak@keel", self.IAM_ASSETS, dict(VALUES))
+            realm_path = root / "iam" / "realm" / "orders-realm.json"
+            realm = json.loads(realm_path.read_text())
+            merge_server_realm_additions(realm, json.loads(
+                (self.SERVER_FIXTURE / "iam" / "realm-additions.json").read_text()))
+            add = json.loads((self.FIXTURE / "iam" / "realm-additions.json").read_text())
+            self.assertEqual(list(add), ["clients"])
+            realm["clients"] += add["clients"]
+            realm_path.write_text(json.dumps(realm, indent=2) + "\n")
+            check = subprocess.run([sys.executable, "lib/realm-check.py", "realm", "orders"], cwd=root / "iam",
+                                   capture_output=True, text=True)
+            self.assertEqual((check.returncode, check.stdout.strip()), (0, "realm ok: 2 clients"),
+                             check.stdout + check.stderr)
+            scopes = {s["name"] for s in realm["clientScopes"]}
+        [client] = add["clients"]
+        self.assertEqual(client["clientId"], client_id)
+        self.assertEqual(client["redirectUris"], [redirect])
+        self.assertEqual(client["attributes"]["post.logout.redirect.uris"], redirect)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        self.assertEqual(client["webOrigins"], [])
+        self.assertIs(client["publicClient"], True)
+        self.assertIs(client["standardFlowEnabled"], True)
+        for flow in ("implicitFlowEnabled", "directAccessGrantsEnabled", "serviceAccountsEnabled", "fullScopeAllowed"):
+            self.assertIs(client[flow], False, flow)
+        self.assertNotIn("secret", client)
+        self.assertIn(scope, client["defaultClientScopes"])
+        self.assertLessEqual(set(client["defaultClientScopes"] + client["optionalClientScopes"]), scopes)
+
+    def test_wire_keycloak_ios_matches_fixture(self):
+        text = self.SKILL.read_text()
+        self.assertLessEqual(len(text.splitlines()), 150)
+        self.assertRegex(text, r"(?m)^description: Use when")
+        self.assertNotIn("paths:", text)
+        client_id, redirect, _, issuer = self.facts()
+        xcconfig = (self.FIXTURE / "app" / "Config" / "Debug-Local.xcconfig").read_text().splitlines()
+        self.assertIn(issuer, xcconfig)
+        self.assertIn("OIDC_CLIENT_ID = " + client_id, xcconfig)
+        self.assertIn("API_BASE_URL = http:/$()/localhost:8081", xcconfig)  # wire-server's line, kept
+        self.assertIn("OIDC_ISSUER = http:/$()/localhost:<keycloak port>/realms/<app_name>", text)
+        self.assertIn("OIDC_CLIENT_ID = <app>-ios", text)
+        for needle in ("calls.<app>", "shared.<iam>", "stacks.<app>.bundle_id", "ports.<iam>.keycloak", "app_name",
+                       "<bundle_id>:/oauth2redirect", "<server>-api", "realm-check.py", "KEEL_IOS_SIGNIN_TESTS=1",
+                       "coverage.sh", "Project notes", "tests/fixtures/wire-keycloak-ios/", "dev-user",
+                       '"fullScopeAllowed": false', "S256", "wipeUserData", "prefersEphemeralSession"):
+            self.assertIn(needle, text, needle)
+        self.assertIn("is not a client of", text)  # the stop when the app's server is not in shared.<iam>
+
+        package = (self.FIXTURE / "app" / self.AUTH / "Package.swift").read_text()
+        self.assertIn('.package(url: "https://github.com/openid/AppAuth-iOS", exact: "3.1.0")', package)
+        self.assertIn('.product(name: "AppAuth", package: "AppAuth-iOS")', package)
+        sources = self.FIXTURE / "app" / self.AUTH / "Sources" / "OrdersFoundationAuth"
+        for name in ("AppAuthService.swift", "SessionAuthService.swift", "KeychainTokenStore.swift",
+                     "AuthorizedTransport.swift"):
+            self.assertTrue((sources / name).is_file(), name)
+        appauth = (sources / "AppAuthService.swift").read_text()
+        self.assertIn("prefersEphemeralSession: true", appauth)
+        for name in ("SignInView.swift", "SignInViewModel.swift", "AppEnvironment.swift", "RootView.swift"):
+            self.assertTrue((self.FIXTURE / "app" / "Orders" / name).is_file(), name)
+        sign_in_test = (self.FIXTURE / "app" / "OrdersAppUITests" / "SignInTests.swift").read_text()
+        for needle in ('"dev-user"', '"dev-local-only"', "final class SignInTests"):
+            self.assertIn(needle, sign_in_test)
+        users = json.loads((self.IAM_ASSETS / "skeleton" / "realm" / "{{app_name}}-users-0.json").read_text())
+        self.assertIn(("dev-user", "dev-local-only"),
+                      [(u["username"], c["value"]) for u in users["users"] for c in u.get("credentials", [])])
+        for path in (self.FIXTURE / "app").rglob("*"):
+            if path.is_file():
+                body = path.read_text()
+                self.assertNotIn("{{", body, path)
+                # No password grant (ROPC) and no secret anywhere in the app.
+                for banned in ("OIDGrantTypePassword", "grant_type=password", "client_secret"):
+                    self.assertNotIn(banned, body, path)
+                self.assertNotRegex(body, r"clientSecret:(?!\s*nil\b)", path)
+        note = (self.FIXTURE / "app" / "CLAUDE.md").read_text().split("## Project notes", 1)[1]
+        for needle in ("../iam", "app-ios", "sub", "KEEL_IOS_SIGNIN_TESTS=1"):
+            self.assertIn(needle, note)
+        self.assertNotIn("keel:", note)
+
+    def test_examples_carry_the_fixture(self):
+        examples = (self.SKILL.parent / "references" / "examples.md").read_text()
+        files = [self.FIXTURE / "iam" / "realm-additions.json"] + [p for p in (self.FIXTURE / "app").rglob("*")
+                                                                   if p.is_file()]
+        self.assertGreater(len(files), 20)
+        for path in files:
+            rel = path.relative_to(self.FIXTURE).as_posix()
+            self.assertIn("## `%s`" % rel, examples)
+            self.assertIn(path.read_text().rstrip("\n"), examples, rel)
+
+    def test_check_layers_auth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sc.new_project(root, dict(VALUES), CORE_ASSETS)
+            sc.add_component(root, "app", IOS_ID, IOS_ASSETS, dict(VALUES, bundle_id=BUNDLE))
+            app = root / "app"
+            fixture = self.FIXTURE / "app"
+            for src in fixture.rglob("*"):
+                if src.is_file():
+                    dest = app / src.relative_to(fixture)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(src.read_text())
+            result = subprocess.run([sys.executable, str(app / "scripts/check-layers")], capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "layers ok: 8 packages"),
+                             result.stdout + result.stderr)
+            importers, pinners = [], []
+            for path in app.rglob("*.swift"):
+                rel = path.relative_to(app).as_posix()
+                if re.search(r"(?m)^\s*(@testable\s+)?import\s+AppAuth\b", path.read_text()):
+                    importers.append(rel)
+                if "AppAuth-iOS" in path.read_text():
+                    pinners.append(rel)
+            self.assertTrue(importers)
+            for rel in importers:
+                self.assertTrue(rel.startswith(self.AUTH + "/Sources/OrdersFoundationAuth/AppAuth"), rel)
+            self.assertEqual(pinners, [self.AUTH + "/Package.swift"])
+            self.assertNotIn("AppAuth", (app / "project.yml").read_text())
+
+    def test_keycloak_plugin_knows_the_ios_client(self):
+        realm = (ROOT / "plugins/keel-keycloak/skills/realm/SKILL.md").read_text()
+        self.assertLessEqual(len(realm.splitlines()), 150)
+        for needle in ("keel-ios:wire-keycloak", "<app-folder>-ios", "<bundle_id>:/oauth2redirect"):
+            self.assertIn(needle, realm)
+        reviewer = (ROOT / "plugins/keel-keycloak/agents/reviewer.md").read_text()
+        self.assertIn("stacks.<app>.bundle_id", reviewer)
+        self.assertIn("custom-scheme redirect", reviewer)
+
+    def test_docs_name_the_skill(self):
+        self.assertIn("`keel-ios:wire-keycloak`", (IOS / "README.md").read_text())
+        testing = (IOS / "skills" / "testing" / "SKILL.md").read_text()
+        self.assertIn("the sign-in UI test (added by `keel-ios:wire-keycloak`) runs only with", testing)
+        stub = (SKELETON / "{{AppName}}" / "Info.plist").read_text()
+        self.assertIn("<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>\n\t\t\t</array>", stub)  # the redirect's scheme
+
+
 class IosDigestTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

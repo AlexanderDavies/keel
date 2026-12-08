@@ -1,0 +1,102 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "signin.button": {
+      "comment": "The button that opens the identity server's sign-in page.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "signin.error": {
+      "comment": "Shown when sign-in failed for any reason but the user closing the page.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't sign in. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "signin.message": {
+      "comment": "Under the sign-in title: what signing in does.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to see your data. You'll continue on the sign-in page."
+          }
+        }
+      }
+    },
+    "signin.signOut": {
+      "comment": "The toolbar button that ends the session and removes the user's data from this device.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        }
+      }
+    },
+    "signin.title": {
+      "comment": "The title of the signed-out screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome"
+          }
+        }
+      }
+    },
+    "startup.error.config %@": {
+      "comment": "Startup failed reading the build configuration; the argument is the setting's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app is misconfigured (%@). Install a corrected build."
+          }
+        }
+      }
+    },
+    "startup.error.storage": {
+      "comment": "Startup failed opening the local database.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app couldn't open its local data. Restart it to try again."
+          }
+        }
+      }
+    },
+    "startup.error.title": {
+      "comment": "The title of the screen shown when the app can't start.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app couldn't start"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

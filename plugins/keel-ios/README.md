@@ -12,7 +12,7 @@ server. Default folder `app`, kind `ios`. It depends on `keel-core`.
 | Skills (path-scoped to the app's folder) | see the section map | The user's iOS architecture guide, carried word for word, loaded when Claude works on files in the app's folder, through `.claude/rules/<folder>/` |
 | Skill (user-run) | `/keel-ios:scaffold` | Asks for the bundle id (default `<base_pkg>.<folder>`), creates the app's folder (default `app/`) via `keel add-component` and runs its gate |
 | Skill (model-invoked) | `keel-ios:wire-server` | Loaded by `/keel-core:add-component` once the app calls a Spring Boot server: points Debug-Local at the server's recorded port and notes the server and its contracts in `docs/contracts/` in the app's `CLAUDE.md` (§7.6) |
-| Skill (model-invoked) | `wire-keycloak` | Loaded by `/keel-core:add-component` once the app signs in with a keel-keycloak component: adds AppAuth sign-in (Authorization Code + PKCE, §9) and the app's public client with the redirect `<bundle_id>:/oauth2redirect` to the realm |
+| Skill (model-invoked) | `keel-ios:wire-keycloak` | Loaded by `/keel-core:add-component` once the app signs in with a keel-keycloak component: adds AppAuth sign-in (Authorization Code + PKCE, §9) and the app's public client with the redirect `<bundle_id>:/oauth2redirect` to the realm |
 | Skill | `/keel-ios:refresh` | Refreshes each app's `CLAUDE.md`, `.claude/rules/<folder>/` blocks and `scripts/check-layers` after a Keel release |
 | Agent | `keel-ios:implementer` | Implements plan tasks touching the app's folder, test-first on fakes, preloading architecture, screens-and-design-system and testing and loading the other skills when relevant; reports DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT |
 | Agent | `keel-ios:reviewer` | Reviews app diffs against the guide, the §21 anti-pattern index and the 22 practices, per task or at Definition of Done |
@@ -39,7 +39,7 @@ Projects enable it through `/keel-core:add-component`. To install it by hand:
 | CI runner | `macos-26` (arm64, Xcode 26.6 default) |
 
 Packages are exact-version SwiftPM pins in the package that owns them (AppAuth-iOS arrives with
-`wire-keycloak`).
+`keel-ios:wire-keycloak`).
 
 ## CI
 

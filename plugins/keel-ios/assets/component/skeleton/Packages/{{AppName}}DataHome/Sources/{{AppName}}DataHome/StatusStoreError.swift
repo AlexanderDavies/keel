@@ -3,4 +3,5 @@
 public enum StatusStoreError: Error, Equatable, Sendable {
     case readFailed
     case writeFailed
+    case wipeFailed
 }

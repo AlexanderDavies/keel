@@ -46,6 +46,25 @@ struct GRDBStatusRepositoryTests {
         #expect(try await database.writer.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM status") } == 1)
     }
 
+    @Test func saved_wipeUserData_leavesNoRow() async throws {
+        let (repository, database) = try repository()
+        try await repository.save(.sample)
+
+        try await repository.wipeUserData()
+
+        #expect(try await repository.latest() == nil)
+        #expect(try await database.writer.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM status") } == 0)
+        try await repository.wipeUserData()   // nothing saved: still fine
+    }
+
+    @Test func unwritableStore_wipeUserData_throwsWipeFailed() async throws {
+        let repository = GRDBStatusRepository(database: try AppDatabase.inMemory())   // no `status` table
+
+        await #expect(throws: StatusStoreError.wipeFailed) {
+            try await repository.wipeUserData()
+        }
+    }
+
     @Test func unreadableStore_latest_throwsReadFailed() async throws {
         let repository = GRDBStatusRepository(database: try AppDatabase.inMemory())   // no `status` table
 
