@@ -336,7 +336,7 @@ class ReadmeTests(unittest.TestCase):
         text = (IOS / "README.md").read_text()
         for needle in ("7.12.1", "3.1.0", "1.19.7", "2.45.4", "0.63.3", "Podfile", "CocoaPods", "SwiftPM",
                        "first CI run", "Linux", "/keel-ios:scaffold", "keel-ios:implementer", "keel-ios:reviewer",
-                       "`wire-server`", "`wire-keycloak`", "/keel-ios:refresh"):
+                       "`keel-ios:wire-server`", "`wire-keycloak`", "/keel-ios:refresh"):
             self.assertIn(needle, text, needle)
         self.assertNotIn("Work in progress", text)
 

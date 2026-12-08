@@ -355,6 +355,38 @@ class IosAssetTests(unittest.TestCase):
         self.assertNotIn("ARCHITECTURE_GUIDE", text)
 
 
+class WireServerSkillTest(unittest.TestCase):
+    SKILL = IOS / "skills" / "wire-server" / "SKILL.md"
+    FIXTURE = ROOT / "tests" / "fixtures" / "wire-server"
+
+    def test_wire_server_matches_fixture(self):
+        text = self.SKILL.read_text()
+        self.assertLessEqual(len(text.splitlines()), 150)
+        self.assertRegex(text, r"(?m)^description: Use when")
+        self.assertNotIn("paths:", text)
+        self.assertNotIn("disable-model-invocation", text)
+        project = json.loads((self.FIXTURE / ".keel" / "project.json").read_text())
+        self.assertEqual(project["calls"], {"app": "api"})
+        port = project["ports"]["api"]["http"]
+        self.assertEqual(port, 8081)
+        xcconfig = (self.FIXTURE / "app" / "Config" / "Debug-Local.xcconfig").read_text()
+        self.assertIn(f"API_BASE_URL = http:/$()/localhost:{port}", xcconfig.splitlines())
+        self.assertNotIn("localhost:8080", xcconfig)
+        for line in re.findall(r"(?m)^\s*(API_BASE_URL = .*)$", text):
+            if "<port>" in line:
+                line = line.replace("<port>", str(port))
+            self.assertIn(line, xcconfig.splitlines())
+        for needle in ("calls.<app>", "ports.<server>.http", "../docs/contracts/", "coverage.sh", "Project notes"):
+            self.assertIn(needle, text)
+        note = (self.FIXTURE / "app" / "CLAUDE.md").read_text().split("## Project notes", 1)[1]
+        self.assertIn("../api", note)
+        self.assertIn("../docs/contracts/", note)
+        self.assertNotIn("keel:", note)
+
+    def test_readme_names_the_skill_with_prefix(self):
+        self.assertIn("`keel-ios:wire-server`", (IOS / "README.md").read_text())
+
+
 class IosDigestTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
