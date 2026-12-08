@@ -1,0 +1,10 @@
+name: Orders
+packages:
+  OrdersFoundationUtilities:
+    path: Packages/OrdersFoundationUtilities
+  OrdersUI:
+    path: Packages/OrdersUI
+targets:
+  Orders:
+    type: application
+    platform: iOS
