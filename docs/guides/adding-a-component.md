@@ -69,7 +69,11 @@ several components of one stack (two databases, two servers), each in its own fo
    calls at most one server. A yes runs `keel-ios:wire-server` (Debug-Local points at the server's recorded port; the
    server's ping contract is noted in `docs/contracts/`). Only once a server is recorded, and only if that server signs
    in via `iam`, a second question asks **Sign in with `iam`** or **Not now**; a yes runs `keel-ios:wire-keycloak`
-   (AppAuth with PKCE and the app's own public client in the realm).
+   (AppAuth with PKCE and the app's own public client in the realm). A server or `iam` added after the app is offered
+   to it at the end of that `add-component` run (an app that answered **Not now**, `null`, is asked again then).
+
+   `calls` means two things in `project.json`: the top-level `calls` maps each app to the server it calls, while
+   `stacks.<app>.calls` (a stack fact) maps a server kind to the skill that wires the app to it.
 
 ## Ports
 
@@ -209,7 +213,7 @@ All stacks also add:
 | Path | Owner after creation |
 |------|----------------------|
 | `dev.sh` component entry, CI job in `.github/workflows/keel.yml`, row in `product.md`'s component table | Added once; never overwritten by upgrades |
-| `.keel/project.json` → `components`, `stacks` (facts used for wiring), `ports`, `wiring` | Keel |
+| `.keel/project.json` → `components`, `stacks` (facts used for wiring), `ports`, `wiring`, `shared`, `calls` | Keel |
 | `.claude/settings.json` → `enabledPlugins` | Project |
 
 `keel add-component` refuses to write if the folder already exists.

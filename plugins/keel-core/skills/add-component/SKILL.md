@@ -39,12 +39,16 @@ A project can hold several components of one stack (two databases, two servers),
      ask with `AskUserQuestion` one option **Call `<server>`** per candidate line (`keel-ios:wire-server`; at most 3,
      with more the user types the folder) plus **Not now**. Record the answer with `keel wiring record <app> --to <server>`
      (`CALLS <app> → <server>`; commit `"feat: call <server> from <app>"`), load `keel-ios:wire-server` on this branch, run
-     its gates and commit it as its own commit. **Not now** is `keel wiring record <app> --none`, and no sign-in
-     question follows. Then re-run `keel wiring candidates <app>`: only if it now lists `<iam>` (`keel-ios:wire-keycloak`)
-     ask **Sign in with `<iam>`** / **Not now**; a line that merely explains `<iam>` is offered later is not a candidate.
+     its gates and commit it as its own commit (`"feat: wire <app> to <server>"`). **Not now** is
+     `keel wiring record <app> --none`, and no sign-in question follows. When `candidates` lists no server (empty, or only the
+     line explaining `<iam>` is offered later, which is not a candidate), ask nothing; no candidate server: record
+     `keel wiring record <app> --none`, no sign-in question. Then re-run `keel wiring candidates <app>`: only if it now
+     lists `<iam>` (`keel-ios:wire-keycloak`) ask **Sign in with `<iam>`** / **Not now**; a line that merely explains
+     `<iam>` is offered later is not a candidate.
      The sign-in question is not in the same `AskUserQuestion` call as the server question: it is only offered once the
      server is recorded. Yes is `keel wiring record <app> --to <iam>`, commit
-     `"feat: sign in <app> with <iam>"`, then load `keel-ios:wire-keycloak`, run its gates, commit it.
+     `"feat: sign in <app> with <iam>"`, then load `keel-ios:wire-keycloak`, run its gates and commit it as its own
+     commit (`"feat: wire <app> to <iam>"`).
    - One-to-one candidates: ask with `AskUserQuestion` one option **Just the component** plus one
      **Wire to <partner>** per candidate. It takes at most 4 options, so offer at most 3 partners; with more
      candidates, list them and let the user type the folder.
@@ -104,3 +108,9 @@ A project can hold several components of one stack (two databases, two servers),
      commit. Receivers need nothing more: the record's commit covers them. Order: one-to-one wiring first, then each shared record, each wire skill its own commit (a server joining
      kafka loads `keel-spring-boot:wire-kafka`, joining iam `keel-spring-boot:wire-keycloak`). Then checkpoint as the one-to-one path does:
      `keel checkpoint --phase "product design" --step "<shared> wired to <clients>" --next "<next component or first feature>" --note "<what changed>; gates green."`
+8. Apps left behind. A server or `iam` that arrives after an app is not offered to it by the steps above. Once every
+   wiring of the component just added is recorded and committed, run `keel wiring candidates <app>` for each app
+   (each folder whose `stacks.<folder>.role` is `"app"`, other than one just asked in step 6). If it lists a server (the
+   app calls none yet: absent or **Not now**) or `<iam>` (`keel-ios:wire-keycloak`), ask that app's questions as in the
+   app bullet of step 6 (server first, then sign-in, never in one call), and record, wire, commit and report them as
+   in step 7. An app whose candidates list neither is not asked.
