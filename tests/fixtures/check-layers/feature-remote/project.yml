@@ -1,0 +1,8 @@
+name: Orders
+targets:
+  Orders:
+    type: application
+    platform: iOS
+    dependencies:
+      - package: OrdersUI
+      - package: OrdersFeatureOrders

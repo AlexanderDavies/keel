@@ -1,0 +1,14 @@
+name: Orders
+targets:
+  Orders:
+    type: application
+    platform: iOS
+    dependencies:
+      - package: OrdersFoundationUtilities
+      - package: OrdersFoundationDiagnostics
+      - package: OrdersFoundationStorage
+      - package: OrdersFoundationNetwork
+      - package: OrdersFoundationAuth
+      - package: OrdersUI
+      - package: OrdersDataOrders
+      - package: OrdersFeatureOrders

@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+# keel:begin keel-ios-check-layers
+# Keel-owned: `keel upgrade` replaces this file. Python standard library only.
+#
+#   scripts/check-layers [app dir]
+#       Check the package layering of the iOS app (default: this script's parent's parent): every
+#       Packages/*/Package.swift against project.yml. One line per problem,
+#       "check-layers: <from> -> <to>: <rule>"; exit 1 if any, else "layers ok: <n> packages" and exit 0.
+#
+# Layers, from the package name: <App>Foundation<Name> | <App>UI | <App>Data<Name> | <App>Feature<Name>.
+# Foundation and UI never depend on Data, Feature or the app; UI depends on no Foundation but
+# <App>FoundationUtilities; Data never depends on Feature; a Feature depends only on <App>UI and Data
+# packages (never another Feature, a Foundation package or a remote package).
+
+import glob
+import os
+import re
+import sys
+
+
+def strip_comments(text):
+    return re.sub(r"(?<!:)//.*", "", text)
+
+
+def app_name(project_yml):
+    match = re.search(r"^name:\s*[\"']?([A-Za-z0-9_]+)", project_yml, re.M)
+    return match.group(1) if match else None
+
+
+def layer_of(app, name):
+    if name == app:
+        return "App"
+    match = re.match(r"^%s(Foundation[A-Z]\w*|UI|Data[A-Z]\w*|Feature[A-Z]\w*)$" % re.escape(app), name)
+    if not match:
+        return None
+    return re.match(r"Foundation|UI|Data|Feature", match.group(1)).group(0)
+
+
+def parse_package(text, known):
+    text = strip_comments(text)
+    name = re.search(r"Package\(\s*name:\s*\"([^\"]+)\"", text)
+    edges = set(re.findall(r"\.package\(\s*path:\s*\"(?:\.\./)?([^\"/]+)\"", text))
+    edges |= set(re.findall(r"\.product\(\s*name:\s*\"[^\"]*\"\s*,\s*package:\s*\"([^\"]+)\"", text))
+    edges |= {s for s in re.findall(r"\"([^\"]+)\"", text) if s in known}
+    urls = re.findall(r"\.package\(\s*url:\s*\"([^\"]+)\"", text)
+    return (name.group(1) if name else None), edges, urls
+
+
+def check(root):
+    project_yml = open(os.path.join(root, "project.yml")).read()
+    app = app_name(project_yml)
+    if not app:
+        return ["check-layers: project.yml: no name:"], 0
+    listed = set(re.findall(r"\bpackage:\s*([A-Za-z0-9_]+)", strip_comments(project_yml)))
+    folders = sorted(os.path.basename(os.path.dirname(p))
+                     for p in glob.glob(os.path.join(root, "Packages", "*", "Package.swift")))
+    problems = []
+    for folder in folders:
+        text = open(os.path.join(root, "Packages", folder, "Package.swift")).read()
+        name, edges, urls = parse_package(text, set(folders))
+        name = name or folder
+        if name != folder:
+            problems.append("check-layers: Packages/%s: folder is not the package name %s" % (folder, name))
+        layer = layer_of(app, name)
+        if layer in (None, "App"):
+            problems.append("check-layers: %s -> %s: package name is not %s(Foundation<Name>|UI|Data<Name>|Feature<Name>)"
+                            % (name, name, app))
+            continue
+        if name not in listed:
+            problems.append("check-layers: %s -> project.yml: package is not listed in project.yml" % name)
+        if layer == "Feature":
+            for url in urls:
+                problems.append("check-layers: %s -> %s: a Feature depends on no remote package" % (name, url))
+        for dep in sorted(edges - {name}):
+            target = layer_of(app, dep)
+            rule = None
+            if layer in ("Foundation", "UI") and target in ("Data", "Feature", "App"):
+                rule = "%s must not depend on %s" % (layer, target)
+            elif layer == "UI" and target == "Foundation" and dep != app + "FoundationUtilities":
+                rule = "UI depends on no Foundation package but %sFoundationUtilities" % app
+            elif layer == "Data" and target == "Feature":
+                rule = "Data must not depend on Feature"
+            elif layer == "Feature" and target == "Feature":
+                rule = "a Feature must not depend on another Feature"
+            elif layer == "Feature" and target == "Foundation":
+                rule = "a Feature depends only on %sUI and Data packages" % app
+            if rule:
+                problems.append("check-layers: %s -> %s: %s" % (name, dep, rule))
+    return problems, len(folders)
+
+
+def main(argv):
+    root = argv[1] if len(argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    problems, count = check(root)
+    for line in problems:
+        print(line)
+    if problems:
+        return 1
+    print("layers ok: %d packages" % count)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+# keel:end keel-ios-check-layers
