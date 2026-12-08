@@ -1019,8 +1019,9 @@ struct AppAuthProvider: IdentityProvider {
         issuer.appending(path: "protocol/openid-connect/\(name)")
     }
 
+    /// With `issuer` set, AppAuth checks the ID token's `iss` against it (it skips that check when `issuer` is nil).
     private var configuration: OIDServiceConfiguration {
-        OIDServiceConfiguration(authorizationEndpoint: endpoint("auth"), tokenEndpoint: endpoint("token"))
+        OIDServiceConfiguration(authorizationEndpoint: endpoint("auth"), tokenEndpoint: endpoint("token"), issuer: issuer)
     }
 
     func authorize() async throws -> SessionTokens {

@@ -481,6 +481,7 @@ class WireKeycloakSkillTest(unittest.TestCase):
             self.assertTrue((sources / name).is_file(), name)
         appauth = (sources / "AppAuthService.swift").read_text()
         self.assertIn("prefersEphemeralSession: true", appauth)
+        self.assertIn('tokenEndpoint: endpoint("token"), issuer: issuer)', appauth)  # AppAuth checks the ID token `iss`
         for name in ("SignInView.swift", "SignInViewModel.swift", "AppEnvironment.swift", "RootView.swift"):
             self.assertTrue((self.FIXTURE / "app" / "Orders" / name).is_file(), name)
         sign_in_test = (self.FIXTURE / "app" / "OrdersAppUITests" / "SignInTests.swift").read_text()
