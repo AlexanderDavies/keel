@@ -801,6 +801,136 @@ class ComponentFolderTests(TempDirTest):
         self.assertEqual(current.pending_upgrade, [".claude/rules/server/server.md (server-rules)"])
 
 
+def app_assets(where: Path) -> Path:
+    """A minimal `role: "app"` stack: a skeleton that uses {{bundle_id}} and two project files."""
+    assets = where / "ios" / "assets" / "component"
+    files = {
+        "stack.json": json.dumps({
+            "component": "app", "kind": "ios", "role": "app", "source_dir": "app", "ports": {},
+            "wires": {"keycloak": "keel-ios:wire-keycloak"}, "calls": {"spring-boot": "keel-ios:wire-server"},
+            "block_files": ["scripts/check-layers"], "bundle_id": "{{bundle_id}}",
+            "project_files": {"docs/contracts/ping.md": "contracts/ping.md",
+                              "docs/contracts/fixtures/home-ping-response-ok.json":
+                                  "contracts/fixtures/home-ping-response-ok.json"}}),
+        "skeleton/project.yml": "name: {{AppName}}\nbundleIdPrefix: {{bundle_id}}\n",
+        "skeleton/scripts/check-layers": "#!/usr/bin/env python3\n# keel:begin layers\n# {{bundle_id}}\n# keel:end layers\n",
+        "contracts/ping.md": "# GET /v1/ping ({{app_name}})\n",
+        "contracts/fixtures/home-ping-response-ok.json": '{"data": {"status": "ok"}, "errors": null, "traceId": "t"}\n',
+    }
+    for rel, text in files.items():
+        (assets / rel).parent.mkdir(parents=True, exist_ok=True)
+        (assets / rel).write_text(text)
+    return assets
+
+
+class AppComponentTests(TempDirTest):
+    BUNDLE = "com.example.orders.app"
+
+    def setUp(self):
+        super().setUp()
+        assets_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(assets_dir.cleanup)
+        self.assets = app_assets(Path(assets_dir.name))
+
+    def add(self, root, **inputs):
+        report = []
+        written = sc.add_component(root, "app", "keel-ios@keel", self.assets, dict(sc.load_values(root), **inputs),
+                                   report=report)
+        return written, report
+
+    def test_value_bundle_id(self):
+        root = self.project()
+        self.add(root, bundle_id=self.BUNDLE)
+        self.assertEqual((root / "app/project.yml").read_text(), f"name: Orders\nbundleIdPrefix: {self.BUNDLE}\n")
+        record = sc.load_values(root)["stacks"]["app"]
+        self.assertEqual(record["bundle_id"], self.BUNDLE)
+        self.assertEqual(record["calls"], {"spring-boot": "keel-ios:wire-server"})
+        self.assertEqual(record["role"], "app")
+        self.assertNotIn("project_files", record)
+        self.assertNotIn("bundle_id", {k for k in sc.load_values(root) if k != "stacks"})
+
+    def test_bad_bundle_id_writes_nothing(self):
+        root = self.project()
+        before = snapshot(root)
+        for bad in ("com..x", "1com.x", "orders", "com.example.", "com.ex ample"):
+            with self.assertRaises(sc.ScaffoldError, msg=bad) as caught:
+                self.add(root, bundle_id=bad)
+            self.assertIn("reverse-DNS", str(caught.exception))
+            self.assertIn(repr(bad), str(caught.exception))
+            self.assertEqual(snapshot(root), before)
+
+    def test_missing_bundle_id_is_unknown_placeholder(self):
+        root = self.project()
+        before = snapshot(root)
+        with self.assertRaises(sc.ScaffoldError) as caught:
+            self.add(root)
+        self.assertIn("unknown placeholder {{bundle_id}}", str(caught.exception))
+        self.assertEqual(snapshot(root), before)
+        # Even when only the record (not a template) uses it.
+        (self.assets / "skeleton/project.yml").write_text("name: {{AppName}}\n")
+        (self.assets / "skeleton/scripts/check-layers").write_text("#!/usr/bin/env python3\n")
+        with self.assertRaises(sc.ScaffoldError) as caught:
+            self.add(root)
+        self.assertIn("unknown placeholder {{bundle_id}}", str(caught.exception))
+        self.assertEqual(snapshot(root), before)
+
+    def test_cli_value(self):
+        root = self.project()
+        add = ("add-component", "app", "--plugin", "keel-ios@keel", "--assets", str(self.assets), "--root", str(root))
+        for bad, expected in ((("--value", "bundle_id"), "NAME=VALUE"),
+                              (("--value", "bundle-id=x"), "NAME=VALUE"),
+                              (("--value", "app_name=x"), "app_name"),
+                              (("--value", "component=x"), "component"),
+                              (("--value", "bundle_id=orders"), "reverse-DNS")):
+            code, out = run_cli(*add, *bad)
+            self.assertEqual(code, 1, out)
+            self.assertTrue(out.startswith("ERROR"), out)
+            self.assertIn(expected, out)
+            self.assertFalse((root / "app").exists())
+        code, out = run_cli(*add, "--value", f"bundle_id={self.BUNDLE}")
+        self.assertEqual(code, 0, out)
+        self.assertIn("WROTE docs/contracts/ping.md (was missing)", out.splitlines())
+        self.assertIn("WROTE docs/contracts/fixtures/home-ping-response-ok.json (was missing)", out.splitlines())
+        self.assertEqual(sc.load_values(root)["stacks"]["app"]["bundle_id"], self.BUNDLE)
+
+    def test_project_files_only_when_missing(self):
+        root = self.project()
+        mine = root / "docs/contracts/ping.md"
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_bytes(b"# my ping contract\n")
+        written, report = self.add(root, bundle_id=self.BUNDLE)
+        self.assertEqual(mine.read_bytes(), b"# my ping contract\n")
+        fixture = root / "docs/contracts/fixtures/home-ping-response-ok.json"
+        self.assertEqual(json.loads(fixture.read_text())["data"], {"status": "ok"})
+        self.assertIn(fixture, written)
+        self.assertNotIn(mine, written)
+        self.assertEqual(report, ["WROTE docs/contracts/fixtures/home-ping-response-ok.json (was missing)"])
+        mine.unlink()
+        sc.add_component(root, "app2", "keel-ios@keel", self.assets,
+                         dict(sc.load_values(root), bundle_id=self.BUNDLE + "2"))
+        self.assertEqual(mine.read_text(), "# GET /v1/ping (orders)\n")
+
+    def test_project_files_must_stay_inside(self):
+        root = self.project()
+        facts = json.loads((self.assets / "stack.json").read_text())
+        for bad in ({"../outside.md": "contracts/ping.md"}, {"docs/x.md": "../../../etc/hosts"},
+                    {"/tmp/x.md": "contracts/ping.md"}):
+            (self.assets / "stack.json").write_text(json.dumps(dict(facts, project_files=bad)))
+            before = snapshot(root)
+            with self.assertRaises(sc.ScaffoldError):
+                self.add(root, bundle_id=self.BUNDLE)
+            self.assertEqual(snapshot(root), before)
+
+    def test_app_upgrade_and_later_components_use_recorded_bundle_id(self):
+        root = self.project()
+        self.add(root, bundle_id=self.BUNDLE)
+        self.assertEqual(sc.upgrade(root, sc.component_sources(root, "app", self.assets)), [])
+        stored = sc.load_values(root)
+        self.assertIs(sc._backfilled(stored, "app", self.assets), stored)
+        sc.add_component(root, "api", "keel-spring-boot@keel", SPRING_ASSETS, dict(sc.load_values(root)))
+        self.assertEqual(sc.load_values(root)["stacks"]["app"]["bundle_id"], self.BUNDLE)
+
+
 if __name__ == "__main__":
     unittest.main()
 

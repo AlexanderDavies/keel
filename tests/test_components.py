@@ -676,5 +676,192 @@ class IamSharedTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("`api/`") and line.endswith(", sign-in via `iam/`") for line in lines), lines)
 
 
+class AppTests(unittest.TestCase):
+    """An app component (`role: "app"`): calls one server, signs in via `iam` once its server does."""
+    IOS_KC = "keel-ios:wire-keycloak"
+    SERVER = "keel-ios:wire-server"
+    KC = "keel-spring-boot:wire-keycloak"
+    PG = "keel-spring-boot:wire-postgres"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        plugins = tempfile.TemporaryDirectory()
+        self.addCleanup(plugins.cleanup)
+        self.core = plugin_layout(Path(plugins.name))
+        keycloak = Path(plugins.name) / "plugins" / "keel-keycloak" / "assets"
+        keycloak.mkdir(parents=True)
+        (keycloak / "component").symlink_to(ROOT / "plugins" / "keel-keycloak" / "assets" / "component")
+        self.keel = str(self.core / "bin" / "keel")
+        patcher = mock.patch.object(kc.keel_scaffold, "CORE_ROOT", self.core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        app = {"kind": "ios", "role": "app", "wires": {"keycloak": self.IOS_KC},
+               "calls": {"spring-boot": self.SERVER}, "block_files": ["scripts/check-layers"],
+               "bundle_id": "com.example.demo.app"}
+        (self.root / ".keel").mkdir()
+        self.write({
+            "app_name": "demo",
+            "components": {"iam": "keel-keycloak@keel", "api": "keel-spring-boot@keel", "db": "keel-postgres@keel",
+                           "app": "keel-ios@keel", "app2": "keel-ios@keel"},
+            "stacks": {"iam": {"kind": "keycloak", "role": "shared", "client_label": "sign-in via"},
+                       "api": {"kind": "spring-boot", "wires": {"postgres": self.PG, "keycloak": self.KC}},
+                       "db": {"kind": "postgres"}, "app": app, "app2": dict(app)},
+            "ports": {"db": {"postgres": 5432}, "iam": {"keycloak": 8180, "keycloak_management": 9180}},
+        })
+        for folder in ("iam", "api", "db", "app", "app2"):
+            (self.root / folder).mkdir()
+
+    def write(self, project):
+        (self.root / ".keel" / "project.json").write_text(json.dumps(project))
+
+    def saved(self):
+        return json.loads((self.root / ".keel" / "project.json").read_text())
+
+    def run_keel(self, *args):
+        return subprocess.run([sys.executable, self.keel, *args, "--root", str(self.root)],
+                              capture_output=True, text=True)
+
+    def test_app_is_neither_server_nor_infrastructure(self):
+        facts = kc.stacks(self.root)["app"]
+        self.assertTrue(kc.is_app(facts))
+        self.assertFalse(kc.is_app(kc.stacks(self.root)["api"]))
+        self.assertFalse(kc._is_server(facts))
+        self.assertFalse(kc._is_infrastructure(facts))
+        self.assertEqual(kc.client_skill(kc.stacks(self.root)["iam"], facts), self.IOS_KC)
+
+    def test_app_never_offered_database(self):
+        self.assertEqual(kc.candidates(self.root, "app"), [("api", self.SERVER)])
+        self.assertEqual(kc.candidates(self.root, "db"), [("api", self.PG)])
+        self.assertEqual(kc.candidates(self.root, "api"), [("db", self.PG), ("iam", self.KC)])
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_wiring(self.root, "app", "db")
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_wiring(self.root, "db", "app")
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_wiring(self.root, "app", "app2")
+        self.assertNotIn("calls", self.saved())
+        self.assertNotIn("wiring", self.saved())
+
+    def test_record_calls_many_apps_one_server(self):
+        kc.record_wiring(self.root, "db", "api")
+        done = self.run_keel("wiring", "record", "app", "--to", "api")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.strip(), "CALLS app → api")
+        kc.record_wiring(self.root, "api", "app2")
+        self.assertEqual(kc.calls(self.root), {"app": "api", "app2": "api"})
+        self.assertEqual(kc.wiring(self.root), {"db": "api"})
+        self.assertEqual(kc.candidates(self.root, "app"), [])
+        self.assertEqual(kc.candidates(self.root, "api"), [("iam", self.KC)])
+        done = self.run_keel("wiring", "record", "app", "--to", "api")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("`app` already calls `api`", done.stdout)
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError):
+            kc.record_calls(self.root, "app", None)
+        self.assertEqual(kc.calls(self.root), {"app": "api", "app2": "api"})
+
+    def test_record_calls_none_then_server(self):
+        done = self.run_keel("wiring", "record", "app", "--none")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.strip(), "RECORDED app: just the component")
+        self.assertEqual(kc.calls(self.root), {"app": None})
+        self.assertEqual(kc.candidates(self.root, "app"), [("api", self.SERVER)])
+        kc.record_calls(self.root, "app", "api")
+        self.assertEqual(kc.calls(self.root), {"app": "api"})
+
+    def test_record_calls_refuses_server_kind_without_call(self):
+        stacks = self.saved()["stacks"]
+        stacks["app"]["calls"] = {"node": self.SERVER}
+        self.write(self.saved() | {"stacks": stacks})
+        self.assertEqual(kc.candidates(self.root, "app"), [])
+        with self.assertRaises(kc.keel_scaffold.ScaffoldError) as caught:
+            kc.record_calls(self.root, "app", "api")
+        self.assertIn("`app` (ios) has no call wiring for `api` (spring-boot)", str(caught.exception))
+
+    def test_iam_offered_after_server_joins(self):
+        self.assertNotIn("iam", [partner for partner, _ in kc.candidates(self.root, "app")])
+        self.assertEqual(kc.candidates(self.root, "iam"), [("api", self.KC)])
+        kc.record_calls(self.root, "app", "api")
+        self.assertNotIn("iam", [partner for partner, _ in kc.candidates(self.root, "app")])
+        done = self.run_keel("wiring", "candidates", "app")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines(),
+                         ["`iam` is offered once `app` calls a server that signs in via `iam`"])
+        refused = self.run_keel("wiring", "record", "iam", "--to", "app")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn("`iam` is offered once `app` calls a server that signs in via `iam`", refused.stdout)
+        self.assertEqual(self.saved().get("shared", {}), {})
+        done = self.run_keel("wiring", "record", "iam", "--all")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.saved()["shared"], {"iam": ["api"]})
+        self.assertEqual(kc.candidates(self.root, "app"), [("iam", self.IOS_KC)])
+        self.assertEqual(kc.candidates(self.root, "iam"), [("app", self.IOS_KC)])
+        done = self.run_keel("wiring", "candidates", "app")
+        self.assertEqual(done.stdout.splitlines(), [f"iam {self.IOS_KC}"])
+        done = self.run_keel("wiring", "record", "app", "--to", "iam")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[0], "CLIENT app → iam")
+        self.assertEqual(self.saved()["shared"], {"iam": ["api", "app"]})
+        self.assertNotIn("app2", [partner for partner, _ in kc.candidates(self.root, "iam")])
+
+    def test_state_lines_app(self):
+        self.write(self.saved() | {"wiring": {"db": "api"}, "calls": {"app": "api", "app2": None},
+                                   "shared": {"iam": ["api", "app"]}})
+        self.assertEqual(kc.state_lines(self.root), [
+            "`iam/` keel-keycloak@keel (keycloak), clients: api, app",
+            "`api/` keel-spring-boot@keel (spring-boot), wired to `db/`, called by `app/`, sign-in via `iam/`",
+            "`db/` keel-postgres@keel (postgres), wired to `api/`",
+            "`app/` keel-ios@keel (ios), calls `api/`, sign-in via `iam/`",
+            "`app2/` keel-ios@keel (ios), just the component",
+        ])
+        self.write(self.saved() | {"calls": {"app": "api", "app2": "api"}})
+        self.assertIn("`api/` keel-spring-boot@keel (spring-boot), wired to `db/`, called by `app/`, `app2/`, "
+                      "sign-in via `iam/`", kc.state_lines(self.root))
+
+
+class NoAppTests(unittest.TestCase):
+    """A Slice 3 project (no app): `keel state` and the recorded keys are exactly as before."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        (self.root / ".keel").mkdir()
+        wires = {"postgres": "keel-spring-boot:wire-postgres", "otel": "keel-spring-boot:wire-otel",
+                 "kafka": "keel-spring-boot:wire-kafka", "keycloak": "keel-spring-boot:wire-keycloak"}
+        project = {
+            "app_name": "demo",
+            "components": {"api": "keel-spring-boot@keel", "worker": "keel-spring-boot@keel",
+                           "db": "keel-postgres@keel", "spare-db": "keel-postgres@keel", "obs": "keel-otel@keel",
+                           "kafka": "keel-kafka@keel", "iam": "keel-keycloak@keel"},
+            "stacks": {"api": {"kind": "spring-boot", "wires": wires}, "worker": {"kind": "spring-boot", "wires": wires},
+                       "db": {"kind": "postgres"}, "spare-db": {"kind": "postgres"},
+                       "obs": {"kind": "otel", "role": "shared", "client_label": "telemetry to"},
+                       "kafka": {"kind": "kafka", "role": "shared", "client_label": "events via"},
+                       "iam": {"kind": "keycloak", "role": "shared", "client_label": "sign-in via"}},
+            "wiring": {"db": "api", "spare-db": None},
+            "shared": {"obs": ["api", "db", "kafka", "iam"], "kafka": ["api", "worker"], "iam": ["api"]},
+        }
+        (self.root / ".keel" / "project.json").write_text(json.dumps(project))
+        for folder in project["components"]:
+            (self.root / folder).mkdir()
+
+    def test_no_app_state_unchanged(self):
+        self.assertEqual("\n".join(kc.state_lines(self.root)), "\n".join([
+            "`api/` keel-spring-boot@keel (spring-boot), wired to `db/`, telemetry to `obs/`, events via `kafka/`, "
+            "sign-in via `iam/`",
+            "`worker/` keel-spring-boot@keel (spring-boot), events via `kafka/`",
+            "`db/` keel-postgres@keel (postgres), wired to `api/`, telemetry to `obs/`",
+            "`spare-db/` keel-postgres@keel (postgres), just the component",
+            "`obs/` keel-otel@keel (otel), clients: api, db, kafka, iam",
+            "`kafka/` keel-kafka@keel (kafka), clients: api, worker, telemetry to `obs/`",
+            "`iam/` keel-keycloak@keel (keycloak), clients: api, telemetry to `obs/`",
+        ]))
+        self.assertEqual(kc.calls(self.root), {})
+        kc.record_wiring(self.root, "worker", None)
+        self.assertNotIn("calls", json.loads((self.root / ".keel" / "project.json").read_text()))
+
+
 if __name__ == "__main__":
     unittest.main()
