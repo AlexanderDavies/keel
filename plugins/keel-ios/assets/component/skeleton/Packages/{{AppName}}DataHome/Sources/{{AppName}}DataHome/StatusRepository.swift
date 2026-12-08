@@ -1,4 +1,5 @@
 /// Home's local store: the last server status this device saw, kept so Home renders before any network call.
+/// Implementations log a failure and throw `StatusStoreError`, never a storage-library error.
 public protocol StatusRepository: Sendable {
     /// The last saved status, or nil before the first successful ping.
     func latest() async throws -> ServerStatus?

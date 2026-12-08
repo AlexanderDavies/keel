@@ -33,7 +33,12 @@ public final class HomeViewModel {
         defer { isLoading = false }
 
         // An unreadable store shows nothing saved; the server's answer still arrives (and is saved again).
-        let stored = try? await repository.latest()
+        var stored: ServerStatus?
+        do {
+            stored = try await repository.latest()
+        } catch {
+            // Fall through with nothing saved: the repository logged the failure (DataHome, `home.store`).
+        }
         if let stored {
             state = .loaded(mapper.display(stored), offline: false)
         } else if case .failed = state {
@@ -47,8 +52,12 @@ public final class HomeViewModel {
             show(HomeFailure(error), stored: stored)
             return
         }
-        // A failed save still shows the fresh status: it is correct now, and the next load saves it.
-        try? await repository.save(fresh)
+        do {
+            try await repository.save(fresh)
+        } catch {
+            // Still show the fresh status: it is correct now, the next load saves it, and the repository logged the
+            // failure (DataHome, `home.store`).
+        }
         state = .loaded(mapper.display(fresh), offline: false)
     }
 

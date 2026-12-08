@@ -1,24 +1,45 @@
 import Foundation
+import {{AppName}}FoundationDiagnostics
 import {{AppName}}FoundationStorage
 
-/// `StatusRepository` on the app's GRDB database (`HomeMigrations` registered). GRDB types stay in this file.
+/// `StatusRepository` on the app's GRDB database (`HomeMigrations` registered). GRDB types and errors stay in this
+/// file: a failure is logged here and thrown as `StatusStoreError`.
 public struct GRDBStatusRepository: StatusRepository {
     private let database: AppDatabase
+    private let log = Log.logger(category: "home.store")
 
     public init(database: AppDatabase) {
         self.database = database
     }
 
     public func latest() async throws -> ServerStatus? {
-        try await database.writer.read { db in
-            try StatusRecord.fetchOne(db, key: StatusRecord.onlyRow)?.serverStatus
+        do {
+            return try await database.writer.read { db in
+                try StatusRecord.fetchOne(db, key: StatusRecord.onlyRow)?.serverStatus
+            }
+        } catch {
+            log.error("status read failed: \(Self.describe(error), privacy: .public)")
+            throw StatusStoreError.readFailed
         }
     }
 
     public func save(_ status: ServerStatus) async throws {
-        try await database.writer.write { db in
-            try StatusRecord(status).save(db)
+        do {
+            try await database.writer.write { db in
+                try StatusRecord(status).save(db)
+            }
+        } catch {
+            log.error("status write failed: \(Self.describe(error), privacy: .public)")
+            throw StatusStoreError.writeFailed
         }
+    }
+
+    /// The error's kind and SQLite code only, never row content.
+    private static func describe(_ error: any Error) -> String {
+        if let error = error as? DatabaseError {
+            return "SQLite \(error.resultCode.rawValue)/\(error.extendedResultCode.rawValue)"
+        }
+        return String(describing: type(of: error))
     }
 }
 
