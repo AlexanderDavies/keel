@@ -1,0 +1,11 @@
+{
+  "description": "keel-ios: iOS app rules digest, once per session, on the first edit in an iOS app component",
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Edit|Write|MultiEdit",
+       "hooks": [
+         {"type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/digest.py"]}
+       ]}
+    ]
+  }
+}

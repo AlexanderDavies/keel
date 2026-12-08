@@ -1,0 +1,121 @@
+# SwiftLint, strict (`swiftlint --strict`): run by the app target's pre-build phase, scripts/coverage.sh and CI.
+excluded:
+  - build
+  - DerivedData
+  - Pods
+  - "*.xcodeproj"
+  - Packages/*/.build
+  - Packages/*/.swiftpm
+
+opt_in_rules:
+  - force_unwrapping   # the force-unwrap ban (force_try and force_cast are on by default)
+
+trailing_comma:
+  mandatory_comma: true
+identifier_name:
+  excluded: [db, id, t]
+line_length: 140
+
+custom_rules:
+  no_print:
+    name: "No print()"
+    regex: '\bprint\('
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Use os.Logger via Log.logger(category:) with privacy annotations, never print()."
+    severity: error
+  no_shared:
+    name: "No .shared"
+    regex: '\.shared\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "No singletons: inject the dependency from the composition root."
+    severity: error
+  no_observable_object:
+    name: "No ObservableObject"
+    regex: '\bObservableObject\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "View models are @MainActor @Observable final classes."
+    severity: error
+  no_string_decoding:
+    name: "No String(decoding:as:)"
+    regex: 'String\(decoding:'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Use String(bytes:encoding:), which fails instead of inserting replacement characters."
+    severity: error
+  # File-suffix conventions: a type whose name ends in a role suffix lives in a file named for that suffix.
+  suffix_view:
+    name: "View suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+View\b'
+    excluded: '.*View(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in View lives in a *View.swift file."
+    severity: error
+  suffix_viewmodel:
+    name: "ViewModel suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+ViewModel\b'
+    excluded: '.*ViewModel(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in ViewModel lives in a *ViewModel.swift file."
+    severity: error
+  suffix_route:
+    name: "Route suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Route\b'
+    excluded: '.*Route(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Route lives in a *Route.swift file."
+    severity: error
+  suffix_router:
+    name: "Router suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Router\b'
+    excluded: '.*Router(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Router lives in a *Router.swift file."
+    severity: error
+  suffix_repository:
+    name: "Repository suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Repository\b'
+    excluded: '.*Repository(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Repository lives in a *Repository.swift file."
+    severity: error
+  suffix_client:
+    name: "Client suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Client\b'
+    excluded: '.*Client(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Client lives in a *Client.swift file."
+    severity: error
+  suffix_transport:
+    name: "Transport suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Transport\b'
+    excluded: '.*Transport(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Transport lives in a *Transport.swift file."
+    severity: error
+  suffix_sync:
+    name: "Sync suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Sync\b'
+    excluded: '.*Sync(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Sync lives in a *Sync.swift file."
+    severity: error
+  suffix_store:
+    name: "Store suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Store\b'
+    excluded: '.*Store(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Store lives in a *Store.swift file."
+    severity: error
+  suffix_mapper:
+    name: "Mapper suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+Mapper\b'
+    excluded: '.*Mapper(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in Mapper lives in a *Mapper.swift file."
+    severity: error
+  suffix_displaymodel:
+    name: "DisplayModel suffix"
+    regex: '\b(struct|class|enum|actor|protocol)\s+\w+DisplayModel\b'
+    excluded: '.*DisplayModel(Tests)?\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A type ending in DisplayModel lives in a *DisplayModel.swift file."
+    severity: error

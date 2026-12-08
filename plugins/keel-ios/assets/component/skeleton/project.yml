@@ -1,0 +1,113 @@
+name: {{AppName}}
+# XcodeGen generates {{AppName}}.xcodeproj from this file (the project is git-ignored): run `xcodegen generate`.
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  defaultConfig: Debug-Local
+  createIntermediateGroups: true
+configs:
+  Debug-Local: debug
+  Staging: release
+  Release: release
+configFiles:
+  Debug-Local: Config/Debug-Local.xcconfig
+  Staging: Config/Staging.xcconfig
+  Release: Config/Release.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+# Local packages, one per layer and concern (scripts/check-layers checks every one is listed here).
+packages:
+  {{AppName}}FoundationUtilities:
+    path: Packages/{{AppName}}FoundationUtilities
+  {{AppName}}FoundationDiagnostics:
+    path: Packages/{{AppName}}FoundationDiagnostics
+  {{AppName}}FoundationStorage:
+    path: Packages/{{AppName}}FoundationStorage
+  {{AppName}}FoundationNetwork:
+    path: Packages/{{AppName}}FoundationNetwork
+  {{AppName}}FoundationAuth:
+    path: Packages/{{AppName}}FoundationAuth
+targets:
+  {{AppName}}:
+    type: application
+    platform: iOS
+    sources:
+      - {{AppName}}
+    dependencies:
+      - package: {{AppName}}FoundationUtilities
+      - package: {{AppName}}FoundationDiagnostics
+      - package: {{AppName}}FoundationStorage
+      - package: {{AppName}}FoundationNetwork
+      - package: {{AppName}}FoundationAuth
+    preBuildScripts:
+      - name: SwiftLint
+        basedOnDependencyAnalysis: false
+        script: |
+          export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            echo "error: SwiftLint is not installed (see README.md: Tools)"
+            exit 1
+          fi
+          swiftlint --strict --quiet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: {{bundle_id}}
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: {{AppName}}/Info.plist
+        # Info.plist goes through the C preprocessor: Debug-Local defines KEEL_ATS_LOCALHOST (the ATS exception).
+        INFOPLIST_PREPROCESS: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  {{AppName}}Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - {{AppName}}Tests
+    dependencies:
+      - target: {{AppName}}
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: {{bundle_id}}.tests
+  {{AppName}}AppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - {{AppName}}AppUITests
+    dependencies:
+      - target: {{AppName}}
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: {{bundle_id}}.uitests
+        TEST_TARGET_NAME: {{AppName}}
+schemes:
+  {{AppName}}:
+    build:
+      targets:
+        {{AppName}}: all
+    run:
+      config: Debug-Local
+    test:
+      config: Debug-Local
+      gatherCoverageData: true
+      targets:
+        - {{AppName}}Tests
+        - {{AppName}}AppUITests
+        - package: {{AppName}}FoundationUtilities/{{AppName}}FoundationUtilitiesTests
+        - package: {{AppName}}FoundationDiagnostics/{{AppName}}FoundationDiagnosticsTests
+        - package: {{AppName}}FoundationStorage/{{AppName}}FoundationStorageTests
+        - package: {{AppName}}FoundationNetwork/{{AppName}}FoundationNetworkTests
+        - package: {{AppName}}FoundationAuth/{{AppName}}FoundationAuthTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug-Local
+    archive:
+      config: Release

@@ -1,0 +1,5 @@
+// Release: the App Store build against production. Non-secret and checked in.
+// Set the real hosts before the first release; HTTPS only (no ATS exception).
+API_BASE_URL = https:/$()/api.example.com
+OIDC_ISSUER =
+OIDC_CLIENT_ID =

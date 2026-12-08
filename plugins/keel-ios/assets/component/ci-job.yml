@@ -1,0 +1,26 @@
+  {{component}}:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: {{component}}
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned release zips with SHA-256 checks: Homebrew can't install a pinned XcodeGen or SwiftLint.
+      - name: Install XcodeGen 2.45.4 and SwiftLint 0.63.3
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  /tmp/xcodegen.zip" | shasum -a 256 -c
+          unzip -q /tmp/xcodegen.zip -d "$HOME/tools" && echo "$HOME/tools/xcodegen/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.63.3/portable_swiftlint.zip
+          echo "fb045e85e7cb3374f42a4840b6b85a0106302afa69035c0c6f29af4a44c810b6  /tmp/swiftlint.zip" | shasum -a 256 -c
+          unzip -q /tmp/swiftlint.zip -d "$HOME/tools/swiftlint" && echo "$HOME/tools/swiftlint" >> "$GITHUB_PATH"
+      - name: Gate (lint, layers, generate, test, coverage)
+        run: ./scripts/coverage.sh
+      - name: Test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: {{component}}-xcresult
+          path: {{component}}/build/Test.xcresult
+          if-no-files-found: ignore
