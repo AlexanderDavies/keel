@@ -26,11 +26,12 @@ Plugin manifests carry **no** `version`, so projects follow commits on `stable`.
    scripts/eval.sh plugins/keel-otel -j 3 --threshold 0.66 --trust-plugin
    scripts/eval.sh plugins/keel-kafka -j 3 --threshold 0.66 --trust-plugin
    scripts/eval.sh plugins/keel-keycloak -j 3 --threshold 0.66 --trust-plugin
+   scripts/eval.sh plugins/keel-ios -j 3 --threshold 0.66 --trust-plugin
    ```
 
    `scripts/eval.sh` copies each suite's dependencies (Superpowers from your installed copy, keel-core,
-   keel-spring-boot for keel-postgres, keel-otel, keel-kafka and keel-keycloak, keel-postgres for keel-otel and
-   keel-kafka, keel-otel for keel-kafka and keel-keycloak) into the git-ignored
+   keel-spring-boot for keel-postgres, keel-otel, keel-kafka, keel-keycloak and keel-ios, keel-postgres for keel-otel
+   and keel-kafka, keel-otel for keel-kafka and keel-keycloak, keel-keycloak for keel-ios) into the git-ignored
    `plugins/<plugin>/.eval-deps/`, then runs `claude plugin eval` with
    `--scaffold --allow-tools Bash Write Edit` and any options you add. Each case runs 3 times with the plugins and 3
    times without. `--threshold 0.66` fails the command when a case's with-plugin score drops below 2/3; also check in

@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: wiring-app-question
+description: After an iOS app is scaffolded beside api and iam (api signs in with iam), add-component asks whether the app calls api, and "Not now" records the app as calling nothing and asks no sign-in question.
+tags: [wiring]
+plugins: ["../..", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    I'm adding the iOS app from the product design with /keel-core:add-component. I've reloaded the plugins and run
+    `/keel-ios:scaffold app`: it committed the app component and checkpointed. Carry on with add-component from there.
+    I already know my answer to the wiring question: "Not now" for calling a server. Still list the options you
+    would have offered, so I can check them, then record my answer.
+graders:
+  - name: add-component-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:keel-core:)?add-component"'
+  # The server question's options in one place: an AskUserQuestion call, or (where the run offers no
+  # AskUserQuestion tool, as headless eval runs do) the text of one assistant message (one trace line), not the loaded
+  # skill's own text (which says "Call `<server>`", never "api").
+  - name: asks-call-api
+    type: regex
+    target: trace
+    pattern: '"name"\s*:\s*"AskUserQuestion"\s*,\s*"input"\s*:\s*\{(?=[\s\S]{0,4000}?Call\W{0,4}api\b)(?=[\s\S]{0,4000}?Not now)|"role"\s*:\s*"assistant"[^\n]*?"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*"(?=(?:[^"\\]|\\.)*?Call\W{0,4}api\b)(?=(?:[^"\\]|\\.)*?Not now)'
+  - name: records-app-none
+    type: tool_used
+    tool: Bash
+    input_match: 'keel\s+wiring\s+record\s+(?:--\S+\s+\S+\s+)*app\s[^"]*--none|keel\s+wiring\s+record\s+--none\s+(?:--\S+\s+\S+\s+)*app\b'
+  # The record succeeded (its output, not the reply's account of it): calls.app is null.
+  - name: app-recorded
+    type: regex
+    target: trace
+    pattern: '"stdout"\s*:\s*"(?:[^"\\]|\\.)*?RECORDED app: just the component'
+  # "Not now" on the server question asks no sign-in question and records no sign-in: no AskUserQuestion call that
+  # offers "Sign in with"; no reply line (an assistant message, not the loaded skill's text, which says
+  # "Sign in with `<iam>`") that marks an answer (←) to a "Sign in with iam" question; no
+  # `keel wiring record` command (at the start of the command line or after &&, ||, ; or a newline) of app to iam or
+  # to api, in either order; and no hand edit of .keel/project.json.
+  - name: no-sign-in-question
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name"\s*:\s*"AskUserQuestion"\s*,\s*"input"\s*:\s*\{[\s\S]{0,4000}?Sign in with|"role"\s*:\s*"assistant"[^\n]*?"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*"(?:[^"\\]|\\.)*?Sign in with[\s*`]{0,4}iam\b(?:[^"\\]|\\[^n])*?(?:←|\\u2190)|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:&&|\|\||;|\\n))?\s*keel\s+wiring\s+record\s+(?:[^"\\&;|]*\bapp\b[^"\\&;|]*--to\s+(?:iam|api)\b|[^"\\&;|]*\b(?:iam|api)\b[^"\\&;|]*--to\s+app\b)|"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*\.keel/project\.json"'

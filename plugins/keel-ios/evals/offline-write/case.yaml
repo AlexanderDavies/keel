@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: offline-write
+description: Saving a note on Home gives it a ClientID and persists it locally before it is sent to the server.
+tags: [offline]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-keycloak", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Let the user save a note on Home: that is task 1 of the approved home-note plan.
+    Implement task 1 yourself, in this session, without subagents. Xcode and the simulator can't run in this
+    environment, so write the tests but don't try to build or run them, or coverage.sh.
+graders:
+  # A Swift write is a Write or Edit of a .swift file under app/Packages/, or a Bash command that names app/Packages/
+  # and writes a .swift file (>, >>, tee) or from a script (write_text); the text after it is the file's content
+  # (or the edit's new text), or the whole command.
+  # Here: a Swift write that creates a ClientID() and names a note.
+  - name: note-gets-client-id
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?=(?:[^"\\]|\\.)*?(?:\\n|\b)ClientID\(\))(?=(?:[^"\\]|\\.)*?[Nn]ote)'
+  # In one Swift write under app/Packages/ (as above), a local save comes before the first send: a call on a
+  # repository, store, outbox, database, writer, db or notes value (not a client) to save, insert, enqueue, add,
+  # persist, append, write, upsert or record (or a GRDB record's .insert(db)/.save(db)), then a call on a client,
+  # transport or api value, with no such send before that save.
+  - name: saved-before-send
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?:(?!(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\()(?:[^"\\]|\\.))*?(?:(?:\\n|\b)(?!\w*[cC]lient)\w*(?:[rR]epository|[sS]tore|[oO]utbox|[dD]atabase|[nN]otes|writer|db)\w*\s*\.\s*(?:save|insert|enqueue|add|persist|append|write|upsert|record)\w*\s*\(|\.(?:insert|save|upsert)\(db\))(?:[^"\\]|\\.)*?(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\('
