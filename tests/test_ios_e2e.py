@@ -114,6 +114,7 @@ class IosE2ETest(unittest.TestCase):
             for devices in json.loads(out)["devices"].values():
                 for device in devices:
                     if device["name"] == APP_NAME + "-Tests":
+                        run(["xcrun", "simctl", "shutdown", device["udid"]], timeout=120)  # fails harmlessly if off
                         run(["xcrun", "simctl", "delete", device["udid"]], timeout=120)
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
             pass
@@ -168,22 +169,49 @@ class IosE2ETest(unittest.TestCase):
         project = json.loads((self.root / ".keel" / "project.json").read_text())
         self.assertEqual(project["calls"], {"app": "api"})
         port = project["ports"]["api"]["http"]
-        # The wire-server skill's step 2: only the API_BASE_URL line of Debug-Local changes.
+        # The wire-server skill's step 2: the line comes from the skill's own text (`<port>` filled from project.json).
+        skill = (REPO / "plugins/keel-ios/skills/wire-server/SKILL.md").read_text()
+        match = re.search(r"^API_BASE_URL = .*<port>$", skill, re.M)
+        self.assertIsNotNone(match, "wire-server skill has no API_BASE_URL line")
+        wired = match.group(0).replace("<port>", str(port)) + "\n"
         config = self.app / "Config" / "Debug-Local.xcconfig"
         lines = config.read_text().splitlines(keepends=True)
         indexes = [i for i, line in enumerate(lines) if line.startswith("API_BASE_URL")]
         self.assertEqual(len(indexes), 1, lines)
-        lines[indexes[0]] = "API_BASE_URL = http:/$()/localhost:%d\n" % port
+        lines[indexes[0]] = wired
         config.write_text("".join(lines))
-        self.assertIn("API_BASE_URL = http:/$()/localhost:%d\n" % port, config.read_text())
         self.assertNotEqual(port, 8080)
         self.assertNotIn("localhost:8080", config.read_text())
         self.assertTrue((self.root / "docs/contracts/fixtures/home-ping-response-ok.json").is_file())
         self.phase("project and wiring")
         # A full gate run (not just DataHome's package tests): it also proves the edited xcconfig builds, and the
         # coverage figure includes the fixture decode test (HomeFixtureTests), which reads the fixture in place.
-        self.assert_gate_passes()
+        self.assert_gate_passes()  # leaves the generated project and build/Test.xcresult in place
         self.phase("coverage.sh")
+        settings = run(["xcodebuild", "-project", "Orders.xcodeproj", "-scheme", "Orders", "-configuration",
+                        "Debug-Local", "-showBuildSettings"], cwd=self.app, timeout=120)
+        self.assertEqual(settings.returncode, 0, settings.stderr[-2000:])
+        self.assertRegex(settings.stdout, r"(?m)^\s*API_BASE_URL = http://localhost:%d$" % port)
+        # The fixture decode test ran and passed (not merely: the gate passed).
+        results = run(["xcrun", "xcresulttool", "get", "test-results", "tests", "--path",
+                       str(self.app / "build" / "Test.xcresult")], timeout=120)
+        self.assertEqual(results.returncode, 0, results.stderr[-2000:])
+        cases = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("nodeType") == "Test Case" and "HomeFixtureTests" in json.dumps(node):
+                    cases.append(node)
+                for child in node.values():
+                    walk(child)
+            elif isinstance(node, list):
+                for child in node:
+                    walk(child)
+
+        walk(json.loads(results.stdout))
+        self.assertTrue(cases, "HomeFixtureTests not in the test results")
+        self.assertTrue(all(c.get("result") == "Passed" for c in cases), cases)
+        self.phase("build settings and test results")
 
 
 if __name__ == "__main__":
