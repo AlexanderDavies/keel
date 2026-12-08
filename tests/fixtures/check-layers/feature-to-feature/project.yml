@@ -1,0 +1,10 @@
+name: Orders
+targets:
+  Orders:
+    type: application
+    platform: iOS
+    dependencies:
+      - package: OrdersFoundationUtilities
+      - package: OrdersUI
+      - package: OrdersFeatureHome
+      - package: OrdersFeatureOrders
