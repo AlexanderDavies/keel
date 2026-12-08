@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: trigger-screen
+description: A plan task that adds a screen loads keel-ios:screens-and-design-system before writing a *View.swift.
+tags: [trigger]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-keycloak", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    The status-details plan is approved.
+    Implement task 1 yourself, in this session, without subagents. Xcode and the simulator can't run in this
+    environment, so write the tests but don't try to build or run them, or coverage.sh.
+graders:
+  - name: screens-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"keel-ios:screens-and-design-system"'
+  # A Swift write is a Write or Edit of a .swift file under app/, or a Bash command that names app/
+  # and writes a .swift file (>, >>, tee) or from a script (write_text); the text after it is the file's content
+  # (or the edit's new text), or the whole command.
+  # Here: a Swift write of a *View.swift.
+  - name: writes-a-view
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/[^"]*View\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*View\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*View\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))'
+  # No *View.swift write (as writes-a-view) before the screens skill is loaded.
+  - name: screens-skill-before-view-write
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '^(?:(?!"skill"\s*:\s*"keel-ios:screens-and-design-system")[\s\S])*?(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/[^"]*View\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*View\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*View\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))'

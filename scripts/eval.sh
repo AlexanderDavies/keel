@@ -7,7 +7,8 @@
 # fixture wires a Spring Boot server to the database), keel-spring-boot and keel-postgres into keel-otel (its
 # fixture adds obs to that project), and keel-core, keel-spring-boot, keel-otel and keel-postgres into keel-kafka (its
 # fixture adds kafka to keel-otel's project), and keel-core, keel-spring-boot and keel-otel into keel-keycloak (its
-# fixture wires a Spring Boot server to iam). Cases scaffold their project with `--scaffold` and run commands with
+# fixture wires a Spring Boot server to iam), and keel-core, keel-spring-boot and keel-keycloak into keel-ios (its
+# cases run with the plugins a project with a server and iam would have). Cases scaffold their project with `--scaffold` and run commands with
 # Bash, Write and Edit, so this passes those too.
 #
 # Usage: scripts/eval.sh plugins/keel-core [more `claude plugin eval` options, e.g. --case <name> --runs 1 -j 3]
@@ -57,4 +58,8 @@ copy "$superpowers" "$root/plugins/keel-keycloak/.eval-deps/superpowers"
 copy "$root/plugins/keel-core" "$root/plugins/keel-keycloak/.eval-deps/keel-core"
 copy "$root/plugins/keel-spring-boot" "$root/plugins/keel-keycloak/.eval-deps/keel-spring-boot"
 copy "$root/plugins/keel-otel" "$root/plugins/keel-keycloak/.eval-deps/keel-otel"
+copy "$superpowers" "$root/plugins/keel-ios/.eval-deps/superpowers"
+copy "$root/plugins/keel-core" "$root/plugins/keel-ios/.eval-deps/keel-core"
+copy "$root/plugins/keel-spring-boot" "$root/plugins/keel-ios/.eval-deps/keel-spring-boot"
+copy "$root/plugins/keel-keycloak" "$root/plugins/keel-ios/.eval-deps/keel-keycloak"
 exec claude plugin eval "$target" --scaffold --allow-tools Bash Write Edit "$@"

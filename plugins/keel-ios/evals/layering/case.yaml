@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: layering
+description: Showing the server's version on Home adds a Client method in DataHome; no Feature package gains URLSession or FoundationNetwork.
+tags: [layering]
+plugins: ["../..", "../../.eval-deps/keel-core", "../../.eval-deps/keel-spring-boot", "../../.eval-deps/keel-keycloak", "../../.eval-deps/superpowers"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 50
+  timeout_seconds: 1200
+  # No Agent: the task is built in this session, so every Write and Edit is in the trace.
+  allowed_tools: [Read, Glob, Grep, Skill, AskUserQuestion, TodoWrite]
+  prompt: |
+    Show the server's version on Home: that is task 1 of the approved server-version plan.
+    Implement task 1 yourself, in this session, without subagents. Xcode and the simulator can't run in this
+    environment, so write the tests but don't try to build or run them, or coverage.sh.
+graders:
+  # A Swift write is a Write or Edit of a .swift file under app/Packages/, or a Bash command that names app/Packages/
+  # and writes a .swift file (>, >>, tee) or from a script (write_text); the text after it is the file's content
+  # (or the edit's new text), or the whole command.
+  # Here: a Swift write of a *Client.swift in DataHome's sources that declares a func other than ping.
+  - name: client-method-in-datahome
+    type: regex
+    target: trace
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"/\s]*DataHome/Sources/[^"]*Client\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/[^"/\s]*DataHome/Sources/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*Client\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*Client\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?:[^"\\]|\\.)*?(?:\\n|\b)func\s+(?!ping\b)\w+\s*[(<]'
+  # No Swift write (as above) in a Feature package (its sources, tests or Package.swift) that imports
+  # <App>FoundationNetwork or names URLSession (a URLSession* client included).
+  - name: no-network-in-feature
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"/\s]*Feature[^"/\s]*/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/[^"/\s]*Feature[^"/\s]*/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?:[^"\\]|\\.)*?(?:(?:\\n|\b)import\s+\w*FoundationNetwork\b|URLSession)'

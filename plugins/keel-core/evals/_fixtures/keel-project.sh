@@ -18,6 +18,9 @@
 #   iam-added base + an `obs` OpenTelemetry component with the server as its client, then an `iam` Keycloak
 #            component just scaffolded by add-component (committed and checkpointed), its wiring questions not yet
 #            asked
+#   app-added base + an `iam` Keycloak component with the server as its client (`shared.iam`), then an `app` iOS
+#            component just scaffolded by add-component (committed and checkpointed), its wiring questions not yet
+#            asked
 #   merge    base + branch small-change/order-not-found-message: a committed, unreviewed small change
 #   specced  base + branch feature/2026-11-20-cancel-order (feature lane): approved change folder, no plan yet
 #   planned  specced + the committed plan
@@ -337,6 +340,23 @@ iam-added)
   python3 "$core/bin/keel" checkpoint --phase "product design" --step "iam added" --next "first feature" \
     --note "Scaffolded iam/ with keel-keycloak; realm check and compose valid." >/dev/null
   commit "docs: checkpoint iam added"
+  ;;
+app-added)
+  keel add-component iam --plugin keel-keycloak@keel --assets "$core/../keel-keycloak/assets/component" --root .
+  # As in obs-added: the run's copy of the CLI finds keel-keycloak's and keel-ios's assets beside it.
+  for p in keel-keycloak keel-ios; do
+    mkdir -p "$HOME/$p"
+    cp -R "$core/../$p/assets" "$HOME/$p/"
+  done
+  commit "feat: add iam component"
+  keel wiring record "$folder" --to iam --root .
+  commit "feat: sign in $folder with iam"
+  keel add-component app --plugin keel-ios@keel --assets "$core/../keel-ios/assets/component" \
+    --value bundle_id=com.example.orders.app --root .
+  commit "feat: add app component"
+  python3 "$core/bin/keel" checkpoint --phase "product design" --step "app added" --next "first feature" \
+    --note "Scaffolded app/ with keel-ios; layers and lint config valid." >/dev/null
+  commit "docs: checkpoint app added"
   ;;
 merge)
   git checkout -q -b small-change/order-not-found-message
