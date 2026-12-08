@@ -674,7 +674,9 @@ class SharedQuestionTests(unittest.TestCase):
                        "keel wiring record <app> --to <server>", "keel wiring record <app> --none",
                        "keel-ios:wire-server", "keel-ios:wire-keycloak", "**Sign in with `<iam>`**",
                        "not in the same `AskUserQuestion` call", "`stacks.<folder>.role` is `\"app\"`",
-                       '`"feat: call <server> from <app>"`'):
+                       '`"feat: call <server> from <app>"`', "Any other component (not an app: see the app bullet)",
+                       "Call <server>? (app) **Call <server>** (one per candidate) / **Not now** ← your answer",
+                       "Sign in with <iam>? (app; only if offered after the server is recorded) **Sign in with <iam>** / **Not now** ← your answer"):
             self.assertIn(needle, flat, needle)
         self.assertNotIn("Other stacks (iOS)", flat)
         for name in ("definition-of-done", "no-behaviour-change"):
