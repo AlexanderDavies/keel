@@ -10,6 +10,7 @@ several components of one stack (two databases, two servers), each in its own fo
 | OpenTelemetry (shared) | `obs` | `keel-otel@keel` | `/keel-otel:scaffold` |
 | Kafka (shared) | `kafka` | `keel-kafka@keel` | `/keel-kafka:scaffold` |
 | Keycloak (shared) | `iam` | `keel-keycloak@keel` | `/keel-keycloak:scaffold` |
+| iOS app | `app` | `keel-ios@keel` | `/keel-ios:scaffold` |
 
 ## Steps
 
@@ -61,6 +62,14 @@ several components of one stack (two databases, two servers), each in its own fo
    `kafka`: a Collector receiver scraping Keycloak's metrics and two alerts in `obs/grafana/alerting/infra.yaml`
    (failed sign-ins, account lockouts), each linking a runbook in `iam/runbooks/`. A wired server is secure by
    default: every endpoint but `/v1/ping` and health needs a valid token for its own audience, `<server>-api`.
+
+   An iOS app is neither one-to-one nor shared. Its questions are asked one at a time: first
+   **Call `<server>`** (one per candidate server) or **Not now**, recorded in `project.json` under `calls`
+   (`{"app": "server"}`, or `null` for just the component) by `keel wiring record <app> --to <server> | --none`; an app
+   calls at most one server. A yes runs `keel-ios:wire-server` (Debug-Local points at the server's recorded port; the
+   server's ping contract is noted in `docs/contracts/`). Only once a server is recorded, and only if that server signs
+   in via `iam`, a second question asks **Sign in with `iam`** or **Not now**; a yes runs `keel-ios:wire-keycloak`
+   (AppAuth with PKCE and the app's own public client in the realm).
 
 ## Ports
 
@@ -115,6 +124,15 @@ Production needs HTTPS, an explicit hostname, its own database and more than one
 Wiring a server adds its client `<server>-api` (public, every flow off, no secret), a scope of the same name that adds
 the audience, and the role `<server>-user` to the realm, and a test user holding it. Keycloak adds a server's audience
 only for users holding one of its roles, so a signed-in user with no role on a server gets 401 there, not 403.
+
+## What `app` runs
+
+Nothing in Docker: an app has no `ports` entry. `dev.sh up` prints the app's `dev-hint.txt` (generate the project,
+open it, run the Debug-Local scheme on a simulator). The gate is `app/scripts/coverage.sh`: SwiftLint, the layering
+check (`scripts/check-layers`), build, test and coverage of at least 90% on the pinned simulator, with no backend. The
+sign-in UI test runs only with `KEEL_IOS_SIGNIN_TESTS=1` and a running `iam`. The CI job runs on a `macos-26` runner
+and installs XcodeGen and SwiftLint from pinned release zips; those install lines are proven only by a project's first
+CI run. The plugin README lists the pins.
 
 ## What `obs` runs
 
@@ -174,6 +192,17 @@ Keycloak, in `<folder>` (default `iam`):
 | `<folder>/lib/realm-check.py`, `<folder>/lib/export-realm.sh` | Keel (one block over each whole file; refreshed by `keel upgrade`) |
 | `<folder>/CLAUDE.md` | Keel block `keycloak` + project-owned notes |
 | `.claude/rules/<folder>/keycloak.md` | Keel block `keycloak-rules`: loads on `<folder>/**` and lists the `keel-keycloak` skills to load |
+
+iOS app, in `<folder>` (default `app`; `/keel-ios:scaffold` asks for the bundle id, passed as `--value bundle_id=...`):
+
+| Path | Owner after creation |
+|------|----------------------|
+| `<folder>/` XcodeGen `project.yml`, the layered `Packages/`, the app and test targets (UI tests in `<App>AppUITests`), `Config/`, `README.md`, `dev-hint.txt` | Project |
+| `<folder>/scripts/coverage.sh` | Project |
+| `<folder>/scripts/check-layers` | Keel (one block over the whole file; refreshed by `keel upgrade`) |
+| `<folder>/CLAUDE.md` | Keel block `ios` + project-owned notes |
+| `.claude/rules/<folder>/ios.md` | Keel block `ios-rules`: loads on `<folder>/**` and lists the `keel-ios` skills to load |
+| `docs/contracts/ping.md`, `docs/contracts/fixtures/home-ping-response-ok.json` (the stack's `project_files`) | Project, written only where missing |
 
 All stacks also add:
 

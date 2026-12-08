@@ -16,8 +16,9 @@ that put the right architecture rules in front of Claude as Claude edits.
 | `keel-otel` | Local OpenTelemetry (`obs/` by default): your own Collector in front of Grafana LGTM, dashboards and burn-rate alerts as code, telemetry and dashboard skills, reviewer, scaffolding. Shared: other components send telemetry to it |
 | `keel-kafka` | Local Kafka (`kafka/` by default): a single-node broker and Confluent Schema Registry, topics as code and Avro schemas as the one home of every event contract, a schema-compatibility check in CI, topic and schema and producer and consumer skills, reviewer, scaffolding. Shared: servers are its clients, and it can report to `obs` |
 | `keel-keycloak` | Local Keycloak (`iam/` by default): one realm per product kept as code and checked in CI, local test users, a local-only client for getting tokens with `curl`, realm and token and client skills, reviewer, scaffolding. Shared: servers are its clients (`wire-keycloak`), and it can report to `obs` |
+| `keel-ios` | iOS app (`app/` by default): XcodeGen and local SwiftPM, the layered package graph from the first commit, the iOS architecture guide as path-scoped skills, a gate (SwiftLint, layering check, build, test, coverage) that runs on the simulator, implementer and reviewer agents, scaffolding, `wire-server`, `wire-keycloak` (AppAuth sign-in) |
 
-More stack plugins (iOS) follow the same pattern.
+More stack plugins follow the same pattern.
 
 ## Using Keel in a project
 
@@ -58,6 +59,7 @@ plugins/keel-postgres/              # skills, agent, assets/component/
 plugins/keel-otel/                  # skills, agent, assets/component/ (Collector, Grafana, receivers), evals/
 plugins/keel-kafka/                 # skills, agent, assets/component/ (broker, registry, topics-lib.sh), evals/
 plugins/keel-keycloak/              # skills, agent, assets/component/ (Keycloak, realm, realm-check.py), evals/
+plugins/keel-ios/                   # skills (the iOS guide), agents, hooks, assets/component/ (app skeleton), evals/
 docs/design/ · docs/plans/ · docs/history/ · docs/guides/
 tests/                              # python3 -m unittest discover -s tests
 scripts/validate-plugins.sh         # claude plugin validate for the marketplace and every plugin

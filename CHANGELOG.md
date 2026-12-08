@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+Slice 2: the iOS app. New plugin keel-ios.
+
+### keel-ios
+- Adds an `app` component (default folder `app`, kind `ios`): an XcodeGen and local SwiftPM iOS app (iOS 17, Swift 6,
+  complete concurrency checking) with the full layered package graph from the first commit. The whole iOS architecture
+  guide is carried into path-scoped skills (`plugins/keel-ios/README.md` maps each section), with an implementer and a
+  reviewer agent, a rules digest, `scaffold`, `refresh`, `wire-server` and `wire-keycloak`.
+- The gate is `scripts/coverage.sh`: SwiftLint, the layering check (`scripts/check-layers`), build, test, then
+  coverage of at least 90%, on the iOS simulator with no backend. The sign-in UI test runs only with
+  `KEEL_IOS_SIGNIN_TESTS=1` and a running `iam`.
+- The app's CI job runs on `macos-26` and installs XcodeGen and SwiftLint from pinned release zips with SHA-256 checks.
+  Those install lines are proven only by the first CI run of a real project.
+- Wiring: `add-component` asks an app which server it calls, then, only once a server is recorded, whether to sign in
+  with `iam` (AppAuth with PKCE and the app's own public client in the realm).
+- Two eval cases (`layering`, `offline-write`) have had one attempt each; their 3-attempt runs are owed to the release
+  eval run (see `docs/history/2026-12-08-slice-2-ios-eval-baseline.md`).
+
+### keel-core
+- Projects without an app see no change beyond `keel upgrade` refreshing the `dev.sh` block, which now also prints each
+  component's `dev-hint.txt` (an app's run instructions) after `up`.
+- `project.json` gains `calls` (`{"<app folder>": "<server folder>"}`, or `null` for just the component).
+  `keel wiring record <app> --to <server>|--none` records it; an app calls at most one server.
+- `keel add-component --value NAME=VALUE` passes a stack's own input (the iOS bundle id) to the templates.
+- A stack's `stack.json` may list `project_files`: files written outside the component folder (the app's
+  `docs/contracts/ping.md`), only where missing.
+- `keel upgrade` renders a component's templates with the string facts recorded under its `stacks.<c>`, so an
+  input such as `bundle_id` renders again.
+
 ## 0.1.2 — 2026-12-08
 
 Slice 3: shared components and wiring. New plugins keel-postgres, keel-otel, keel-kafka and keel-keycloak.

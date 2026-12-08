@@ -1,7 +1,8 @@
 # Slice 2: keel-ios — Design
 
 - **Date:** 2026-12-08
-- **Status:** Approved 2026-12-08
+- **Status:** Built (2026-12-08); the "Built:" notes under "What the build changed" record where the build differs from the
+  approved text
 - **Builds on:** `main` at 4b4c17a (release 0.1.2, Slice 3 complete), `docs/design/2026-11-02-keel-framework-design.md`
   (Slice 2 row; "Guides → skills"), `docs/design/2026-12-07-slice-3-keycloak-design.md` (the realm, `wires.keycloak`)
 - **Source material:** `~/Workspace/Templates/app/CLAUDE.md` and `~/Workspace/Templates/app/docs/ARCHITECTURE_GUIDE.md`
@@ -243,6 +244,40 @@ in `wiring` or `shared` changes shape.
   (a write task persists with a client id before sending), and a keel-core case for the app's wiring questions.
 - **Acceptance run:** on `keel-sample`, add `app/` wired to `server` and `iam`, run one slice (a screen backed by a
   server endpoint) and one quick change through Keel, with evidence recorded as for Slice 1.
+
+## What the build changed
+
+- Built: the app's UI-test target is `<App>AppUITests`, because the `<App>UI` package's test target is `<App>UITests`
+  (`project.yml`). Paths this design writes as `<App>UITests/` for the app read `<App>AppUITests/`.
+- Built: the app's CI job installs XcodeGen and SwiftLint from pinned GitHub release zips and checks their SHA-256
+  (Homebrew can't pin a version). Those CI lines are proven only by the first CI run of a real project.
+- Built: xccov reports per file, listing a package's sources under its test target and again under the app. `coverage.sh`
+  merges per file, keeping the better figure, over `<App>/` and `Packages/*/Sources/`, minus the exclusions.
+- Built: `coverage.sh` skips `<App>AppUITests/SignInTests` unless `KEEL_IOS_SIGNIN_TESTS=1`, so the gate needs no
+  backend. The sign-in proof is automated (6 of 6 runs) and uses an ephemeral AppAuth session, so no single-sign-on
+  cookie carries between runs. Its last leg, the protected endpoint answering 200 for a signed-in user, is in the
+  acceptance run (Task 13), because the scaffolded server has no protected endpoint.
+- Built: the skeleton's accent colour is the darker value from the spike, so `performAccessibilityAudit` passes.
+- Built: keel-core's `dev.sh` prints each component's `dev-hint.txt` after `up` (the app's run instructions), so the
+  output is in one place for every component. It reaches existing projects through `keel upgrade`.
+- Built: `<App>FoundationStorage` re-exports GRDB (`@_exported import GRDB`), so a Data package gets it without a second
+  pin; Features don't depend on Storage, so GRDB stays out of their reach.
+- Built: `APIError` has `.cancelled` and `.rateLimited(retryAfter:traceId:)` (a 429 honours `Retry-After`, up to
+  30 s, otherwise the error is thrown); cancellation surfaces as cancellation rather than a server or timeout error.
+  The Home package has `StatusStoreError` (`readFailed`, `writeFailed`, `wipeFailed`) so no storage-library error
+  crosses its boundary, and `AuthError` has `.cancelled`.
+- Built: the sign-in screen (`SignInView`, `SignInViewModel`) lives in the app target, beside the composition root:
+  a Feature may not import `<App>FoundationAuth`.
+- Built: a Feature may import its Data package's model types and `<App>UI` only; Data packages re-export nothing from
+  Foundation packages.
+- Built: `add-component` asks an app's questions one at a time: the server first, then, once the server is recorded,
+  sign-in (`iam` is offered only after `calls` is recorded).
+- Built: `keel add-component --value NAME=VALUE`, `calls` in `project.json` and a stack's `project_files` are new in
+  keel-core. `component_values` now reads a component's own recorded string facts, so `keel upgrade` renders
+  `{{bundle_id}}` again.
+- Built: Staging and Release stop at launch with a configuration error until their hosts are set.
+- Built: the evals (`docs/history/2026-12-08-slice-2-ios-eval-baseline.md`): the 3-attempt runs of `layering` and
+  `offline-write` are owed to the release eval run.
 
 ## Spike first
 
