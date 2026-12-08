@@ -83,7 +83,10 @@ def state_lines(root: Path) -> List[str]:
         elif is_app(facts.get(folder, {})):
             note = _calls_note(called, folder)
         else:
-            note = _wiring_note(wiring, folder) + _called_by_note(called, folder)
+            note, called_by = _wiring_note(wiring, folder), _called_by_note(called, folder)
+            if called_by and note == ", just the component":
+                note = ""  # called by an app: not "just the component"
+            note += called_by
         for owner in comps:
             if folder in recorded.get(owner, []):
                 note += f", {facts.get(owner, {}).get('client_label', 'client of')} `{owner}/`"
