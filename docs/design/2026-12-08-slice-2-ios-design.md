@@ -1,7 +1,7 @@
 # Slice 2: keel-ios — Design
 
 - **Date:** 2026-12-08
-- **Status:** Draft, for approval
+- **Status:** Approved 2026-12-08
 - **Builds on:** `main` at 4b4c17a (release 0.1.2, Slice 3 complete), `docs/design/2026-11-02-keel-framework-design.md`
   (Slice 2 row; "Guides → skills"), `docs/design/2026-12-07-slice-3-keycloak-design.md` (the realm, `wires.keycloak`)
 - **Source material:** `~/Workspace/Templates/app/CLAUDE.md` and `~/Workspace/Templates/app/docs/ARCHITECTURE_GUIDE.md`
