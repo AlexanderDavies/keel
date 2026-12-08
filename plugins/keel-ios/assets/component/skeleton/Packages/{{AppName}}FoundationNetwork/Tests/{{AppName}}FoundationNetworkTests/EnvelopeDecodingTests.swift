@@ -102,4 +102,41 @@ struct EnvelopeDecodingTests {
 
         #expect(try failure(json, status: 503) == .server(status: 503, code: "UNAVAILABLE", traceId: "t-7"))
     }
+
+    func rateLimit(retryAfter: String?) throws -> APIError? {
+        let url = try #require(URL(string: "http://localhost:8080/v1/ping"))
+        let headers = retryAfter.map { ["Retry-After": $0] }
+        let response = try #require(HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: headers))
+        let body = Data(#"{"data": null, "errors": [{"code": "RATE_LIMITED", "message": "m"}], "traceId": "t-4"}"#.utf8)
+        do {
+            let _: Ping = try decodeEnvelope(body, response: response)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test func status429WithSeconds_decode_isRateLimitedWithRetryAfter() throws {
+        #expect(try rateLimit(retryAfter: "3") == .rateLimited(retryAfter: .seconds(3), traceId: "t-4"))
+        #expect(try rateLimit(retryAfter: " 0 ") == .rateLimited(retryAfter: .zero, traceId: "t-4"))
+    }
+
+    @Test func status429WithHTTPDate_decode_waitsUntilThen() throws {
+        let future = try rateLimit(retryAfter: "Fri, 31 Dec 2100 23:59:59 GMT")
+        let past = try rateLimit(retryAfter: "Wed, 21 Oct 2015 07:28:00 GMT")
+
+        guard case let .rateLimited(wait?, traceId) = future else {
+            Issue.record("expected rateLimited with a wait, got \(String(describing: future))")
+            return
+        }
+        #expect(wait > .seconds(2_000_000_000))
+        #expect(traceId == "t-4")
+        #expect(past == .rateLimited(retryAfter: .zero, traceId: "t-4"))
+    }
+
+    @Test func status429WithoutOrWithBadRetryAfter_decode_hasNoWait() throws {
+        #expect(try rateLimit(retryAfter: nil) == .rateLimited(retryAfter: nil, traceId: "t-4"))
+        #expect(try rateLimit(retryAfter: "soon") == .rateLimited(retryAfter: nil, traceId: "t-4"))
+        #expect(try rateLimit(retryAfter: "-5") == .rateLimited(retryAfter: nil, traceId: "t-4"))
+    }
 }

@@ -34,6 +34,12 @@ packages:
     path: Packages/{{AppName}}FoundationNetwork
   {{AppName}}FoundationAuth:
     path: Packages/{{AppName}}FoundationAuth
+  {{AppName}}UI:
+    path: Packages/{{AppName}}UI
+  {{AppName}}DataHome:
+    path: Packages/{{AppName}}DataHome
+  {{AppName}}FeatureHome:
+    path: Packages/{{AppName}}FeatureHome
 targets:
   {{AppName}}:
     type: application
@@ -46,6 +52,9 @@ targets:
       - package: {{AppName}}FoundationStorage
       - package: {{AppName}}FoundationNetwork
       - package: {{AppName}}FoundationAuth
+      - package: {{AppName}}UI
+      - package: {{AppName}}DataHome
+      - package: {{AppName}}FeatureHome
     preBuildScripts:
       - name: SwiftLint
         basedOnDependencyAnalysis: false
@@ -105,6 +114,9 @@ schemes:
         - package: {{AppName}}FoundationStorage/{{AppName}}FoundationStorageTests
         - package: {{AppName}}FoundationNetwork/{{AppName}}FoundationNetworkTests
         - package: {{AppName}}FoundationAuth/{{AppName}}FoundationAuthTests
+        - package: {{AppName}}UI/{{AppName}}UITests
+        - package: {{AppName}}DataHome/{{AppName}}DataHomeTests
+        - package: {{AppName}}FeatureHome/{{AppName}}FeatureHomeTests
     profile:
       config: Release
     analyze:

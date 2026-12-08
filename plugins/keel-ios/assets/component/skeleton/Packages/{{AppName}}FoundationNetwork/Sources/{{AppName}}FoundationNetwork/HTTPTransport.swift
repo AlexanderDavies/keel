@@ -8,6 +8,14 @@ public protocol HTTPTransport: Sendable {
 extension HTTPTransport {
     /// Sends `request` and returns the envelope's `data`; every failure is an `APIError`.
     public func fetch<T: Decodable & Sendable>(_ request: URLRequest, as type: T.Type = T.self) async throws(APIError) -> T {
+        try await fetchTraced(request, as: type).value
+    }
+
+    /// `fetch`, also returning the envelope's `traceId`.
+    public func fetchTraced<T: Decodable & Sendable>(
+        _ request: URLRequest,
+        as type: T.Type = T.self
+    ) async throws(APIError) -> (value: T, traceId: String?) {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -15,6 +23,6 @@ extension HTTPTransport {
         } catch {
             throw APIError(error)
         }
-        return try decodeEnvelope(data, response: response)
+        return try decodeTracedEnvelope(data, response: response)
     }
 }

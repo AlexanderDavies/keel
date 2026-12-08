@@ -1,18 +1,42 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "root.placeholder" : {
-      "comment" : "The first screen until the Home feature replaces it.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "{{AppName}} is ready."
+  "sourceLanguage": "en",
+  "strings": {
+    "startup.error.config %@": {
+      "comment": "Startup failed reading the build configuration; the argument is the setting's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app is misconfigured (%@). Install a corrected build."
+          }
+        }
+      }
+    },
+    "startup.error.storage": {
+      "comment": "Startup failed opening the local database.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app couldn't open its local data. Restart it to try again."
+          }
+        }
+      }
+    },
+    "startup.error.title": {
+      "comment": "The title of the screen shown when the app can't start.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app couldn't start"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

@@ -1,0 +1,138 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "home.error.offline": {
+      "comment": "Home's error when offline with nothing saved.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're offline and there's no saved status yet."
+          }
+        }
+      }
+    },
+    "home.error.server": {
+      "comment": "Home's error when the server failed without a trace id.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server couldn't answer. Try again in a moment."
+          }
+        }
+      }
+    },
+    "home.error.server.reference %@": {
+      "comment": "Home's error when the server failed; the argument is the trace id to quote to support.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server couldn't answer. Try again in a moment. Reference: %@"
+          }
+        }
+      }
+    },
+    "home.error.title": {
+      "comment": "The title of Home's error state.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't show the server status"
+          }
+        }
+      }
+    },
+    "home.error.upgrade": {
+      "comment": "Home's error when the server no longer supports this app version.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This version of the app is no longer supported. Update it to continue."
+          }
+        }
+      }
+    },
+    "home.loading": {
+      "comment": "Shown while the first status loads.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the server…"
+          }
+        }
+      }
+    },
+    "home.status.accessibility %@ %@": {
+      "comment": "VoiceOver label for the status: the title, then the time it was checked.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@. %2$@"
+          }
+        }
+      }
+    },
+    "home.status.checkedAt %@": {
+      "comment": "When the status was checked; the argument is a localized time.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked at %@"
+          }
+        }
+      }
+    },
+    "home.status.ok": {
+      "comment": "The status title when the server is healthy.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server is up"
+          }
+        }
+      }
+    },
+    "home.status.other %@": {
+      "comment": "The status title for any other status; the argument is the server's status word.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server reports “%@”"
+          }
+        }
+      }
+    },
+    "home.title": {
+      "comment": "The Home screen's navigation title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

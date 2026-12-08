@@ -1,0 +1,30 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "errorState.retry" : {
+      "comment" : "The button on an error state that tries the failed action again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        }
+      }
+    },
+    "offline.banner" : {
+      "comment" : "The banner above content shown from the device while the server can't be reached.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're offline. Showing what was saved on this device."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
