@@ -174,6 +174,18 @@ class IosRenderTest(unittest.TestCase):
             self.assertEqual(mine.read_text(), "# my ping\n")
             self.assertNotIn(mine, written)
             self.assertTrue((root / "docs/contracts/fixtures/home-ping-response-ok.json").is_file())
+        # A project whose own contract (any name) specifies `GET /v1/ping` gets no second one (A4).
+        with tempfile.TemporaryDirectory() as other:
+            root = Path(other)
+            sc.new_project(root, dict(VALUES), CORE_ASSETS)
+            theirs = root / "docs/contracts/slice0-ping.md"
+            theirs.parent.mkdir(parents=True, exist_ok=True)
+            theirs.write_text("# Ping\n\n`GET /v1/ping` · auth: none\n")
+            report = []
+            sc.add_component(root, "app", IOS_ID, IOS_ASSETS, dict(VALUES, bundle_id=BUNDLE), report=report)
+            self.assertFalse((root / "docs/contracts/ping.md").exists())
+            self.assertIn("KEPT docs/contracts/slice0-ping.md: it specifies `GET /v1/ping`, so "
+                          "docs/contracts/ping.md was not written", report)
 
     def test_xcconfig_urls(self):
         configs = {name: (self.app / "Config" / f"{name}.xcconfig").read_text()
@@ -298,7 +310,8 @@ class IosAssetTests(unittest.TestCase):
                           "project_files": {
                               "docs/contracts/ping.md": "project/docs/contracts/ping.md",
                               "docs/contracts/fixtures/home-ping-response-ok.json":
-                                  "project/docs/contracts/fixtures/home-ping-response-ok.json"}})
+                                  "project/docs/contracts/fixtures/home-ping-response-ok.json"},
+                          "project_file_endpoints": {"docs/contracts/ping.md": "GET /v1/ping"}})
 
     def test_plugin_manifest(self):
         manifest = json.loads((IOS / ".claude-plugin/plugin.json").read_text())

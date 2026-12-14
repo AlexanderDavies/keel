@@ -521,8 +521,8 @@ def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
 
 
 # stack.json keys that are not facts about the project: `ports` live in project.json `ports`, `project_files` are
-# assets to copy.
-NOT_RECORDED = ("component", "source_dir", "ports", "project_files")
+# assets to copy, and `project_file_endpoints` names the endpoint a project file specifies.
+NOT_RECORDED = ("component", "source_dir", "ports", "project_files", "project_file_endpoints")
 
 
 def _inside(base: Path, rel: object, what: str) -> Path:
@@ -532,14 +532,32 @@ def _inside(base: Path, rel: object, what: str) -> Path:
     return base / rel
 
 
-def _plan_project_files(root: Path, assets: Path, facts: dict,
-                        values: Dict[str, str]) -> List[Tuple[Path, Path, Optional[str]]]:
-    """The stack's `project_files` ({project-rel path: assets-rel path}) whose target is missing, rendered."""
+def _specified_elsewhere(target: Path, endpoint: object) -> Optional[Path]:
+    """Another contract beside `target` (any `*.md` but the folder's README index) that names `endpoint` in code."""
+    if not isinstance(endpoint, str) or not endpoint or not target.parent.is_dir():
+        return None
+    needle = f"`{endpoint}`"
+    for other in sorted(target.parent.glob("*.md")):
+        if other == target or other.name.lower() == "readme.md" or not other.is_file():
+            continue
+        if needle in other.read_text(encoding="utf-8", errors="ignore"):
+            return other
+    return None
+
+
+def _plan_project_files(root: Path, assets: Path, facts: dict, values: Dict[str, str],
+                        kept: Optional[List[str]] = None) -> List[Tuple[Path, Path, Optional[str]]]:
+    """The stack's `project_files` ({project-rel path: assets-rel path}) whose target is missing, rendered. A target
+    that `project_file_endpoints` says specifies an endpoint is skipped when another contract in its folder already
+    does; `kept` gains a line saying so."""
     wanted = facts.get("project_files")
     if wanted is None:
         return []
     if not isinstance(wanted, dict):
         raise ScaffoldError("stack.json `project_files` must map project paths to asset paths")
+    endpoints = facts.get("project_file_endpoints") or {}
+    if not isinstance(endpoints, dict):
+        raise ScaffoldError("stack.json `project_file_endpoints` must map project paths to endpoints")
     planned = []
     for target_rel, source_rel in sorted(wanted.items()):
         target = _inside(root, render(target_rel, values) if isinstance(target_rel, str) else target_rel,
@@ -548,6 +566,13 @@ def _plan_project_files(root: Path, assets: Path, facts: dict,
         if not source.is_file():
             raise ScaffoldError(f"stack.json `project_files`: asset {source_rel} not found")
         if target.exists():
+            continue
+        endpoint = endpoints.get(target_rel)
+        theirs = _specified_elsewhere(target, endpoint)
+        if theirs is not None:
+            if kept is not None:
+                kept.append(f"KEPT {theirs.relative_to(root).as_posix()}: it specifies `{endpoint}`, so "
+                            f"{target.relative_to(root).as_posix()} was not written")
             continue
         try:
             text = source.read_text(encoding="utf-8")
@@ -677,7 +702,8 @@ BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
 def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str],
                   report: Optional[List[str]] = None) -> List[Path]:
     """Scaffold a component. `values` are the project's plus any inputs (`--value`); `report`, when given, gains a
-    `WROTE <path> (was missing)` line per project file written."""
+    `WROTE <path> (was missing)` line per project file written, after a `KEPT <path>: …` line per project file
+    skipped because the project's own contract already specifies its endpoint."""
     root, assets = Path(root), Path(assets)
     validate_component_name(root, component)
     facts = stack_facts(assets)
@@ -706,7 +732,8 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     clashes = [t for _, t, _ in planned if t.exists()]
     if clashes:
         raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
-    project_files = _plan_project_files(root, assets, facts, values)  # written only where missing: never a clash
+    kept: List[str] = []
+    project_files = _plan_project_files(root, assets, facts, values, kept)  # only where missing: never a clash
     record = _stack_record(facts, values)
 
     edits: Dict[Path, str] = {}
@@ -722,6 +749,7 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     written = _write_planned(planned)
     extra = _write_planned(project_files)
     if report is not None:
+        report.extend(kept)
         report.extend(f"WROTE {target.relative_to(root).as_posix()} (was missing)" for target in extra)
     for target, text in edits.items():
         target.write_text(text, encoding="utf-8")

@@ -206,7 +206,7 @@ iOS app, in `<folder>` (default `app`; `/keel-ios:scaffold` asks for the bundle 
 | `<folder>/scripts/check-layers` | Keel (one block over the whole file; refreshed by `keel upgrade`) |
 | `<folder>/CLAUDE.md` | Keel block `ios` + project-owned notes |
 | `.claude/rules/<folder>/ios.md` | Keel block `ios-rules`: loads on `<folder>/**` and lists the `keel-ios` skills to load |
-| `docs/contracts/ping.md`, `docs/contracts/fixtures/home-ping-response-ok.json` (the stack's `project_files`) | Project, written only where missing |
+| `docs/contracts/ping.md`, `docs/contracts/fixtures/home-ping-response-ok.json` (the stack's `project_files`) | Project, written only where missing; `ping.md` is skipped (a `KEPT` line says so) when another contract in `docs/contracts/` already specifies `` `GET /v1/ping` `` |
 
 All stacks also add:
 

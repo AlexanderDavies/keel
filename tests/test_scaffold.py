@@ -811,7 +811,8 @@ def app_assets(where: Path) -> Path:
             "block_files": ["scripts/check-layers"], "bundle_id": "{{bundle_id}}",
             "project_files": {"docs/contracts/ping.md": "contracts/ping.md",
                               "docs/contracts/fixtures/home-ping-response-ok.json":
-                                  "contracts/fixtures/home-ping-response-ok.json"}}),
+                                  "contracts/fixtures/home-ping-response-ok.json"},
+            "project_file_endpoints": {"docs/contracts/ping.md": "GET /v1/ping"}}),
         "skeleton/project.yml": "name: {{AppName}}\nbundleIdPrefix: {{bundle_id}}\n",
         "skeleton/scripts/check-layers": "#!/usr/bin/env python3\n# keel:begin layers\n# {{bundle_id}}\n# keel:end layers\n",
         "contracts/ping.md": "# GET /v1/ping ({{app_name}})\n",
@@ -847,6 +848,7 @@ class AppComponentTests(TempDirTest):
         self.assertEqual(record["calls"], {"spring-boot": "keel-ios:wire-server"})
         self.assertEqual(record["role"], "app")
         self.assertNotIn("project_files", record)
+        self.assertNotIn("project_file_endpoints", record)
         self.assertNotIn("bundle_id", {k for k in sc.load_values(root) if k != "stacks"})
 
     def test_bad_bundle_id_writes_nothing(self):
@@ -909,6 +911,30 @@ class AppComponentTests(TempDirTest):
         sc.add_component(root, "app2", "keel-ios@keel", self.assets,
                          dict(sc.load_values(root), bundle_id=self.BUNDLE + "2"))
         self.assertEqual(mine.read_text(), "# GET /v1/ping (orders)\n")
+
+    def test_project_contract_for_the_endpoint_is_kept(self):
+        """A4: a project whose own contract already specifies `GET /v1/ping` gets no second one."""
+        root = self.project()
+        contracts = root / "docs/contracts"
+        contracts.mkdir(parents=True, exist_ok=True)
+        (contracts / "README.md").write_text("| `ping.md` | `GET /v1/ping` |\n")  # an index is not a contract
+        theirs = contracts / "slice0-ping.md"
+        theirs.write_text("# Ping\n\n`GET /v1/ping` · auth: none\n")
+        written, report = self.add(root, bundle_id=self.BUNDLE)
+        self.assertFalse((contracts / "ping.md").exists())
+        self.assertEqual(theirs.read_text(), "# Ping\n\n`GET /v1/ping` · auth: none\n")
+        self.assertEqual(report, [
+            "KEPT docs/contracts/slice0-ping.md: it specifies `GET /v1/ping`, so docs/contracts/ping.md was not written",
+            "WROTE docs/contracts/fixtures/home-ping-response-ok.json (was missing)"])
+
+    def test_readme_alone_does_not_count_as_the_contract(self):
+        root = self.project()
+        contracts = root / "docs/contracts"
+        contracts.mkdir(parents=True, exist_ok=True)
+        (contracts / "README.md").write_text("| `ping.md` | `GET /v1/ping` |\n")
+        (contracts / "orders.md").write_text("`GET /v1/orders` · auth: required\n")
+        self.add(root, bundle_id=self.BUNDLE)
+        self.assertEqual((contracts / "ping.md").read_text(), "# GET /v1/ping (orders)\n")
 
     def test_project_files_must_stay_inside(self):
         root = self.project()
