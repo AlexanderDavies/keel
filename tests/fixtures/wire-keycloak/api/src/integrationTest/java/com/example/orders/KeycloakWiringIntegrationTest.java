@@ -140,6 +140,24 @@ class KeycloakWiringIntegrationTest {
   }
 
   @Test
+  @Order(2)
+  void protectedResourceMetadata_isPublicNamesTheRealmAndClaimsNoCertificateBinding() {
+    // RFC 9728's page, which Spring publishes for a resource server: open by the standard, and it
+    // must not claim certificate-bound tokens (Keycloak issues plain bearer tokens here).
+    client(port)
+        .get()
+        .uri("/.well-known/oauth-protected-resource")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.tls_client_certificate_bound_access_tokens")
+        .isEqualTo(false)
+        .jsonPath("$.authorization_servers")
+        .isEqualTo(List.of(ISSUER));
+  }
+
+  @Test
   @Order(3)
   void tokenForAnotherAudience_returns401() {
     // The user holds the role, but wiring-other lacks the server's scope and has no full scope.

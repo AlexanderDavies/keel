@@ -28,7 +28,6 @@ its literals: `api` (in `api-api`, `api-user`, `api-other`), `orders` (the realm
 ## 1. Build (`build.gradle`)
 
 In `dependencies` (versions from the Boot BOM; the Keycloak module is built for the same Testcontainers):
-
 ```groovy
     // Sign-in (keel-spring-boot:wire-keycloak): tokens from ../iam checked locally on every request.
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
@@ -50,19 +49,18 @@ in the static block, so none relies on another). A nested `@RestController` it `
 /v1/wiring-probe` with `jwt.getSubject()` under `@PreAuthorize("hasRole('<server>-user')")`. One method each:
 
 - a user with only the default roles (they carry `<server>-user`, as after a sign-up) → 200 with the caller's `sub`;
-  no token → 401 envelope `UNAUTHORIZED`, `WWW-Authenticate: Bearer`;
+  no token → 401 envelope `UNAUTHORIZED`, `WWW-Authenticate: Bearer`; `/.well-known/oauth-protected-resource` with no
+  token → 200, `authorization_servers` the issuer, `tls_client_certificate_bound_access_tokens` false;
 - a client without the `<server>-api` scope (`fullScopeAllowed: false`: `roles` can't add the audience), a flipped
   signature character, or a token fetched via `127.0.0.1` (valid signature, the wrong `iss`) → 401;
 - a client with `"access.token.lifespan"` `2`: 200 at once, then 401 once expired;
 - a user without the default roles, holding only a test-only role `<server>-other` (mapped into the `<server>-api`
   scope: Keycloak adds a server's audience only for a user with one of its roles) → 403 envelope `FORBIDDEN`;
-- a new realm key (`components().add`: `"rsa-generated"`, `"org.keycloak.keys.KeyProvider"`, priority `500`) → a
-  token with the new `kid` gets 200 (at once, or once the 30 s rate-limit window opens);
-- ten tokens with forged `kid`s → each 401, never 503;
-- Keycloak stopped (`KEYCLOAK.stop()`), a token signed with a cached key → 200;
+- a new realm key (`components().add`: `"rsa-generated"`, `"org.keycloak.keys.KeyProvider"`, priority `500`) → its
+  `kid` gets 200 (at once, or once the 30 s rate-limit window opens); ten forged `kid`s → each 401, never 503;
+- Keycloak stopped (`KEYCLOAK.stop()`): a token signed with a cached key → 200, main readiness `UP`;
 - a fresh context (`SpringApplicationBuilder(<AppName>Application.class)`, `--server.port=0`, the stopped URIs) starts;
-  4 probe requests (past the rate limit) → each 503, `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; its readiness 200;
-- `/actuator/health/readiness` of the main context → `UP` with Keycloak stopped.
+  4 probe requests (past the rate limit) → each 503, `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; its readiness 200.
 
 Every wait is a 250 ms poll bounded at `Duration.ofSeconds(30)`, failing with `Missing after 30 s: ` and what was
 missing; each `HttpClient` has 30 s connect and request timeouts. Run `./gradlew integrationTest` in `<server>`:
@@ -84,7 +82,6 @@ was running: `setup` gives `dev-cli` the new scope.
 ## 4. `application.yml`
 
 Under `spring:` (after `threads:`), and `app.security` at the end. Nothing joins the readiness group.
-
 ```yaml
   # Sign-in (../iam, keel-keycloak): tokens are checked locally against the realm's published keys.
   # Both URLs are set, so the app makes no discovery call at startup and starts with Keycloak down.
@@ -105,7 +102,9 @@ app:
 `<pkg>/common/config/SecurityConfig.java` (`@EnableMethodSecurity`, `app.security` bound to a record):
 
 - One `SecurityFilterChain`: `/v1/ping`, `/actuator/health` and `/actuator/health/**` `permitAll()`,
-  `anyRequest().authenticated()`; CSRF off and sessions `STATELESS` (bearer tokens only).
+  `anyRequest().authenticated()`; CSRF off and sessions `STATELESS` (bearer tokens only). Spring also serves
+  `/.well-known/oauth-protected-resource` open (RFC 9728): `protectedResourceMetadata` sets `authorizationServer`
+  (the issuer) and `tlsClientCertificateBoundAccessTokens(false)` (its default claims certificate-bound tokens).
 - Its own decoder (Boot's drops keys 5 min into an outage, refetches every unknown `kid`), nothing fetched at start:
   `NimbusJwtDecoder.withJwkSource(JWKSourceBuilder.create(url, keys).cache(300_000, 5_000).rateLimited(30_000)
   .outageTolerant(RealmKeys.OUTAGE_TOLERANCE_MS).build())`, refresh-ahead by default. `RealmKeys.java` (a bean,
@@ -113,9 +112,9 @@ app:
   `usable()` while the last fetch whose body parses as a `JWKSet` (not just any 200) is within `OUTAGE_TOLERANCE_MS =
   3_600_000`. Validators (Boot's own no longer apply): `JwtValidators.createDefaultWithIssuer(issuer)`,
   `JwtTimestampValidator(clockSkew)`, `aud` ∋ audience.
-- Roles: `resource_access.<server>-api.roles` → `ROLE_<role>`, principal `sub`; no other client's roles.
-- 401 and 403 write the envelope after `BearerTokenAuthenticationEntryPoint` / `BearerTokenAccessDeniedHandler` set
-  the status and `WWW-Authenticate`; the message never says which check failed.
+- Roles: `resource_access.<server>-api.roles` → `ROLE_<role>`, principal `sub`; no other client's roles. 401 and 403
+  write the envelope after `BearerTokenAuthenticationEntryPoint` / `BearerTokenAccessDeniedHandler` set the status and
+  `WWW-Authenticate`; the message never says which check failed.
 - A failure handler on `BearerTokenAuthenticationFilter`, set through `oauth2ResourceServer(o ->
   o.withObjectPostProcessor(...))`: an `AuthenticationServiceException` (keys could not be fetched) → 503,
   `Retry-After: 30`, `DEPENDENCY_UNAVAILABLE`; only while keys are `usable()` does one whose cause chain holds Nimbus'
@@ -127,17 +126,18 @@ catch-all turns a `@PreAuthorize` denial into a 500. Green: the wiring test pass
 ## 6. Existing tests stay green
 
 Every HTTP integration test gets `@DynamicPropertySource` → `TestTokens.register(registry, TestTokens.shared())` (in
-`IntegrationTestBase.java` if there is one) and a token on each protected call. In the scaffold that is
-`PingIntegrationTest.java`'s unknown route: `.headers(h -> h.setBearerAuth(TestTokens.tokenFor("dev-user")))`.
+`IntegrationTestBase.java` if any) and a token on each protected call: in the scaffold, `PingIntegrationTest.java`'s
+unknown route, `.headers(h -> h.setBearerAuth(TestTokens.tokenFor("dev-user")))`.
 
 ## 7. Check, notes and commit
 
 - `./gradlew check` in `<server>` → `BUILD SUCCESSFUL` (Java 25, Docker; `spotlessApply` if `spotlessCheck` fails).
 - Add to the `## Project notes` section of `<server>/CLAUDE.md` (outside the `keel:` markers), as the fixture: sign-in
   goes through `../<iam>`; the audience, role and authority names; the acting user is `jwt.getSubject()`, never an
-  email, username or request field; the local URL and its two variables; 503 when keys can't be had; `TestTokens`.
-- `keel-specs check` → OK. Commit as the caller says (`/keel-core:add-component`: `feat: wire <server> to <iam>`).
-- A second server repeats this under its own name (client, scope, role, audience); each rejects the other's tokens.
+  email, username or request field; the local URL and its two variables; 503 when keys can't be had; `TestTokens`;
+  the open addresses (ping, health, the metadata page). Where a spec lists what is open, add the metadata page there.
+- `keel-specs check` → OK. Commit as the caller says (`/keel-core:add-component`: `feat: wire <server> to <iam>`). A
+  second server repeats this under its own name (client, scope, role, audience); each rejects the other's tokens.
 
 ## Red flags
 
