@@ -57,12 +57,14 @@ enum AppStartup {
         )
     }
 
-    /// Builds every dependency once; a failure becomes `.failed`, logged.
+    /// Builds every dependency once; a failure becomes `.failed`, logged. `makeTransport` builds the plain transport that
+    /// API calls and the sign-in check go out on.
     static func start(
         loadConfig: () throws(AppConfig.LoadError) -> AppConfig,
         openDatabase: () throws -> AppDatabase,
         keyStorage: any KeyStorage,
-        scheme: String
+        scheme: String,
+        makeTransport: (AppConfig) -> any HTTPTransport = { URLSessionHTTPTransport(appVersion: $0.appVersion) }
     ) -> AppStartup {
         let log = Log.logger(category: "startup")
         let config: AppConfig
@@ -90,8 +92,11 @@ enum AppStartup {
         }
         let statusRepository = GRDBStatusRepository(database: database)
         let (sessionEnded, ended) = AsyncStream.makeStream(of: Void.self)
+        let transport = makeTransport(config)
         // Signing out wipes the session (AppAuthService) and then every Data package's user data (guide §6.6).
-        let auth = AppAuthService(issuer: issuer, clientID: clientID, redirectURL: redirect, keyStorage: keyStorage) {
+        let auth = AppAuthService(
+            issuer: issuer, clientID: clientID, redirectURL: redirect, keyStorage: keyStorage, transport: transport
+        ) {
             do {
                 try await statusRepository.wipeUserData()
             } catch {
@@ -99,7 +104,9 @@ enum AppStartup {
             }
             ended.yield()
         }
-        let transport = AuthorizedTransport(base: URLSessionHTTPTransport(appVersion: config.appVersion), tokens: auth)
+        // A call that needs no sign-in goes out on `transport`, never with a token, so an identity-server outage cannot
+        // hide it: Home's `GET /v1/ping` is one. A client whose calls need sign-in also takes
+        // `AuthorizedTransport(base: transport, tokens: auth)` for those calls only.
         return .ready(AppEnvironment(
             config: config,
             auth: auth,

@@ -111,5 +111,7 @@ Also:
   in the one Foundation package that wraps it.
 - **Tests:** behaviour on fakes, failure and offline paths covered, `// spec:<capability>/<scenario-slug>` tags
   matching the change's scenarios; snapshot references recorded on the pinned simulator and committed.
+- **Public calls:** a call that needs no sign-in goes out on the plain transport, never `AuthorizedTransport`; only
+  calls that need sign-in send the token. Sign-in checks the identity server answers before the hosted page opens.
 - **Sign-in redirect:** when the diff touches sign-in, the redirect is `<bundle_id>:/oauth2redirect` with the
   `stacks.<app folder>.bundle_id` recorded in `.keel/project.json`, and matches the realm client's redirect URI.

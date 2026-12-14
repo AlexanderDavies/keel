@@ -31,7 +31,8 @@ struct AuthorizedTransportTests {
         }
     }
 
-    static let request = URLRequest(url: URL(string: "http://localhost:8081/v1/ping")!)
+    /// A call that needs sign-in: one that needs none (`GET /v1/ping`) never goes out on this transport.
+    static let request = URLRequest(url: URL(string: "http://localhost:8081/v1/orders")!)
 
     func bearer(_ request: URLRequest) -> String? {
         request.value(forHTTPHeaderField: "Authorization")

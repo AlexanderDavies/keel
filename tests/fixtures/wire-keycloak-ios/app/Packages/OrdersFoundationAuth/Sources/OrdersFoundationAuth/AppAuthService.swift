@@ -1,6 +1,7 @@
 import AppAuth
 import Foundation
 import OrdersFoundationDiagnostics
+import OrdersFoundationNetwork
 import OrdersFoundationStorage
 import UIKit
 
@@ -11,15 +12,21 @@ public struct AppAuthService: AuthService, BearerTokenSource {
     private let session: SessionAuthService
 
     /// `issuer` is `OIDC_ISSUER` (`…/realms/<realm>`), `clientID` is `OIDC_CLIENT_ID`, `redirectURL` is
-    /// `<bundle id>:/oauth2redirect` (the realm client's only redirect URI).
+    /// `<bundle id>:/oauth2redirect` (the realm client's only redirect URI). `transport` sends the check that the
+    /// identity server answers before the hosted page opens (`CheckedIdentityProvider`); it carries no token.
     public init(
         issuer: URL,
         clientID: String,
         redirectURL: URL,
         keyStorage: any KeyStorage,
+        transport: any HTTPTransport,
         onSignOut: @escaping @Sendable () async -> Void
     ) {
-        let provider = AppAuthProvider(issuer: issuer, clientID: clientID, redirectURL: redirectURL)
+        let provider = CheckedIdentityProvider(
+            checking: AppAuthProvider(issuer: issuer, clientID: clientID, redirectURL: redirectURL),
+            issuer: issuer,
+            transport: transport
+        )
         session = SessionAuthService(provider: provider, store: KeychainTokenStore(storage: keyStorage), onSignOut: onSignOut)
     }
 

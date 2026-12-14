@@ -49,8 +49,12 @@ The files `keel-ios:wire-keycloak` writes or changes, for the app `app` (bundle 
   on Keycloak's hosted page, in an ephemeral browser session, redirect `com.example.orders.app:/oauth2redirect`. The
   app has no password field and no secret. Tokens live only in the Keychain (`KeychainTokenStore`);
   `AuthorizedTransport` sends the bearer token, refreshes once on a 401 and retries once, and a second 401 signs out.
+  Before the hosted page opens, `CheckedIdentityProvider` checks that Keycloak answers (its discovery document, 5 s):
+  if not, sign-in fails with the app's error instead of a browser error page that looks like a cancel when closed.
   Sign-out wipes the session and every Data package's user data (`wipeUserData()`) and revokes the refresh token.
   The user is the token's `sub`: the server reads it from the token, and the app never sends a user id.
+- Calls that need no sign-in go out on the plain transport, never `AuthorizedTransport`: `GET /v1/ping` carries no
+  token, so a Keycloak outage can't hide the server status on Home. A call that needs sign-in takes the authorized one.
 - Debug-Local: `OIDC_ISSUER` is `http://localhost:8180/realms/orders`, `OIDC_CLIENT_ID` is `app-ios`. The sign-in UI
   test (`OrdersAppUITests/SignInTests`, as `dev-user`) runs with `KEEL_IOS_SIGNIN_TESTS=1 ./scripts/coverage.sh`
   after `../dev.sh up` and `./gradlew bootRun` in `../api`.
@@ -131,12 +135,14 @@ enum AppStartup {
         )
     }
 
-    /// Builds every dependency once; a failure becomes `.failed`, logged.
+    /// Builds every dependency once; a failure becomes `.failed`, logged. `makeTransport` builds the plain transport that
+    /// API calls and the sign-in check go out on.
     static func start(
         loadConfig: () throws(AppConfig.LoadError) -> AppConfig,
         openDatabase: () throws -> AppDatabase,
         keyStorage: any KeyStorage,
-        scheme: String
+        scheme: String,
+        makeTransport: (AppConfig) -> any HTTPTransport = { URLSessionHTTPTransport(appVersion: $0.appVersion) }
     ) -> AppStartup {
         let log = Log.logger(category: "startup")
         let config: AppConfig
@@ -164,8 +170,11 @@ enum AppStartup {
         }
         let statusRepository = GRDBStatusRepository(database: database)
         let (sessionEnded, ended) = AsyncStream.makeStream(of: Void.self)
+        let transport = makeTransport(config)
         // Signing out wipes the session (AppAuthService) and then every Data package's user data (guide §6.6).
-        let auth = AppAuthService(issuer: issuer, clientID: clientID, redirectURL: redirect, keyStorage: keyStorage) {
+        let auth = AppAuthService(
+            issuer: issuer, clientID: clientID, redirectURL: redirect, keyStorage: keyStorage, transport: transport
+        ) {
             do {
                 try await statusRepository.wipeUserData()
             } catch {
@@ -173,7 +182,9 @@ enum AppStartup {
             }
             ended.yield()
         }
-        let transport = AuthorizedTransport(base: URLSessionHTTPTransport(appVersion: config.appVersion), tokens: auth)
+        // A call that needs no sign-in goes out on `transport`, never with a token, so an identity-server outage cannot
+        // hide it: Home's `GET /v1/ping` is one. A client whose calls need sign-in also takes
+        // `AuthorizedTransport(base: transport, tokens: auth)` for those calls only.
         return .ready(AppEnvironment(
             config: config,
             auth: auth,
@@ -578,9 +589,10 @@ final class HomeUITests: XCTestCase {
 ```swift
 import XCTest
 
-/// Sign-in end to end: Keycloak's hosted page as the local test user `dev-user`, then Home loads from the server with
-/// the user's token. Needs `../dev.sh up` and the server running (`./gradlew bootRun` in ../api); `scripts/coverage.sh`
-/// runs it only with KEEL_IOS_SIGNIN_TESTS=1. The page opens in an ephemeral session, so every run sees the form.
+/// Sign-in end to end: Keycloak's hosted page as the local test user `dev-user`, then Home loads the server's status
+/// (sent without a token: `GET /v1/ping` needs no sign-in). Needs `../dev.sh up` and the server running
+/// (`./gradlew bootRun` in ../api); `scripts/coverage.sh` runs it only with KEEL_IOS_SIGNIN_TESTS=1. The page opens in
+/// an ephemeral session, so every run sees the form.
 final class SignInTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -610,7 +622,7 @@ final class SignInTests: XCTestCase {
         password.typeText("dev-local-only")
         app.webViews.buttons["Sign In"].tap()
 
-        // Home's status comes from the server, sent with the token: "The server is up", not the error state.
+        // Home's status comes from the server: "The server is up", not the error state.
         let status = app.descendants(matching: .any)["home.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(status.label.hasPrefix("The server is up"), status.label)
@@ -656,9 +668,16 @@ struct AppEnvironmentTests {
         appVersion: "1"
     )
 
-    func start(_ config: AppConfig = Self.config, scheme: String = "com.example.orders.app") -> AppStartup {
-        AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: InMemoryKeyStorage(),
-                         scheme: scheme)
+    static let pingOK = FakeHTTPTransport.Reply.json(#"{"data": {"status": "ok"}, "errors": null, "traceId": "t-1"}"#)
+
+    func start(
+        _ config: AppConfig = Self.config,
+        scheme: String = "com.example.orders.app",
+        keyStorage: InMemoryKeyStorage = InMemoryKeyStorage(),
+        transport: FakeHTTPTransport = FakeHTTPTransport()
+    ) -> AppStartup {
+        AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: keyStorage,
+                         scheme: scheme, makeTransport: { _ in transport })
     }
 
     func ready(_ startup: AppStartup) throws -> AppEnvironment {
@@ -746,13 +765,56 @@ struct AppEnvironmentTests {
         #expect(start(scheme: "").failure == .config(.missing(key: "PRODUCT_BUNDLE_IDENTIFIER")))
     }
 
-    @Test func signedOut_homeClient_sendsNothingAndIsUnauthorized() async throws {
-        let environment = try ready(start())
+    /// `GET /v1/ping` needs no sign-in: it goes out on the plain transport, never with a token.
+    @Test func signedIn_ping_goesOutWithoutAToken() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "access-1", expiresAt: .distantFuture, refreshToken: "refresh-1")
+        )
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(keyStorage: keyStorage, transport: transport))
+
+        #expect(await environment.auth.isSignedIn)
+        #expect(try await environment.homeClient.ping().isOK)
+
+        #expect(transport.requests.map(\.url?.lastPathComponent) == ["ping"])
+        #expect(transport.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func signedOut_ping_stillAnswers() async throws {
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(transport: transport))
 
         #expect(await !environment.auth.isSignedIn)
-        await #expect(throws: APIError.unauthorized) {
-            try await environment.homeClient.ping()
-        }
+        #expect(try await environment.homeClient.ping().isOK)
+        #expect(transport.requests.count == 1)
+    }
+
+    /// The identity server unreachable with an expired access token: no token can be had; Home's status still loads.
+    @Test func identityServerDown_ping_stillAnswers() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "expired", expiresAt: .distantPast, refreshToken: "refresh-1")
+        )
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(keyStorage: keyStorage, transport: transport))
+
+        #expect(try await environment.homeClient.ping().isOK)
+
+        #expect(transport.requests.map(\.url?.lastPathComponent) == ["ping"])
+        #expect(transport.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(await environment.auth.isSignedIn)
+    }
+
+    /// The composition root puts the check in front of AppAuth: nothing answers, so no hosted page opens.
+    @Test func identityServerDown_signIn_asksTheIssuerAndFails() async throws {
+        let transport = FakeHTTPTransport([.failure(URLError(.cannotConnectToHost))])
+        let environment = try ready(start(transport: transport))
+
+        await #expect(throws: URLError(.cannotConnectToHost)) { try await environment.auth.signIn() }
+
+        #expect(transport.requests.map(\.url?.absoluteString)
+                == ["http://localhost:8180/realms/orders/.well-known/openid-configuration"])
     }
 
     @Test func signOut_wipesUserDataAndEndsTheSession() async throws {
@@ -824,6 +886,8 @@ struct LifecycleCoordinatorTests {
 ```swift
 import Foundation
 import OrdersFoundationAuth
+import OrdersFoundationNetwork
+import OrdersFoundationStorage
 import Testing
 @testable import Orders
 
@@ -879,6 +943,27 @@ struct SignInViewModelTests {
         await model.signIn()
 
         #expect(model.state == .signedIn)
+    }
+
+    /// The identity server down: the app's error, not a cancel, and the hosted page never opens; a retry signs in.
+    @Test func identityServerDown_signIn_showsTheErrorWithoutThePageAndCanRetry() async throws {
+        let tokens = SessionTokens(accessToken: "access", expiresAt: .distantFuture, refreshToken: "refresh")
+        let hostedPage = FakeIdentityProvider(authorize: [.success(tokens)])
+        let checked = CheckedIdentityProvider(
+            checking: hostedPage,
+            issuer: try #require(URL(string: "http://localhost:8180/realms/orders")),
+            transport: FakeHTTPTransport([.failure(URLError(.cannotConnectToHost)), .json("{}")])
+        )
+        let store = KeychainTokenStore(storage: InMemoryKeyStorage())
+        let model = SignInViewModel(auth: SessionAuthService(provider: checked, store: store) {})
+
+        await model.signIn()
+        #expect(model.state == .failed(message: "signin.error"))
+        #expect(hostedPage.authorizeCount == 0)
+        await model.signIn()
+
+        #expect(model.state == .signedIn)
+        #expect(hostedPage.authorizeCount == 1)
     }
 
     @Test func signOut_endsTheSession() async {
@@ -958,6 +1043,7 @@ let package = Package(
 import AppAuth
 import Foundation
 import OrdersFoundationDiagnostics
+import OrdersFoundationNetwork
 import OrdersFoundationStorage
 import UIKit
 
@@ -968,15 +1054,21 @@ public struct AppAuthService: AuthService, BearerTokenSource {
     private let session: SessionAuthService
 
     /// `issuer` is `OIDC_ISSUER` (`…/realms/<realm>`), `clientID` is `OIDC_CLIENT_ID`, `redirectURL` is
-    /// `<bundle id>:/oauth2redirect` (the realm client's only redirect URI).
+    /// `<bundle id>:/oauth2redirect` (the realm client's only redirect URI). `transport` sends the check that the
+    /// identity server answers before the hosted page opens (`CheckedIdentityProvider`); it carries no token.
     public init(
         issuer: URL,
         clientID: String,
         redirectURL: URL,
         keyStorage: any KeyStorage,
+        transport: any HTTPTransport,
         onSignOut: @escaping @Sendable () async -> Void
     ) {
-        let provider = AppAuthProvider(issuer: issuer, clientID: clientID, redirectURL: redirectURL)
+        let provider = CheckedIdentityProvider(
+            checking: AppAuthProvider(issuer: issuer, clientID: clientID, redirectURL: redirectURL),
+            issuer: issuer,
+            transport: transport
+        )
         session = SessionAuthService(provider: provider, store: KeychainTokenStore(storage: keyStorage), onSignOut: onSignOut)
     }
 
@@ -1187,6 +1279,68 @@ extension URLRequest {
 }
 ```
 
+## `app/Packages/OrdersFoundationAuth/Sources/OrdersFoundationAuth/CheckedIdentityProvider.swift`
+
+```swift
+import Foundation
+import OrdersFoundationDiagnostics
+import OrdersFoundationNetwork
+
+/// An `IdentityProvider` that asks the identity server for its discovery document before `provider` opens the hosted
+/// page. Without the check an unreachable server shows a browser error inside the page, and closing that page looks
+/// like the user cancelled. Refreshing and revoking go straight to `provider`.
+public struct CheckedIdentityProvider: IdentityProvider {
+    private let provider: any IdentityProvider
+    private let issuer: URL
+    private let transport: any HTTPTransport
+    private let log = Log.logger(category: "auth")
+
+    /// `transport` is the plain one: the check carries no token.
+    public init(checking provider: any IdentityProvider, issuer: URL, transport: any HTTPTransport) {
+        self.provider = provider
+        self.issuer = issuer
+        self.transport = transport
+    }
+
+    /// Throws a `URLError`, without opening the page, when the server gives no answer in 5 seconds or anything but a 2xx.
+    public func authorize() async throws -> SessionTokens {
+        try await checkServerAnswers()
+        return try await provider.authorize()
+    }
+
+    public func refresh(refreshToken: String) async throws -> SessionTokens {
+        try await provider.refresh(refreshToken: refreshToken)
+    }
+
+    public func revoke(refreshToken: String) {
+        provider.revoke(refreshToken: refreshToken)
+    }
+
+    private func checkServerAnswers() async throws {
+        // Never a cached answer: that would say nothing about the server now.
+        let request = URLRequest(
+            url: issuer.appending(path: ".well-known/openid-configuration"),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 5
+        )
+        let status: Int
+        do {
+            status = try await transport.send(request).1.statusCode
+        } catch {
+            let reason = APIError(error)
+            if reason == .cancelled { throw AuthError.cancelled }
+            log.error("identity server unreachable: \(String(describing: reason), privacy: .public)")
+            throw error
+        }
+        guard !Task.isCancelled else { throw AuthError.cancelled }
+        guard (200..<300).contains(status) else {
+            log.error("identity server answered \(status, privacy: .public)")
+            throw URLError(.badServerResponse)
+        }
+    }
+}
+```
+
 ## `app/Packages/OrdersFoundationAuth/Sources/OrdersFoundationAuth/FakeIdentityProvider.swift`
 
 ```swift
@@ -1200,6 +1354,7 @@ public final class FakeIdentityProvider: IdentityProvider {
     private struct State {
         var authorize: [Result<SessionTokens, any Error>]
         var refresh: [Result<SessionTokens, any Error>]
+        var authorizeCount = 0
         var refreshes: [String] = []
         var revoked: [String] = []
     }
@@ -1216,6 +1371,11 @@ public final class FakeIdentityProvider: IdentityProvider {
     ) {
         state = OSAllocatedUnfairLock(uncheckedState: State(authorize: authorize, refresh: refresh))
         self.holdRefresh = holdRefresh
+    }
+
+    /// How many times the hosted page was asked for.
+    public var authorizeCount: Int {
+        state.withLock { $0.authorizeCount }
     }
 
     /// The refresh tokens sent, in order.
@@ -1241,7 +1401,10 @@ public final class FakeIdentityProvider: IdentityProvider {
     }
 
     public func authorize() async throws -> SessionTokens {
-        try state.withLockUnchecked { Self.next(&$0.authorize) }.get()
+        try state.withLockUnchecked { state in
+            state.authorizeCount += 1
+            return Self.next(&state.authorize)
+        }.get()
     }
 
     public func refresh(refreshToken: String) async throws -> SessionTokens {
@@ -1467,7 +1630,8 @@ struct AuthorizedTransportTests {
         }
     }
 
-    static let request = URLRequest(url: URL(string: "http://localhost:8081/v1/ping")!)
+    /// A call that needs sign-in: one that needs none (`GET /v1/ping`) never goes out on this transport.
+    static let request = URLRequest(url: URL(string: "http://localhost:8081/v1/orders")!)
 
     func bearer(_ request: URLRequest) -> String? {
         request.value(forHTTPHeaderField: "Authorization")
@@ -1544,6 +1708,107 @@ struct AuthorizedTransportTests {
 
         #expect(authorized.value(forHTTPHeaderField: "Authorization") == "Bearer abc")
         #expect(authorized.value(forHTTPHeaderField: "X-App-Version") == "1.0")
+    }
+}
+```
+
+## `app/Packages/OrdersFoundationAuth/Tests/OrdersFoundationAuthTests/CheckedIdentityProviderTests.swift`
+
+```swift
+import Foundation
+import OrdersFoundationNetwork
+import Testing
+@testable import OrdersFoundationAuth
+
+struct CheckedIdentityProviderTests {
+    static let tokens = SessionTokens(
+        accessToken: "access", expiresAt: Date(timeIntervalSince1970: 1_000), refreshToken: "refresh"
+    )
+
+    func make(_ provider: FakeIdentityProvider, _ transport: FakeHTTPTransport) throws -> CheckedIdentityProvider {
+        CheckedIdentityProvider(
+            checking: provider,
+            issuer: try #require(URL(string: "http://localhost:8180/realms/orders")),
+            transport: transport
+        )
+    }
+
+    @Test func serverAnswers_authorize_opensThePageAndReturnsItsTokens() async throws {
+        let provider = FakeIdentityProvider(authorize: [.success(Self.tokens)])
+        let transport = FakeHTTPTransport([.json("{}")])
+
+        let tokens = try await make(provider, transport).authorize()
+
+        #expect(tokens == Self.tokens)
+        #expect(provider.authorizeCount == 1)
+        #expect(transport.requests.count == 1)
+        let request = try #require(transport.requests.first)
+        #expect(request.url?.absoluteString == "http://localhost:8180/realms/orders/.well-known/openid-configuration")
+        #expect(request.httpMethod == "GET")
+        #expect(request.timeoutInterval == 5)
+        #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
+    }
+
+    @Test(arguments: [URLError.Code.cannotConnectToHost, .timedOut, .notConnectedToInternet])
+    func noAnswer_authorize_failsWithoutOpeningThePage(_ code: URLError.Code) async throws {
+        let provider = FakeIdentityProvider(authorize: [.success(Self.tokens)])
+        let checked = try make(provider, FakeHTTPTransport([.failure(URLError(code))]))
+
+        await #expect(throws: URLError(code)) { try await checked.authorize() }
+
+        #expect(provider.authorizeCount == 0)
+    }
+
+    @Test(arguments: [302, 404, 503])
+    func notA2xx_authorize_failsWithoutOpeningThePage(_ status: Int) async throws {
+        let provider = FakeIdentityProvider(authorize: [.success(Self.tokens)])
+        let checked = try make(provider, FakeHTTPTransport([.json("{}", status: status)]))
+
+        await #expect(throws: URLError(.badServerResponse)) { try await checked.authorize() }
+
+        #expect(provider.authorizeCount == 0)
+    }
+
+    @Test func checkCancelled_authorize_isACancel() async throws {
+        let provider = FakeIdentityProvider(authorize: [.success(Self.tokens)])
+        let checked = try make(provider, FakeHTTPTransport([.failure(URLError(.cancelled))]))
+
+        await #expect(throws: AuthError.cancelled) { try await checked.authorize() }
+
+        #expect(provider.authorizeCount == 0)
+    }
+
+    @Test func taskCancelledAsTheServerAnswers_authorize_isACancel() async throws {
+        let provider = FakeIdentityProvider(authorize: [.success(Self.tokens)])
+        let checked = try make(provider, FakeHTTPTransport([.json("{}")]))
+
+        let signIn = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await checked.authorize()
+        }
+
+        await #expect(throws: AuthError.cancelled) { try await signIn.value }
+        #expect(provider.authorizeCount == 0)
+    }
+
+    @Test func pageClosed_authorize_isStillACancel() async throws {
+        let provider = FakeIdentityProvider(authorize: [.failure(AuthError.cancelled)])
+        let checked = try make(provider, FakeHTTPTransport([.json("{}")]))
+
+        await #expect(throws: AuthError.cancelled) { try await checked.authorize() }
+    }
+
+    @Test func refreshAndRevoke_makeNoCheck() async throws {
+        let provider = FakeIdentityProvider(refresh: [.success(Self.tokens)])
+        let transport = FakeHTTPTransport()
+        let checked = try make(provider, transport)
+
+        #expect(try await checked.refresh(refreshToken: "old") == Self.tokens)
+        checked.revoke(refreshToken: "refresh")
+
+        #expect(provider.refreshes == ["old"])
+        #expect(provider.revoked == ["refresh"])
+        #expect(transport.requests.isEmpty)
     }
 }
 ```
@@ -1787,4 +2052,73 @@ struct FailingKeyStorage: KeyStorage {
         throw Failure()
     }
 }
+```
+
+## A later Data client with calls that need sign-in
+
+Not part of the wiring: the skeleton's only call, `GET /v1/ping`, needs no sign-in, so the wired composition root gives
+`URLSessionHomeClient` the plain transport. When a Data client later gains a call that needs sign-in (here Home adds
+`GET /v1/me`), the client takes both transports and picks one per call; a call that needs no sign-in never goes out on
+the authorized one, so an identity-server outage cannot hide it. The private `get` is the old `ping()` body with the
+transport passed in.
+
+```swift
+public struct URLSessionHomeClient: HomeClient {
+    private let baseURL: URL
+    private let plainTransport: any HTTPTransport
+    private let authorizedTransport: any HTTPTransport
+    private let clock: any OrdersFoundationUtilities.Clock
+    private let retry: RetryPolicy
+    private let log = Log.logger(category: "home.client")
+
+    /// `plainTransport` sends no token; `authorizedTransport` sends the signed-in user's.
+    public init(
+        baseURL: URL,
+        plainTransport: any HTTPTransport,
+        authorizedTransport: any HTTPTransport,
+        clock: any OrdersFoundationUtilities.Clock,
+        retry: RetryPolicy = RetryPolicy()
+    ) { ... }
+
+    public func ping() async throws(APIError) -> ServerStatus {
+        let (response, traceId) = try await get(
+            "v1/ping", as: PingResponse.self, over: plainTransport, failureLabel: "ping failed"
+        )
+        return StatusMapper.status(from: response, traceId: traceId, checkedAt: clock.now())
+    }
+
+    public func username() async throws(APIError) -> String {
+        try await get(
+            "v1/me", as: MeResponse.self, over: authorizedTransport, failureLabel: "username failed"
+        ).value.username
+    }
+}
+```
+
+In `AppEnvironment.swift`:
+
+```swift
+            homeClient: URLSessionHomeClient(
+                baseURL: config.apiBaseURL,
+                plainTransport: transport,
+                authorizedTransport: AuthorizedTransport(base: transport, tokens: auth),
+                clock: SystemClock()
+            ),
+```
+
+And the client's test, with a `client(plain:authorized:)` helper whose transports default to `FakeHTTPTransport()`
+(no replies, so a call on the wrong one fails):
+
+```swift
+    @Test func bothCalls_eachUseTheirOwnTransport() async throws {
+        let plain = FakeHTTPTransport([.json(Self.okBody)])
+        let authorized = FakeHTTPTransport([.json(Self.meBody)])
+        let client = try client(plain: plain, authorized: authorized)
+
+        _ = try await client.ping()
+        _ = try await client.username()
+
+        #expect(plain.requests.map { $0.url?.path() } == ["/v1/ping"])
+        #expect(authorized.requests.map { $0.url?.path() } == ["/v1/me"])
+    }
 ```
