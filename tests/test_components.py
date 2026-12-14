@@ -894,3 +894,17 @@ class NoAppTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddComponentSkillTests(unittest.TestCase):
+    SKILL = Path(__file__).resolve().parents[1] / "plugins/keel-core/skills/add-component/SKILL.md"
+
+    def test_out_of_date_blocks_are_upgraded_before_scaffolding(self):
+        """A3: a project made before 0.1.2 failed `./dev.sh up` after adding `iam` until `/keel-core:upgrade`."""
+        text = self.SKILL.read_text()
+        check = text.index("Keel blocks out of date")
+        self.assertLess(check, text.index("/<stack>:scaffold <folder>"))
+        step = text[check - 400:check + 600]
+        self.assertIn("`keel state`", step)
+        self.assertIn("/keel-core:upgrade", step)
+        self.assertIn("AskUserQuestion", step)
