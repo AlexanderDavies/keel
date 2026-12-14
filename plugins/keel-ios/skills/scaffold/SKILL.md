@@ -21,7 +21,10 @@ that is taken). Call it `<folder>` below.
    `keel add-component "<folder>" --plugin keel-ios@keel --assets "${CLAUDE_PLUGIN_ROOT}/assets/component" --value bundle_id=<bundle id>`
    It records the bundle id as `stacks.<folder>.bundle_id` in `.keel/project.json` and writes the app, its CI job,
    its `dev.sh` entry, its row in `docs/specs/product.md` and the ping contract in `docs/contracts/`. An
-   `invalid bundle id` error means the id failed the rule in step 2: ask again.
+   `invalid bundle id` error means the id failed the rule in step 2: ask again. A line
+   ``KEPT <contract>: it specifies `GET /v1/ping`, so docs/contracts/ping.md was not written`` means the project
+   already has its own ping contract: the app follows that one, so in the app's sources change the
+   `docs/contracts/ping.md` references to `<contract>`, and tell the user in the report.
 4. Run the gate in the background and read the result: `(cd "<folder>" && ./scripts/coverage.sh)` → its last line is
    `coverage <n>% (gate 90%)…`, exit 0. It needs Xcode 26.6, XcodeGen 2.45.4, SwiftLint 0.63.3 and the simulator
    runtime named in `<folder>/.test-simulator`; when one is missing it prints how to install it (the app's
