@@ -515,7 +515,7 @@ class WireKeycloakSkillTest(unittest.TestCase):
         self.assertNotRegex(root, r"URLSessionHomeClient\([^)]*AuthorizedTransport")
         self.assertNotRegex(root, r"let transport = AuthorizedTransport")
         tests = (app / "OrdersTests" / "AppEnvironmentTests.swift").read_text()
-        for name in ("func signedIn_ping_goesOutWithoutAToken(", "func identityServerDown_ping_stillAnswers("):
+        for name in ("func signedIn_ping_goesOutWithoutAToken(", "func expiredSession_ping_answersWithoutAToken("):
             self.assertIn(name, tests)
         self.assertNotIn('v1/ping")', (app / self.AUTH / "Tests" / "OrdersFoundationAuthTests" /
                                      "AuthorizedTransportTests.swift").read_text())
@@ -526,6 +526,8 @@ class WireKeycloakSkillTest(unittest.TestCase):
         examples = (self.SKILL.parent / "references" / "examples.md").read_text()
         self.assertIn("## A later Data client with calls that need sign-in", examples)
         self.assertIn("over: authorizedTransport", examples)
+        for sample_only in ("/v1/me", "MeResponse", "username()"):  # the later-client example is generic
+            self.assertNotIn(sample_only, examples, sample_only)
         note = (app / "CLAUDE.md").read_text().split("## Project notes", 1)[1]
         self.assertIn("plain transport", note)
         for path in (IOS / "skills" / "auth-and-security" / "SKILL.md", IOS / "skills" / "api-and-errors" / "SKILL.md",

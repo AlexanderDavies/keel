@@ -141,8 +141,9 @@ struct AppEnvironmentTests {
         #expect(transport.requests.count == 1)
     }
 
-    /// The identity server unreachable with an expired access token: no token can be had; Home's status still loads.
-    @Test func identityServerDown_ping_stillAnswers() async throws {
+    /// Signed in with an expired access token, which only the identity server can renew: ping asks for no token, so no
+    /// refresh stands in its way (on `AuthorizedTransport` it would wait on one, and fail while that server is down).
+    @Test func expiredSession_ping_answersWithoutAToken() async throws {
         let keyStorage = InMemoryKeyStorage()
         try KeychainTokenStore(storage: keyStorage).save(
             SessionTokens(accessToken: "expired", expiresAt: .distantPast, refreshToken: "refresh-1")
