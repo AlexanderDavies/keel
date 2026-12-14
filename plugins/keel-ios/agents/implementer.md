@@ -39,6 +39,12 @@ Load these keel-ios skills with the Skill tool when the task touches them. If on
 
 Do not dispatch subagents; do the whole task yourself.
 
+## Shared machine
+
+Other sessions and builds run on this machine. Never stop or kill what you did not start: no `./gradlew --stop` (it
+stops every Gradle daemon of that version on the machine), no `pkill` or `killall`, no `docker stop` or `docker rm`
+of containers you did not start, no `xcrun simctl shutdown all` or `erase`. If something is stuck, report it.
+
 ## When to stop
 
 If the task is unclear, a pin fails, the architecture would have to bend, or you are unsure the approach is right,

@@ -45,6 +45,12 @@ When Docker is available, validate that worktree's `collector.yaml` in the pinne
 (`otelcol-contrib validate`, as the component's `README.md` shows); it needs no ports. Never start, stop or touch the
 project's own containers or volumes.
 
+## Shared machine
+
+Other sessions and builds run on this machine. Never stop or kill what you did not start: no `./gradlew --stop` (it
+stops every Gradle daemon of that version on the machine), no `pkill` or `killall`, no `docker stop` or `docker rm`
+of containers you did not start, no `xcrun simctl shutdown all` or `erase`. If something is stuck, report it.
+
 ## Do not dispatch subagents
 
 Do the whole review yourself. If the diff is too large for one pass, review it in passes and say so.

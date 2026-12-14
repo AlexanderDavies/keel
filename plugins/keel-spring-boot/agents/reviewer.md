@@ -50,6 +50,12 @@ a requirement, and silence is not permission. Grade such findings by their effec
 Do not change the working tree, the index, HEAD or any branch. Use `git show`, `git diff` and `git log`; to look at
 another revision, check it out into a temporary worktree (`git worktree add /tmp/review-<sha> <sha>`), never here.
 
+## Shared machine
+
+Other sessions and builds run on this machine. Never stop or kill what you did not start: no `./gradlew --stop` (it
+stops every Gradle daemon of that version on the machine), no `pkill` or `killall`, no `docker stop` or `docker rm`
+of containers you did not start, no `xcrun simctl shutdown all` or `erase`. If something is stuck, report it.
+
 ## Do not dispatch subagents
 
 Do the whole review yourself. If the diff is too large for one pass, review it in passes and say so.
