@@ -503,6 +503,62 @@ class WireKeycloakSkillTest(unittest.TestCase):
             self.assertIn(needle, note)
         self.assertNotIn("keel:", note)
 
+    def test_public_calls_go_out_without_a_token(self):
+        """A1: a call that needs no sign-in (Home's ping) goes out on the plain transport, so an identity-server outage
+        cannot hide it; the skill teaches the rule for every later Data client."""
+        app = self.FIXTURE / "app"
+        root = (app / "Orders" / "AppEnvironment.swift").read_text()
+        self.assertIn("makeTransport: (AppConfig) -> any HTTPTransport = { URLSessionHTTPTransport(appVersion: "
+                      "$0.appVersion) }", root)
+        self.assertIn("URLSessionHomeClient(baseURL: config.apiBaseURL, transport: transport, clock: SystemClock())",
+                      root)
+        self.assertNotRegex(root, r"URLSessionHomeClient\([^)]*AuthorizedTransport")
+        self.assertNotRegex(root, r"let transport = AuthorizedTransport")
+        tests = (app / "OrdersTests" / "AppEnvironmentTests.swift").read_text()
+        for name in ("func signedIn_ping_goesOutWithoutAToken(", "func identityServerDown_ping_stillAnswers("):
+            self.assertIn(name, tests)
+        self.assertNotIn('v1/ping")', (app / self.AUTH / "Tests" / "OrdersFoundationAuthTests" /
+                                     "AuthorizedTransportTests.swift").read_text())
+        text = self.SKILL.read_text()
+        for needle in ("plain transport", "never takes `AuthorizedTransport`", "plainTransport", "authorizedTransport"):
+            self.assertIn(needle, text, needle)
+        self.assertNotIn("every `*Client` gets `AuthorizedTransport", text)
+        examples = (self.SKILL.parent / "references" / "examples.md").read_text()
+        self.assertIn("## A later Data client with calls that need sign-in", examples)
+        self.assertIn("over: authorizedTransport", examples)
+        note = (app / "CLAUDE.md").read_text().split("## Project notes", 1)[1]
+        self.assertIn("plain transport", note)
+        for path in (IOS / "skills" / "auth-and-security" / "SKILL.md", IOS / "skills" / "api-and-errors" / "SKILL.md",
+                     IOS / "agents" / "reviewer.md"):
+            self.assertIn("needs no sign-in", path.read_text(), path)
+
+    def test_sign_in_checks_the_identity_server_first(self):
+        """A2: with the identity server down, sign-in fails with the app's error (not a cancel) without opening the
+        hosted page, and can be retried."""
+        sources = self.FIXTURE / "app" / self.AUTH / "Sources" / "OrdersFoundationAuth"
+        checked = (sources / "CheckedIdentityProvider.swift").read_text()
+        for needle in ("public struct CheckedIdentityProvider: IdentityProvider",
+                       'issuer.appending(path: ".well-known/openid-configuration")', "timeoutInterval: 5",
+                       "cachePolicy: .reloadIgnoringLocalCacheData", "throw URLError(.badServerResponse)"):
+            self.assertIn(needle, checked)
+        appauth = (sources / "AppAuthService.swift").read_text()
+        self.assertIn("transport: any HTTPTransport,", appauth)
+        self.assertIn("let provider = CheckedIdentityProvider(", appauth)
+        self.assertIn("public var authorizeCount: Int", (sources / "FakeIdentityProvider.swift").read_text())
+        tests = self.FIXTURE / "app" / self.AUTH / "Tests" / "OrdersFoundationAuthTests"
+        checked_tests = (tests / "CheckedIdentityProviderTests.swift").read_text()
+        for name in ("noAnswer_authorize_failsWithoutOpeningThePage", "notA2xx_authorize_failsWithoutOpeningThePage",
+                     "checkCancelled_authorize_isACancel", "refreshAndRevoke_makeNoCheck"):
+            self.assertIn(name, checked_tests)
+        app_tests = self.FIXTURE / "app" / "OrdersTests"
+        self.assertIn("func identityServerDown_signIn_asksTheIssuerAndFails(",
+                      (app_tests / "AppEnvironmentTests.swift").read_text())
+        self.assertIn("func identityServerDown_signIn_showsTheErrorWithoutThePageAndCanRetry(",
+                      (app_tests / "SignInViewModelTests.swift").read_text())
+        text = self.SKILL.read_text()
+        for needle in ("CheckedIdentityProvider", ".well-known/openid-configuration", "5 s", "AuthError.cancelled"):
+            self.assertIn(needle, text, needle)
+
     def test_examples_carry_the_fixture(self):
         examples = (self.SKILL.parent / "references" / "examples.md").read_text()
         files = [self.FIXTURE / "iam" / "realm-additions.json"] + [p for p in (self.FIXTURE / "app").rglob("*")

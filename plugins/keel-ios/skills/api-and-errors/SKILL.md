@@ -79,7 +79,9 @@ breaks on new fields; one-transport-only flows.
 > (never shown or logged as a failure), `server`, `decoding` — with `isTransient` and `traceId`. `RetryPolicy`
 > retries idempotent methods only (3 attempts, backoff + jitter from 250 ms, `Retry-After` up to 30 s);
 > `URLRequest.prepared(appVersion:)` sets `X-App-Version` and the 15 s timeout. Contracts and fixtures live in
-> the project's `docs/contracts/` (project `CLAUDE.md` §7).
+> the project's `docs/contracts/` (project `CLAUDE.md` §7). Only a call that needs sign-in attaches the bearer
+> (`AuthorizedTransport`); one that needs no sign-in goes out on the plain transport, so an identity-server outage
+> cannot hide it (`keel-ios:wire-keycloak`).
 
 ## 14. Error handling
 

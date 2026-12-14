@@ -8,6 +8,7 @@ public final class FakeIdentityProvider: IdentityProvider {
     private struct State {
         var authorize: [Result<SessionTokens, any Error>]
         var refresh: [Result<SessionTokens, any Error>]
+        var authorizeCount = 0
         var refreshes: [String] = []
         var revoked: [String] = []
     }
@@ -24,6 +25,11 @@ public final class FakeIdentityProvider: IdentityProvider {
     ) {
         state = OSAllocatedUnfairLock(uncheckedState: State(authorize: authorize, refresh: refresh))
         self.holdRefresh = holdRefresh
+    }
+
+    /// How many times the hosted page was asked for.
+    public var authorizeCount: Int {
+        state.withLock { $0.authorizeCount }
     }
 
     /// The refresh tokens sent, in order.
@@ -49,7 +55,10 @@ public final class FakeIdentityProvider: IdentityProvider {
     }
 
     public func authorize() async throws -> SessionTokens {
-        try state.withLockUnchecked { Self.next(&$0.authorize) }.get()
+        try state.withLockUnchecked { state in
+            state.authorizeCount += 1
+            return Self.next(&state.authorize)
+        }.get()
     }
 
     public func refresh(refreshToken: String) async throws -> SessionTokens {

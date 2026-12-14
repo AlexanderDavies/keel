@@ -54,13 +54,15 @@ PKCE (S256) | `<server>-api`. The users file stays as it is: `dev-user` holds `<
 ## 3. Red: the tests
 
 Copy the fixture's tests: `Packages/<App>FoundationAuth/Tests/<App>FoundationAuthTests/` (`SessionAuthServiceTests`,
-`AuthorizedTransportTests`, `KeychainTokenStoreTests`), `<App>Tests/SignInViewModelTests.swift` and the wired
-`AppEnvironmentTests.swift`, `<App>AppUITests/SignInTests.swift` and the wired `HomeUITests.swift`. Together they
-prove: sign-in saves the session in the Keychain store and a relaunch reuses it; concurrent callers refresh once and
-the rotated refresh token is saved; a refused refresh ends the session, an offline one keeps it; a 401 refreshes once
-and retries once, a second 401 signs out, signed out nothing is sent (`APIError.unauthorized`); sign-out wipes the
-tokens, runs `wipeUserData()` and revokes the refresh token, and a refresh racing it is neither kept nor saved;
-closing the hosted page is not an error. Run `./scripts/coverage.sh`: it fails to compile. Keep the output.
+`AuthorizedTransportTests`, `KeychainTokenStoreTests`, `CheckedIdentityProviderTests`),
+`<App>Tests/SignInViewModelTests.swift` and the wired `AppEnvironmentTests.swift`, `<App>AppUITests/SignInTests.swift`
+and the wired `HomeUITests.swift`. Together they prove: sign-in saves the session in the Keychain store and a relaunch
+reuses it; concurrent callers refresh once and the rotated refresh token is saved; a refused refresh ends the session,
+an offline one keeps it; a 401 refreshes once and retries once, a second 401 signs out, signed out nothing is sent
+(`APIError.unauthorized`); sign-out wipes the tokens, runs `wipeUserData()` and revokes the refresh token, and a
+refresh racing it is neither kept nor saved; closing the hosted page is not an error; with the identity server down,
+sign-in fails with the app's error (not `AuthError.cancelled`) without opening the page and can be retried, and Home's
+ping still loads, sent with no token. Run `./scripts/coverage.sh`: it fails to compile. Keep the output.
 
 ## 4. Green: `<App>FoundationAuth`
 
@@ -76,7 +78,10 @@ Take from the fixture, unchanged but for the names:
   beside it.
 - `AuthorizedTransport.swift`: the `HTTPTransport` decorator that sends `Authorization: Bearer`, refreshes once on a
   401 and retries once, and signs out on a second 401.
-- `AppAuthService.swift`: the app's `AuthService`. AppAuth runs Authorization Code + PKCE S256 on the hosted page with
+- `CheckedIdentityProvider.swift`: GETs the issuer's `.well-known/openid-configuration` (plain transport, 5 s) before
+  the page opens; no answer or not a 2xx throws the app's retryable error, never `AuthError.cancelled`.
+- `AppAuthService.swift`: the app's `AuthService`; it takes the plain `transport` for that check. AppAuth runs
+  Authorization Code + PKCE S256 on the hosted page with
   `OIDExternalUserAgentIOS(presenting:prefersEphemeralSession: true)`: no cookie is shared or kept (so the next
   sign-in always shows the form, and the UI test is reliable) and iOS shows no "wants to use … to sign in" prompt.
   Refresh and RFC 7009 revocation go to Keycloak's `protocol/openid-connect/*` endpoints under the issuer. Build
@@ -103,7 +108,9 @@ password grant anywhere: the hosted page collects credentials.
   <bundle id>)` in `live`), fails on a missing `OIDC_ISSUER` or `OIDC_CLIENT_ID`, builds `AppAuthService` with the
   redirect `<bundle_id>:/oauth2redirect` and an `onSignOut` that calls `wipeUserData()` on every Data package's
   repository (Home's status in the skeleton; each new Data package adds its call here) and then yields
-  `sessionEnded`; every `*Client` gets `AuthorizedTransport(base: URLSessionHTTPTransport(...), tokens: auth)`.
+  `sessionEnded`; `start` takes `makeTransport`, the plain transport for the sign-in check and Home's ping. A public
+  endpoint never takes `AuthorizedTransport`; a later client with calls that need sign-in takes `plainTransport` and
+  `authorizedTransport` and picks one per call, tested (`references/examples.md`, last section).
 - `SignInViewModel.swift` and `SignInView.swift` live in the app target, beside the composition root: a Feature may
   reach no Foundation package, and the session is app-wide state, not a feature. `ViewModelFactory.signIn()`;
   `RootView` shows sign-in until there is a session, then Home with "Sign out" below it (a toolbar item would
@@ -123,7 +130,7 @@ UI test.
    `SignInTests` skipped. `AppAuth*` and `Keychain*` files are excluded from coverage; their logic is in tested types.
 2. The proof: `../dev.sh down && ../dev.sh up` (Keycloak imports the edited realm only on start), the server running
    (`cd ../<server> && ./gradlew bootRun`), then `KEEL_IOS_SIGNIN_TESTS=1 ./scripts/coverage.sh`: `SignInTests` signs
-   in as `dev-user` / `dev-local-only` on the hosted page and Home loads from the server with the token. Stop the
+   in as `dev-user` / `dev-local-only` on the hosted page and Home loads the server's status. Stop the
    server and `../dev.sh down` after.
 3. `keel-specs check` from the project root → OK.
 
@@ -136,6 +143,7 @@ Commit and checkpoint as the caller says (from `/keel-core:add-component`: `feat
 | "A native username and password form is nicer" | ROPC is refused (§9.1): the hosted page collects credentials |
 | "Give the client a secret, or full scope" | Public client, PKCE S256, `fullScopeAllowed: false`; the audience comes from `<server>-api` |
 | "`com.example.app:/callback` will do" | The redirect is exactly `<bundle_id>:/oauth2redirect`, from `stacks.<app>.bundle_id` |
+| "Send every call with the token" | A call that needs no sign-in never takes `AuthorizedTransport`: a Keycloak outage would hide it |
 | "Keep tokens in `UserDefaults` for now" | Keychain only (§16.1), through `KeychainTokenStore` |
 | "Sign-out just forgets the token" | It wipes the tokens and every Data package's user data, and revokes the refresh token |
 | "Put the sign-in screen in a Feature package" | Features reach no Foundation package; the session belongs to the app target |

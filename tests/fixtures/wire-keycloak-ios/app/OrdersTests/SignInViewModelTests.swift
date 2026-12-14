@@ -1,5 +1,7 @@
 import Foundation
 import OrdersFoundationAuth
+import OrdersFoundationNetwork
+import OrdersFoundationStorage
 import Testing
 @testable import Orders
 
@@ -55,6 +57,27 @@ struct SignInViewModelTests {
         await model.signIn()
 
         #expect(model.state == .signedIn)
+    }
+
+    /// The identity server down: the app's error, not a cancel, and the hosted page never opens; a retry signs in.
+    @Test func identityServerDown_signIn_showsTheErrorWithoutThePageAndCanRetry() async throws {
+        let tokens = SessionTokens(accessToken: "access", expiresAt: .distantFuture, refreshToken: "refresh")
+        let hostedPage = FakeIdentityProvider(authorize: [.success(tokens)])
+        let checked = CheckedIdentityProvider(
+            checking: hostedPage,
+            issuer: try #require(URL(string: "http://localhost:8180/realms/orders")),
+            transport: FakeHTTPTransport([.failure(URLError(.cannotConnectToHost)), .json("{}")])
+        )
+        let store = KeychainTokenStore(storage: InMemoryKeyStorage())
+        let model = SignInViewModel(auth: SessionAuthService(provider: checked, store: store) {})
+
+        await model.signIn()
+        #expect(model.state == .failed(message: "signin.error"))
+        #expect(hostedPage.authorizeCount == 0)
+        await model.signIn()
+
+        #expect(model.state == .signedIn)
+        #expect(hostedPage.authorizeCount == 1)
     }
 
     @Test func signOut_endsTheSession() async {

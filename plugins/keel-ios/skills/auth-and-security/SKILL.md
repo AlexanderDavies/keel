@@ -45,7 +45,9 @@ Tokens in `UserDefaults`/plists/view state; logging tokens or codes; blocking UI
 > whose `validToken(refresh:)` refreshes single-flight, and `FakeAuthService` for tests and previews. AppAuth, the
 > sign-in flow, the redirect `<bundle_id>:/oauth2redirect` and the `OIDC_ISSUER` / `OIDC_CLIENT_ID` settings arrive
 > when the app is wired to the identity server (`keel-ios:wire-keycloak`); until then those settings are empty and
-> `AppConfig` reads them as `nil`. Project-wide identity rules (the IdP owns identity, the user key is `sub`) are in
+> `AppConfig` reads them as `nil`. Once wired, a call that needs no sign-in goes out on the plain transport, never
+> `AuthorizedTransport`, so an identity-server outage cannot hide it; sign-in checks the identity server answers
+> before opening the hosted page. Project-wide identity rules (the IdP owns identity, the user key is `sub`) are in
 > the project `CLAUDE.md` §6.
 
 ## 16. Security

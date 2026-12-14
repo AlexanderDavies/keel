@@ -19,9 +19,16 @@ struct AppEnvironmentTests {
         appVersion: "1"
     )
 
-    func start(_ config: AppConfig = Self.config, scheme: String = "com.example.orders.app") -> AppStartup {
-        AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: InMemoryKeyStorage(),
-                         scheme: scheme)
+    static let pingOK = FakeHTTPTransport.Reply.json(#"{"data": {"status": "ok"}, "errors": null, "traceId": "t-1"}"#)
+
+    func start(
+        _ config: AppConfig = Self.config,
+        scheme: String = "com.example.orders.app",
+        keyStorage: InMemoryKeyStorage = InMemoryKeyStorage(),
+        transport: FakeHTTPTransport = FakeHTTPTransport()
+    ) -> AppStartup {
+        AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: keyStorage,
+                         scheme: scheme, makeTransport: { _ in transport })
     }
 
     func ready(_ startup: AppStartup) throws -> AppEnvironment {
@@ -109,13 +116,56 @@ struct AppEnvironmentTests {
         #expect(start(scheme: "").failure == .config(.missing(key: "PRODUCT_BUNDLE_IDENTIFIER")))
     }
 
-    @Test func signedOut_homeClient_sendsNothingAndIsUnauthorized() async throws {
-        let environment = try ready(start())
+    /// `GET /v1/ping` needs no sign-in: it goes out on the plain transport, never with a token.
+    @Test func signedIn_ping_goesOutWithoutAToken() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "access-1", expiresAt: .distantFuture, refreshToken: "refresh-1")
+        )
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(keyStorage: keyStorage, transport: transport))
+
+        #expect(await environment.auth.isSignedIn)
+        #expect(try await environment.homeClient.ping().isOK)
+
+        #expect(transport.requests.map(\.url?.lastPathComponent) == ["ping"])
+        #expect(transport.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func signedOut_ping_stillAnswers() async throws {
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(transport: transport))
 
         #expect(await !environment.auth.isSignedIn)
-        await #expect(throws: APIError.unauthorized) {
-            try await environment.homeClient.ping()
-        }
+        #expect(try await environment.homeClient.ping().isOK)
+        #expect(transport.requests.count == 1)
+    }
+
+    /// The identity server unreachable with an expired access token: no token can be had; Home's status still loads.
+    @Test func identityServerDown_ping_stillAnswers() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "expired", expiresAt: .distantPast, refreshToken: "refresh-1")
+        )
+        let transport = FakeHTTPTransport([Self.pingOK])
+        let environment = try ready(start(keyStorage: keyStorage, transport: transport))
+
+        #expect(try await environment.homeClient.ping().isOK)
+
+        #expect(transport.requests.map(\.url?.lastPathComponent) == ["ping"])
+        #expect(transport.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(await environment.auth.isSignedIn)
+    }
+
+    /// The composition root puts the check in front of AppAuth: nothing answers, so no hosted page opens.
+    @Test func identityServerDown_signIn_asksTheIssuerAndFails() async throws {
+        let transport = FakeHTTPTransport([.failure(URLError(.cannotConnectToHost))])
+        let environment = try ready(start(transport: transport))
+
+        await #expect(throws: URLError(.cannotConnectToHost)) { try await environment.auth.signIn() }
+
+        #expect(transport.requests.map(\.url?.absoluteString)
+                == ["http://localhost:8180/realms/orders/.well-known/openid-configuration"])
     }
 
     @Test func signOut_wipesUserDataAndEndsTheSession() async throws {
