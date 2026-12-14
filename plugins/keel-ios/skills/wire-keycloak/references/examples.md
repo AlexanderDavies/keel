@@ -790,8 +790,9 @@ struct AppEnvironmentTests {
         #expect(transport.requests.count == 1)
     }
 
-    /// The identity server unreachable with an expired access token: no token can be had; Home's status still loads.
-    @Test func identityServerDown_ping_stillAnswers() async throws {
+    /// Signed in with an expired access token, which only the identity server can renew: ping asks for no token, so no
+    /// refresh stands in its way (on `AuthorizedTransport` it would wait on one, and fail while that server is down).
+    @Test func expiredSession_ping_answersWithoutAToken() async throws {
         let keyStorage = InMemoryKeyStorage()
         try KeychainTokenStore(storage: keyStorage).save(
             SessionTokens(accessToken: "expired", expiresAt: .distantPast, refreshToken: "refresh-1")
@@ -2057,10 +2058,12 @@ struct FailingKeyStorage: KeyStorage {
 ## A later Data client with calls that need sign-in
 
 Not part of the wiring: the skeleton's only call, `GET /v1/ping`, needs no sign-in, so the wired composition root gives
-`URLSessionHomeClient` the plain transport. When a Data client later gains a call that needs sign-in (here Home adds
-`GET /v1/me`), the client takes both transports and picks one per call; a call that needs no sign-in never goes out on
-the authorized one, so an identity-server outage cannot hide it. The private `get` is the old `ping()` body with the
-transport passed in.
+`URLSessionHomeClient` the plain transport. When a Data client later gains a call that needs sign-in, say Home adds
+`GET /v1/orders`, the method goes on the client's protocol (`HomeClient`), with its wire type (`OrdersResponse`) and a
+contract fixture in `docs/contracts/fixtures/`, as for ping. The concrete client then takes both transports and picks
+one per call; a call that needs no sign-in never goes out on the authorized one, so an identity-server outage cannot
+hide it. `get` is the old `ping()` body (retried GET, envelope decode, failure logged) with the transport and the log
+label passed in.
 
 ```swift
 public struct URLSessionHomeClient: HomeClient {
@@ -2078,7 +2081,13 @@ public struct URLSessionHomeClient: HomeClient {
         authorizedTransport: any HTTPTransport,
         clock: any OrdersFoundationUtilities.Clock,
         retry: RetryPolicy = RetryPolicy()
-    ) { ... }
+    ) {
+        self.baseURL = baseURL
+        self.plainTransport = plainTransport
+        self.authorizedTransport = authorizedTransport
+        self.clock = clock
+        self.retry = retry
+    }
 
     public func ping() async throws(APIError) -> ServerStatus {
         let (response, traceId) = try await get(
@@ -2087,10 +2096,32 @@ public struct URLSessionHomeClient: HomeClient {
         return StatusMapper.status(from: response, traceId: traceId, checkedAt: clock.now())
     }
 
-    public func username() async throws(APIError) -> String {
-        try await get(
-            "v1/me", as: MeResponse.self, over: authorizedTransport, failureLabel: "username failed"
-        ).value.username
+    public func orders() async throws(APIError) -> OrdersResponse {
+        try await get("v1/orders", as: OrdersResponse.self, over: authorizedTransport, failureLabel: "orders failed").value
+    }
+
+    /// A retried GET decoded from the envelope. A failure other than a cancel is logged as `failureLabel` with the
+    /// error and the server's `traceId`.
+    private func get<T: Decodable & Sendable>(
+        _ path: String,
+        as type: T.Type,
+        over transport: any HTTPTransport,
+        failureLabel: StaticString
+    ) async throws(APIError) -> (value: T, traceId: String?) {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = "GET"
+        do {
+            return try await retry.run(method: "GET") { () async throws(APIError) in
+                try await transport.fetchTraced(request, as: type)
+            }
+        } catch {
+            if error != .cancelled {
+                let reason = String(describing: error)
+                let traceId = error.traceId ?? "-"
+                log.error("\(failureLabel, privacy: .public): \(reason, privacy: .public) traceId=\(traceId, privacy: .public)")
+            }
+            throw error
+        }
     }
 }
 ```
@@ -2106,19 +2137,21 @@ In `AppEnvironment.swift`:
             ),
 ```
 
-And the client's test, with a `client(plain:authorized:)` helper whose transports default to `FakeHTTPTransport()`
-(no replies, so a call on the wrong one fails):
+And in `URLSessionHomeClientTests`: the `client` helper takes `plain:` and `authorized:` transports, each defaulting to
+`FakeHTTPTransport()` (no replies, so a call sent on the wrong one fails), and each existing test passes its transport
+as `plain:` (ping) or `authorized:` (orders). `okBody` is the file's ping body; `ordersBody` is the orders fixture's
+JSON, a `static let` beside it:
 
 ```swift
     @Test func bothCalls_eachUseTheirOwnTransport() async throws {
         let plain = FakeHTTPTransport([.json(Self.okBody)])
-        let authorized = FakeHTTPTransport([.json(Self.meBody)])
+        let authorized = FakeHTTPTransport([.json(Self.ordersBody)])
         let client = try client(plain: plain, authorized: authorized)
 
         _ = try await client.ping()
-        _ = try await client.username()
+        _ = try await client.orders()
 
         #expect(plain.requests.map { $0.url?.path() } == ["/v1/ping"])
-        #expect(authorized.requests.map { $0.url?.path() } == ["/v1/me"])
+        #expect(authorized.requests.map { $0.url?.path() } == ["/v1/orders"])
     }
 ```
