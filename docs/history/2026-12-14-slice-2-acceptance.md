@@ -35,15 +35,17 @@ Claude cost for the session: $33.45, plus a $0.24 loading probe.
 
 ## Findings
 
-Real defects in what Keel generates:
+Fixed after the run, test-first (`d0fdb15`):
 
 - **A1 — wire-keycloak sends public calls with the token.** After `keel-ios:wire-keycloak`, Home's
-  `GET /v1/ping` goes out on the authorized transport, so a Keycloak outage (refresh fails) hides the server status.
-  The sample's reviewers caught it; the fix there (`7e918ab`) gives `HomeClient` a plain and an authorized transport
-  and sends only `/v1/me` with the token. Keel should do the same in wire-keycloak and its references.
-- **A2 — sign-in with Keycloak down looks like a cancel.** The hosted page shows a browser error; closing it reads as
-  `AuthError.cancelled`. The sample now checks the discovery document (5 s) before opening the page
-  (`CheckedIdentityProvider`, `7e918ab`). Keel's `AppAuthService` template should carry that check.
+  `GET /v1/ping` went out on the authorized transport, so a Keycloak outage (refresh fails) hid the server status.
+  The sample's reviewers caught it (fixed there in `7e918ab`). Now the wired composition root sends ping on the plain
+  transport, and the skill, its examples, `auth-and-security`, `api-and-errors` and the reviewer teach that a call
+  that needs no sign-in never takes `AuthorizedTransport`; a later client with calls that need sign-in takes both
+  transports and picks one per call.
+- **A2 — sign-in with Keycloak down looks like a cancel.** The hosted page showed a browser error; closing it read as
+  `AuthError.cancelled`. Now `CheckedIdentityProvider` asks for the issuer's discovery document (5 s, plain
+  transport) before opening the page; with no answer, sign-in shows the app's error and can be retried.
 
 Smaller:
 
