@@ -47,20 +47,30 @@ Fixed after the run, test-first (`d0fdb15`):
   `AuthError.cancelled`. Now `CheckedIdentityProvider` asks for the issuer's discovery document (5 s, plain
   transport) before opening the page; with no answer, sign-in shows the app's error and can be retried.
 
-Smaller:
+Smaller, fixed on 2026-12-15 (A6 and A7 as the user chose):
 
 - **A3 — `./dev.sh up` failed after adding `iam` in a project made before 0.1.2** (`iam/.env` missing) until
   `/keel-core:upgrade`. Claude named the cause and the fix. add-component could suggest the upgrade before
-  scaffolding when `keel state` reports Keel blocks out of date.
+  scaffolding when `keel state` reports Keel blocks out of date. **Fixed:** add-component's new step 0 runs
+  `keel state` and, when Keel blocks are out of date, asks **Upgrade first (Recommended)** / **Add without upgrading**.
 - **A4 — `project_files` added `docs/contracts/ping.md` beside the project's own `slice0-ping.md`.** Claude removed the
   duplicate and pointed the app's tests at the project's contract. The scaffold should skip its ping contract when one
-  for `GET /v1/ping` exists, or say so.
+  for `GET /v1/ping` exists, or say so. **Fixed:** a stack's `project_file_endpoints` names the endpoint a project
+  file specifies; `keel add-component` skips it when another contract in that folder (not its `README.md`) names the
+  endpoint, and prints `KEPT <contract>: …`. The iOS scaffold then points the app's references at that contract.
 - **A5 — a reviewer ran `./gradlew --stop`,** which stops every Gradle daemon on the machine. The stack agents should
-  not stop daemons.
+  not stop daemons. **Fixed:** every Keel agent has a "Shared machine" section: never stop or kill what it did not
+  start (`./gradlew --stop`, `pkill`, other containers, `xcrun simctl shutdown all`); report it instead.
 - **A6 — Spring publishes `/.well-known/oauth-protected-resource`** without a token, and it claims certificate-bound
   tokens. Not covered by the platform spec; check what `keel-spring-boot:wire-keycloak` should configure.
+  **Fixed:** the page stays open (RFC 9728) and now names the realm as its authorization server and claims no
+  certificate binding (`protectedResourceMetadata`); the wiring test asserts both, and the skill has the project list
+  it with ping and health as the open addresses.
 - **A7 — the realm's 30-minute SSO idle limit is short for a phone app.** Kept for now; a mobile client may want a
-  longer client session or offline tokens.
+  longer client session or offline tokens. **Fixed:** `keel-ios:wire-keycloak` asks **Sign in again after 30 minutes
+  idle** (the default) or **Stay signed in** (offline access, 30 days idle, revoked at sign-out), with the realm and app
+  changes in `references/session-length.md`. That realm shape was checked against Keycloak 26.8.2 with the app's
+  flow: refresh token `typ` `Offline`, 2592000 s idle, versus `Refresh`, 1800 s, without the scope.
 
 By design, noted: the live sign-in test is the only proof of the token path and neither the gate nor CI runs it
 (ruling R7); the sample's username-in-token mapper is a product exception the slice's spec records.
