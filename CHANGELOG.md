@@ -16,6 +16,9 @@ Slice 2: the iOS app. New plugin keel-ios.
   Those install lines are proven only by the first CI run of a real project.
 - Wiring: `add-component` asks an app which server it calls, then, only once a server is recorded, whether to sign in
   with `iam` (AppAuth with PKCE and the app's own public client in the realm).
+- `wire-keycloak`: calls that need no sign-in (Home's `GET /v1/ping`) go out without a token, and sign-in checks that
+  the identity server answers (its discovery document, 5 s) before opening the hosted page; with it down, sign-in shows
+  the app's error and can be retried instead of looking cancelled.
 - Two eval cases (`layering`, `offline-write`) have had one attempt each; their 3-attempt runs are owed to the release
   eval run (see `docs/history/2026-12-08-slice-2-ios-eval-baseline.md`).
 

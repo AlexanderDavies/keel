@@ -278,6 +278,9 @@ in `wiring` or `shared` changes shape.
 - Built: Staging and Release stop at launch with a configuration error until their hosts are set.
 - Built: the evals (`docs/history/2026-12-08-slice-2-ios-eval-baseline.md`): the 3-attempt runs of `layering` and
   `offline-write` are owed to the release eval run.
+- Built (after the acceptance run, A1 and A2): `wire-keycloak` keeps calls that need no sign-in, Home's ping among them,
+  on the plain transport, and sign-in checks the identity server's discovery document (5 s) before opening the hosted
+  page, so a Keycloak outage neither hides the server status nor reads as a cancelled sign-in.
 
 ## Spike first
 
