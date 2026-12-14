@@ -121,6 +121,15 @@ public class SecurityConfig {
             oauth2 ->
                 oauth2
                     .jwt(jwt -> jwt.jwtAuthenticationConverter(roles(audience(properties))))
+                    // RFC 9728's /.well-known/oauth-protected-resource, which Spring serves open:
+                    // name the realm, and claim plain bearer tokens (its default says
+                    // certificate-bound, which Keycloak does not issue here).
+                    .protectedResourceMetadata(
+                        metadata ->
+                            metadata.protectedResourceMetadataCustomizer(
+                                m ->
+                                    m.authorizationServer(properties.getJwt().getIssuerUri())
+                                        .tlsClientCertificateBoundAccessTokens(false)))
                     .authenticationEntryPoint(unauthorized)
                     .accessDeniedHandler(forbidden)
                     .withObjectPostProcessor(

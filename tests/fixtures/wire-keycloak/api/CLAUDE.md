@@ -49,8 +49,9 @@ Java 25 is required; Docker is required once a component adds Testcontainers.
 
 <!-- Project-owned: anything specific to this server (bounded contexts, downstreams, environments). -->
 
-- Sign-in goes through `../iam` (the project's Keycloak, realm `orders`). Every endpoint except `/v1/ping` and
-  `/actuator/health/**` needs a token whose `aud` contains `api-api`; this server's roles are
+- Sign-in goes through `../iam` (the project's Keycloak, realm `orders`). Every endpoint except `/v1/ping`,
+  `/actuator/health/**` and `/.well-known/oauth-protected-resource` (RFC 9728's public page: the realm, plain bearer
+  tokens) needs a token whose `aud` contains `api-api`; this server's roles are
   `resource_access.api-api.roles` (`api-user`, which every user holds through `default-roles-orders`), as
   `ROLE_api-user` (`@PreAuthorize("hasRole('api-user')")`). The
   acting user is `jwt.getSubject()`, never an email, a username or a field of the request. Locally Keycloak is
