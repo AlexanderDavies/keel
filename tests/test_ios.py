@@ -466,6 +466,38 @@ class WireKeycloakSkillTest(unittest.TestCase):
         self.assertIn(scope, client["defaultClientScopes"])
         self.assertLessEqual(set(client["defaultClientScopes"] + client["optionalClientScopes"]), scopes)
 
+    def test_session_length_is_asked_and_offline_access_passes_the_check(self):
+        """A7: the realm's 30-minute idle limit is short for a phone; the skill asks, and the offline option is sound."""
+        text = self.SKILL.read_text()
+        self.assertIn("references/session-length.md", text)
+        ref = (self.SKILL.parent / "references" / "session-length.md").read_text()
+        for needle in ("AskUserQuestion", "**Sign in again after 30 minutes idle**", "**Stay signed in**",
+                       '"optionalClientScopes": ["offline_access"]', 'scopes: [OIDScopeOpenID, "offline_access"]',
+                       "`ssoSessionIdleTimeout`", "30 days", "headless", "## Project notes"):
+            self.assertIn(needle, ref)
+        scope, mapping = [json.loads(b) for b in re.findall(r"```json\n(.*?)```", ref, re.S)]
+        self.assertEqual(scope["name"], "offline_access")
+        self.assertEqual(mapping, {"clientScope": "offline_access", "roles": ["offline_access"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sc.new_project(root, dict(VALUES), CORE_ASSETS)
+            sc.add_component(root, "iam", "keel-keycloak@keel", self.IAM_ASSETS, dict(VALUES))
+            realm_path = root / "iam" / "realm" / "orders-realm.json"
+            realm = json.loads(realm_path.read_text())
+            merge_server_realm_additions(realm, json.loads(
+                (self.SERVER_FIXTURE / "iam" / "realm-additions.json").read_text()))
+            [client] = json.loads((self.FIXTURE / "iam" / "realm-additions.json").read_text())["clients"]
+            client["optionalClientScopes"] = ["offline_access"]
+            realm["clients"].append(client)
+            realm["clientScopes"].append(scope)
+            realm.setdefault("scopeMappings", []).append(mapping)
+            self.assertIn("offline_access", {r["name"] for r in realm["roles"]["realm"]})
+            realm_path.write_text(json.dumps(realm, indent=2) + "\n")
+            check = subprocess.run([sys.executable, "lib/realm-check.py", "realm", "orders"], cwd=root / "iam",
+                                   capture_output=True, text=True)
+            self.assertEqual((check.returncode, check.stdout.strip()), (0, "realm ok: 2 clients"),
+                             check.stdout + check.stderr)
+
     def test_wire_keycloak_ios_matches_fixture(self):
         text = self.SKILL.read_text()
         self.assertLessEqual(len(text.splitlines()), 150)

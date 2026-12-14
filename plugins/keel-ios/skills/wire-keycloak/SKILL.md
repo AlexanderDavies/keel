@@ -49,7 +49,8 @@ Then, in `../<iam>`: `python3 lib/realm-check.py realm <app_name>` → `realm ok
 and check the redirect is exactly `<bundle_id>:/oauth2redirect` and the default scopes hold `<server>-api` (the check
 does not know either). Add a row to `../<iam>/CLAUDE.md`'s Clients table: `<app>-ios` | app | Authorization Code +
 PKCE (S256) | `<server>-api`. The users file stays as it is: `dev-user` holds `<server>-user` through
-`default-roles-<app_name>`.
+`default-roles-<app_name>`. Then ask how long a sign-in lasts (30 minutes idle, or stay signed in with offline
+access): `references/session-length.md` has the question and, for staying signed in, the realm and app changes.
 
 ## 3. Red: the tests
 
@@ -73,9 +74,8 @@ Take from the fixture, unchanged but for the names:
   passes (Foundation may depend on Foundation).
 - `KeychainTokenStore.swift`: `SessionTokens` (access token, expiry, refresh token) as one Keychain item through
   `KeyStorage`; never `UserDefaults`, a plist or view state.
-- `SessionAuthService.swift`: the `IdentityProvider` seam and the session actor: `TokenCache` refreshes
-  single-flight; sign-out clears the cache and the store, runs `onSignOut`, then revokes. `FakeIdentityProvider.swift`
-  beside it.
+- `SessionAuthService.swift`: the `IdentityProvider` seam and the session actor (`TokenCache` refreshes single-flight;
+  sign-out clears the cache and the store, runs `onSignOut`, then revokes); `FakeIdentityProvider.swift` beside it.
 - `AuthorizedTransport.swift`: the `HTTPTransport` decorator that sends `Authorization: Bearer`, refreshes once on a
   401 and retries once, and signs out on a second 401.
 - `CheckedIdentityProvider.swift`: GETs the issuer's `.well-known/openid-configuration` (plain transport, 5 s) before
