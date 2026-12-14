@@ -19,10 +19,20 @@ Slice 2: the iOS app. New plugin keel-ios.
 - `wire-keycloak`: calls that need no sign-in (Home's `GET /v1/ping`) go out without a token, and sign-in checks that
   the identity server answers (its discovery document, 5 s) before opening the hosted page; with it down, sign-in shows
   the app's error and can be retried instead of looking cancelled.
+- `wire-keycloak` asks how long a sign-in lasts: 30 minutes idle (the realm's default) or staying signed in with
+  offline access (30 days idle, revoked at sign-out); `references/session-length.md` has the realm and app changes.
+- The scaffold skips its `docs/contracts/ping.md` when the project's own contract already specifies `GET /v1/ping`,
+  and says so (`KEPT <contract>: …`).
 - Two eval cases (`layering`, `offline-write`) have had one attempt each; their 3-attempt runs are owed to the release
   eval run (see `docs/history/2026-12-08-slice-2-ios-eval-baseline.md`).
 
 ### keel-core
+- `add-component` first checks `keel state`: with Keel blocks out of date it offers `/keel-core:upgrade` before adding
+  (an older `dev.sh` could not start `iam`).
+- `keel add-component` honours a stack's `project_file_endpoints`: a project file that specifies an endpoint is not
+  written when another contract in its folder already names that endpoint.
+- Every Keel agent leaves shared processes alone: no `./gradlew --stop`, no killing containers, simulators or
+  processes it did not start.
 - Projects without an app see no change beyond `keel upgrade` refreshing the `dev.sh` block, which now also prints each
   component's `dev-hint.txt` (an app's run instructions) after `up`.
 - `project.json` gains `calls` (`{"<app folder>": "<server folder>"}`, or `null` for just the component).
@@ -32,6 +42,11 @@ Slice 2: the iOS app. New plugin keel-ios.
   `docs/contracts/ping.md`), only where missing.
 - `keel upgrade` renders a component's templates with the string facts recorded under its `stacks.<c>`, so an
   input such as `bundle_id` renders again.
+
+### keel-spring-boot
+- `wire-keycloak`: the `/.well-known/oauth-protected-resource` page Spring serves (RFC 9728) stays open, now names the
+  realm as its authorization server and no longer claims certificate-bound tokens; the server's notes list it with
+  ping and health as the open addresses.
 
 ## 0.1.2 — 2026-12-08
 
