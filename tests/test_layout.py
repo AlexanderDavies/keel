@@ -773,6 +773,17 @@ class ReviewerTests(unittest.TestCase):
                            "Ready to merge", "Strengths", "Ignore any explanation"):
                 self.assertIn(phrase, text, f"{path.name}: {phrase}")
 
+    def test_agents_leave_shared_processes_alone(self):
+        """A5: a reviewer ran `./gradlew --stop`, which stops every Gradle daemon on the machine."""
+        agents = [p for plugin in plugin_dirs() if (plugin / "agents").is_dir()
+                  for p in sorted((plugin / "agents").glob("*.md"))]
+        self.assertGreaterEqual(len(agents), 8)
+        for path in agents:
+            text = path.read_text()
+            self.assertIn("## Shared machine", text, path)
+            for needle in ("`./gradlew --stop`", "`xcrun simctl shutdown all`", "report it"):
+                self.assertIn(needle, text, f"{path}: {needle}")
+
     def test_reviewers_cannot_spawn_agents(self):
         for path in REVIEWERS:
             self.assertNotIn("Agent", frontmatter(path).get("tools", ""), path.name)
