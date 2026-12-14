@@ -19,6 +19,11 @@ isn't in the table, say it isn't available yet rather than improvising a layout.
 
 A project can hold several components of one stack (two databases, two servers), each in its own folder.
 
+0. Run `keel state`. If it reports `Keel blocks out of date`, the project's Keel files are older than this Keel and a
+   new component may not run with them (an older `dev.sh` cannot start `iam`). Ask with `AskUserQuestion`:
+   **Upgrade first (Recommended)**: load `keel-core:upgrade`, follow it (`/keel-core:upgrade`) and come back here once it is committed; or
+   **Add without upgrading**, and if they choose that, say in the report that `./dev.sh up` may fail until
+   `/keel-core:upgrade`.
 1. Confirm the component is in `docs/specs/product.md` (add it there first if not — product design owns that).
 2. Run `keel enable-plugin <plugin id>`. This writes it into `.claude/settings.json`.
 3. Ask the user to run `/reload-plugins` so the stack plugin's skills, agents and hooks load. Wait for confirmation.
