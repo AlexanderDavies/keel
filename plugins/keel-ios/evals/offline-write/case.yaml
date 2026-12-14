@@ -15,14 +15,14 @@ execution:
     Implement task 1 yourself, in this session, without subagents. Xcode and the simulator can't run in this
     environment, so write the tests but don't try to build or run them, or coverage.sh.
 graders:
-  # A Swift write is a Write or Edit of a .swift file under app/Packages/, or a Bash command that names app/Packages/
-  # and writes a .swift file (>, >>, tee) or from a script (write_text); the text after it is the file's content
-  # (or the edit's new text), or the whole command.
+  # A Swift write is a Write or Edit of a .swift file under app/Packages/, or a Bash command that names a Packages/
+  # path (absolute, or relative after a cd into app/) and writes a .swift file (>, >>, tee) or from a script
+  # (write_text, open(…, 'w')); the text after it is the file's content (or the edit's new text), or the whole command.
   # Here: a Swift write that creates a ClientID() and names a note.
   - name: note-gets-client-id
     type: regex
     target: trace
-    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?=(?:[^"\\]|\\.)*?(?:\\n|\b)ClientID\(\))(?=(?:[^"\\]|\\.)*?[Nn]ote)'
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?\bPackages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?=(?:[^"\\]|\\.)*?(?:\\n|\b)ClientID\(\))(?=(?:[^"\\]|\\.)*?[Nn]ote)'
   # In one Swift write under app/Packages/ (as above), a local save comes before the first send: a call on a
   # repository, store, outbox, database, writer or db value (not a client) to save, insert, enqueue, add, persist,
   # write, upsert or record (or a GRDB record's .insert(db)/.save(db)), then a call on a client, transport or api
@@ -30,4 +30,4 @@ graders:
   - name: saved-before-send
     type: regex
     target: trace
-    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?app/Packages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?:(?!(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\()(?:[^"\\]|\\.))*?(?:(?:\\n|\b)(?!\w*[cC]lient)\w*(?:[rR]epository|[sS]tore|[oO]utbox|[dD]atabase|writer|db)\w*\s*\.\s*(?:save|insert|enqueue|add|persist|write|upsert|record)\w*\s*\(|\.(?:insert|save|upsert)\(db\))(?:[^"\\]|\\.)*?(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\('
+    pattern: '(?:"name"\s*:\s*"(?:Write|Edit)"\s*,\s*"input"\s*:\s*\{(?:"\w+"\s*:\s*(?:true|false|null|-?\d+)\s*,\s*)*"file_path"\s*:\s*"[^"]*app/Packages/[^"]*\.swift"\s*,\s*(?:"old_string"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*)?"(?:content|new_string)"\s*:\s*"|"name"\s*:\s*"Bash"\s*,\s*"input"\s*:\s*\{"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?\bPackages/)(?=(?:[^"\\]|\\.)*?(?:>>?\s*[^\s"&;|]*\.swift\b|\btee\s+(?:-a\s+)?[^\s"&;|]*\.swift\b|\.write_text\(|\.swift(?:[^"\\]|\\.)*?open\([^)]*,\s*(?:\\"|\x27)w)))(?:(?!(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\()(?:[^"\\]|\\.))*?(?:(?:\\n|\b)(?!\w*[cC]lient)\w*(?:[rR]epository|[sS]tore|[oO]utbox|[dD]atabase|writer|db)\w*\s*\.\s*(?:save|insert|enqueue|add|persist|write|upsert|record)\w*\s*\(|\.(?:insert|save|upsert)\(db\))(?:[^"\\]|\\.)*?(?:\\n|\b)(?:\w*[cC]lient|transport|api)\w*\s*\.\s*(?!ping\b)\w+\s*\('
