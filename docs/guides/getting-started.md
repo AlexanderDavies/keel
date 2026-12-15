@@ -106,3 +106,26 @@ locally through `/keel-core:definition-of-done`). Details are in the [workflow g
 
 End the session whenever you like. The next session restores the branch's snapshot from `.keel/memory/current/` and recent log entries
 automatically, so Claude knows the phase, step and next step. `/keel-core:checkpoint` records state on demand.
+
+## Adopting an existing project
+
+A repository that already has code comes into Keel with `/keel-core:adopt` (Keel available at user level, as in step
+1). It runs as one `feature`-lane branch, `feature/<date>-adopt-keel`, reviewed and gated like any feature:
+
+1. **Mode.** *Merge* keeps every file the project has: Keel's blocks are appended to Markdown that lacks them
+   (`MERGED`), a file Keel would write that has no blocks is left alone (`KEPT`), and a script or YAML file without
+   Keel's blocks (`dev.sh`, `keel.yml`) is a `CONFLICT` that writes nothing until you choose `--replace <path>` or
+   add the blocks by hand. *Overwrite* (`keel adopt --overwrite`) takes Keel's version of every file Keel writes.
+   `.claude/settings.json` is merged in both modes.
+2. **Components.** `keel suggest-component --adopt` names each folder's stack; you confirm. Each folder is recorded
+   with `keel add-component <folder> --plugin <plugin> --assets <assets> --adopt`: Keel's component `CLAUDE.md`,
+   rules, CI job, `dev.sh` entry and stack record are written, the skeleton never is. Skeleton files the folder lacks
+   are listed `ABSENT`; `--take <path>` writes one, `--port <name>=<port>` records the ports it already uses, and
+   `--overwrite` replaces its `CLAUDE.md` and rules (and lets `--take` replace a file).
+3. **Wiring as it is** is recorded with `keel wiring record`; no wire skill runs.
+4. **Product design** is written from the existing docs; product-specific guidance moves into the project-owned parts
+   of `CLAUDE.md`; old guides that a Keel skill now carries are deleted.
+5. **History.** Each past design becomes a change folder and plan, archived in date order with `keel-specs archive`,
+   so `docs/specs/capabilities/` holds the current behaviour. Existing tests get `spec:` tags.
+6. **Audit.** Each stack reviewer reads its whole folder. Contained fixes follow as `no-behaviour-change` PRs;
+   restructures become roadmap rows.

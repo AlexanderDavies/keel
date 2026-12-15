@@ -925,6 +925,22 @@ def _plan_adopted_skeleton(root: Path, component_dir: Path, planned: List[Tuple[
     return taken
 
 
+def _take_only(root: Path, component: str, assets: Path, project: dict, take: List[str], overwrite: bool,
+               report: List[str]) -> List[Path]:
+    """`--take` on a component already adopted from the same plugin: write just the named skeleton files."""
+    values = component_values(project, component)
+    facts = stack_facts(assets)
+    if facts.get("role") == "shared":
+        values.update(shared_values(root, project, component, assets))
+    skeleton = _plan_tree(assets / "skeleton", root / component, values) if (assets / "skeleton").is_dir() else []
+    lines: List[str] = []
+    planned = _plan_adopted_skeleton(root, root / component, skeleton, take, overwrite, lines)
+    report.extend(line for line in lines if line.startswith("TOOK"))
+    written = _write_planned(planned)
+    _record_delivered(root, _blocks_of(root, written))
+    return written
+
+
 def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str],
                   report: Optional[List[str]] = None, adopt: bool = False, take: Optional[List[str]] = None,
                   ports_given: Optional[Dict[str, int]] = None, overwrite: bool = False) -> List[Path]:
@@ -942,8 +958,11 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     if report is None:
         report = []
     if adopt:
-        _validate_adopted_folder(root, component,
-                                 load_values(root) if (root / PROJECT_FILE).exists() else None)
+        project_now = load_values(root) if (root / PROJECT_FILE).exists() else None
+        recorded = (project_now or {}).get("components") or {}
+        if take and not ports_given and isinstance(recorded, dict) and recorded.get(component) == plugin_id:
+            return _take_only(root, component, assets, project_now, list(take), overwrite, report)
+        _validate_adopted_folder(root, component, project_now)
     else:
         validate_component_name(root, component)
     facts = stack_facts(assets)

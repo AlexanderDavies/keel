@@ -245,6 +245,14 @@ class AdoptComponentTests(TempDirTest):
         self.assertIn("TOOK server/src/main/java/com/example/orders/App.java", report)
         self.assertFalse([line for line in report if line.startswith("ABSENT")])
 
+    def test_take_after_adoption_writes_only_the_named_files(self):
+        self.adopt()
+        before = (self.tmp / ".keel/project.json").read_text()
+        report = self.adopt(take=["src/main/java/com/example/orders/App.java"])
+        self.assertEqual(report, ["TOOK server/src/main/java/com/example/orders/App.java"])
+        self.assertTrue((self.tmp / "server/src/main/java/com/example/orders/App.java").exists())
+        self.assertEqual((self.tmp / ".keel/project.json").read_text(), before)
+
     def test_take_unknown_path_refused(self):
         before = snapshot(self.tmp)
         with self.assertRaises(sc.ScaffoldError) as ctx:

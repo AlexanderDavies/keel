@@ -16,6 +16,7 @@ hook), and root `CLAUDE.md` repeats the table so subagents have it too.
 | Situation | Skill / agent |
 |-----------|---------------|
 | New product or the product's shape changes | `/keel-core:product-design` |
+| Existing repository moves to Keel | `/keel-core:adopt` (`keel adopt`, then `keel add-component --adopt` per folder) |
 | Design adds a component | `/keel-core:add-component` → the stack's scaffold (`/keel-spring-boot:scaffold`, `/keel-postgres:scaffold`), then the wiring question |
 | Starting a feature | `superpowers:brainstorming` → `/keel-core:change-spec` |
 | Approved spec | `superpowers:writing-plans` + `/keel-core:plan-inputs` |

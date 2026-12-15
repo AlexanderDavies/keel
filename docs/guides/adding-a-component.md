@@ -75,6 +75,24 @@ several components of one stack (two databases, two servers), each in its own fo
    `calls` means two things in `project.json`: the top-level `calls` maps each app to the server it calls, while
    `stacks.<app>.calls` (a stack fact) maps a server kind to the skill that wires the app to it.
 
+## Adopting an existing folder
+
+`keel add-component <folder> --plugin <plugin> --assets <assets> --adopt` records a folder that already holds the
+component's code (`/keel-core:adopt` runs it). The folder must exist and must not be a component yet. Nothing in the
+skeleton is written; each skeleton file the folder lacks is printed `ABSENT <path>`. Keel's own files are written as
+for a new component, merged when they exist: blocks appended to the component `CLAUDE.md` (`MERGED`), or replaced with
+`--overwrite`. The CI job, `dev.sh` entry and product row go into their `components` blocks; adjust them there to run
+the folder's real build.
+
+| Flag | Does |
+|------|------|
+| `--take <path>` | Writes one skeleton file (a path inside the folder). Refused for an existing file unless `--overwrite`. On a folder already adopted from the same plugin, writes only the named files |
+| `--port <name>=<port>` | Records the host port the component already uses, for one of the stack's port names; refused if another component has it |
+| `--overwrite` | Replaces the component `CLAUDE.md` and rules with Keel's, and lets `--take` replace a file |
+
+The stack record gains `"adopted": true`. `keel suggest-component --adopt` prints `<folder> <plugin>` for each
+top-level folder whose files match a stack's `adopt_hints` in `stack.json`.
+
 ## Ports
 
 Each component records its host ports in `.keel/project.json` under `ports`. The first Spring Boot component gets

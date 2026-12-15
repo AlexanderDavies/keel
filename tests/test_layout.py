@@ -84,7 +84,7 @@ SUPERPOWERS_SKILLS = {"brainstorming", "writing-plans", "using-git-worktrees", "
                       "executing-plans", "test-driven-development", "systematic-debugging",
                       "requesting-code-review", "receiving-code-review", "finishing-a-development-branch",
                       "verification-before-completion", "dispatching-parallel-agents"}
-WORKFLOW_SKILLS = ("new-project", "product-design", "add-component", "change-spec", "plan-inputs", "small-change",
+WORKFLOW_SKILLS = ("new-project", "adopt", "product-design", "add-component", "change-spec", "plan-inputs", "small-change",
                    "definition-of-done", "upgrade")
 
 
