@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 — 2026-12-15
 
 Slice 2: the iOS app. New plugin keel-ios.
 
