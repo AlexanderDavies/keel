@@ -184,6 +184,38 @@ class AdoptProjectTests(TempDirTest):
         project = json.loads((self.tmp / ".keel/project.json").read_text())
         self.assertEqual(project["base_pkg"], "com.example.orders")
 
+    def _repo_on_feature_branch(self, default="main", with_origin=False):
+        import subprocess
+        def git(*a):
+            subprocess.run(["git", *a], cwd=self.tmp, check=True, capture_output=True)
+        git("init", "-q", "-b", default)
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+        if with_origin:
+            git("update-ref", f"refs/remotes/origin/{default}", "HEAD")
+            git("symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{default}")
+        git("checkout", "-q", "-b", "feature/2026-12-15-adopt-keel")
+
+    def _recorded_default(self):
+        return json.loads((self.tmp / ".keel/project.json").read_text())["default_branch"]
+
+    def test_default_branch_is_not_the_adoption_branch(self):
+        # The adopt skill switches to its feature branch before keel adopt runs (found adopting the reference app).
+        self._repo_on_feature_branch("main")
+        sc.adopt_project(self.tmp, dict(VALUES), FIXTURES)
+        self.assertEqual(self._recorded_default(), "main")
+
+    def test_default_branch_comes_from_origin_head(self):
+        self._repo_on_feature_branch("trunk", with_origin=True)
+        sc.adopt_project(self.tmp, dict(VALUES), FIXTURES)
+        self.assertEqual(self._recorded_default(), "trunk")
+
+    def test_cli_default_branch_flag(self):
+        self._repo_on_feature_branch("develop")
+        code, out = run_cli("adopt", "--name", "orders", "--root", str(self.tmp), "--assets", str(FIXTURES),
+                            "--default-branch", "develop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self._recorded_default(), "develop")
+
     def test_cli_overwrite(self):
         self.write("dev.sh", "#!/bin/sh\n")
         code, out = run_cli("adopt", "--name", "orders", "--root", str(self.tmp), "--assets", str(FIXTURES),
@@ -220,6 +252,21 @@ class AdoptComponentTests(TempDirTest):
         project = json.loads((self.tmp / ".keel/project.json").read_text())
         self.assertEqual(project["components"], {"server": "keel-spring-boot@keel"})
         self.assertTrue(project["stacks"]["server"]["adopted"])
+
+    def test_facts_removed_from_an_adopted_record_stay_removed(self):
+        # The FACTS step removes facts the folder lacks; adding the next component brought them back (found adopting
+        # the reference app: obs regained its Collector image).
+        self.write("db/docker-compose.yml", "services: {}\n")
+        sc.add_component(self.tmp, "db", "keel-postgres@keel", PLUGINS / "keel-postgres" / "assets" / "component",
+                         dict(VALUES), report=[], adopt=True)
+        path = self.tmp / ".keel/project.json"
+        project = json.loads(path.read_text())
+        del project["stacks"]["db"]["flyway_image"]
+        del project["stacks"]["db"]["roles"]["monitor"]
+        path.write_text(json.dumps(project))
+        kept = project["stacks"]["db"]
+        self.adopt()
+        self.assertEqual(json.loads(path.read_text())["stacks"]["db"], kept)
 
     def test_facts_are_reported_for_checking(self):
         report = self.adopt(assets=PLUGINS / "keel-postgres" / "assets" / "component")
