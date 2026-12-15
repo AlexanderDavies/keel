@@ -756,6 +756,8 @@ def new_project(root: Path, values: Dict[str, str], assets: Path) -> List[Path]:
     return written + [project_file]
 
 
+# Line-set files: the project's lines plus Keel's missing ones, in both modes (overwriting one would un-ignore files).
+UNION_FILES = frozenset({".gitignore"})
 # Files whose Keel blocks can be appended after the project's own text without changing what the file does.
 APPENDABLE_SUFFIXES = (".md", ".gitattributes")
 
@@ -793,6 +795,15 @@ def _adopt_plan(root: Path, planned: List[Tuple[Path, Path, Optional[str]]], rou
         if not target.exists():
             whole.append((source, target, text))
             report.append(f"WROTE {rel}")
+            continue
+        if target.name in UNION_FILES and text is not None:
+            current = target.read_text(encoding="utf-8")
+            have = {line.strip() for line in current.splitlines()}
+            added = [line for line in text.splitlines() if line.strip() and line.strip() not in have]
+            if added:
+                merged[target] = current + ("" if current.endswith("\n") or not current else "\n") + \
+                    "\n".join(added) + "\n"
+                report.append(f"MERGED {rel} (+{len(added)} lines)")
             continue
         if _same_content(target, source, text):
             continue

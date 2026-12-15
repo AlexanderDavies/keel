@@ -19,9 +19,10 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
 
 ## Steps
 
-1. **Start.** Check: a git repository, a clean tree, the default branch up to date with its remote. Ask the isolation
-   preference as `/keel-core:change-spec`'s Lane start step 2 does, with `<branch>` = `feature/<date>-adopt-keel`.
-   Ask the app name (kebab-case) and base Java package; read them from the code where it shows them.
+1. **Start.** Check: a git repository, a clean tree, the default branch up to date with its remote. Ask with
+   `AskUserQuestion` **Worktrees** or **Branches**, as `/keel-core:change-spec`'s Lane start step 2 does, and create
+   `<branch>` = `feature/<date>-adopt-keel` that way. `keel preference` needs `.keel/project.json`, so the answer is
+   saved in step 2. Ask the app name (kebab-case) and base Java package; read them from the code where it shows them.
 2. **Mode.** Ask with `AskUserQuestion`: **Merge** (Keel's blocks are added to the project's `CLAUDE.md` and other
    Markdown, everything else the project has is kept) or **Overwrite** (Keel's version replaces every file Keel
    writes; the old text stays in git history and is mined in step 6). Then run one of:
@@ -32,8 +33,9 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
    In merge mode a `CONFLICT` line (a script or YAML file without Keel's blocks, e.g. `dev.sh`) writes nothing: show
    each one and ask **Take Keel's** (re-run with `--replace <path>`) or **Merge by hand** (add the `keel:begin`/`end`
    blocks to the file yourself, then re-run). Show every `KEPT` line: the project's file stays and Keel's guidance for
-   it is not delivered. Then, from inside the checkout:
+   it is not delivered. `.gitignore` and `.claude/settings.json` are merged in both modes. Then, from inside the checkout:
    ```bash
+   keel preference set isolation <worktree|branch>
    keel lane set feature
    keel checkpoint --phase "adopt" --step "keel files added" --next "adopt components" --note "<mode>; <report summary>"
    git add -A && git commit -m "chore: adopt Keel"
