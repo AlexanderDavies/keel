@@ -114,8 +114,11 @@ A project can hold several components of one stack (two databases, two servers),
      kafka loads `keel-spring-boot:wire-kafka`, joining iam `keel-spring-boot:wire-keycloak`). Then checkpoint as the one-to-one path does:
      `keel checkpoint --phase "product design" --step "<shared> wired to <clients>" --next "<next component or first feature>" --note "<what changed>; gates green."`
 8. Apps left behind. A server or `iam` that arrives after an app is not offered to it by the steps above. Once every
-   wiring of the component just added is recorded and committed, run `keel wiring candidates <app>` for each app
-   (each folder whose `stacks.<folder>.role` is `"app"`, other than one just asked in step 6). If it lists a server (the
-   app calls none yet: absent or **Not now**) or `<iam>` (`keel-ios:wire-keycloak`), ask that app's questions as in the
-   app bullet of step 6 (server first, then sign-in, never in one call), and record, wire, commit and report them as
-   in step 7. An app whose candidates list neither is not asked.
+   wiring of the component just added is recorded and committed, and only when the component just added is a server or
+   `<iam>`, run `keel wiring candidates <app>` for each app (each folder whose `stacks.<folder>.role` is `"app"`,
+   other than one just asked in step 6). Ask only about the component just added, as in the app bullet of step 6
+   (server first, then sign-in, never in one call): **Call `<server>`** / **Not now** if the candidates list the new
+   server; **Sign in with `<iam>`** / **Not now** if the new folder is `<iam>` and the candidates list it, or if the
+   app has just answered **Call** and the candidates now list `<iam>`. Record, wire, commit and report as in step 7. A
+   server or `<iam>` added earlier, that the app answered **Not now**, is not asked again (the user wires it later
+   with `keel wiring record`). A database, telemetry or Kafka added asks no app anything.
