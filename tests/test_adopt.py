@@ -314,5 +314,51 @@ class AdoptComponentTests(TempDirTest):
         self.assertIn("http=x", out)
 
 
+class AdoptSuggestionTests(TempDirTest):
+    STACKS = {name: PLUGINS / name / "assets" / "component" for name in
+              ("keel-spring-boot", "keel-postgres", "keel-otel", "keel-kafka", "keel-keycloak", "keel-ios")}
+
+    def test_each_stack_is_recognised(self):
+        self.write("server/build.gradle", "plugins { id 'org.springframework.boot' version '4.0.0' }\n")
+        self.write("db/docker-compose.yml", "services:\n  db:\n    image: postgres:16-alpine\n"
+                                            "  m:\n    image: flyway/flyway:10\n")
+        self.write("obs/docker-compose.yml", "services:\n  o:\n    image: grafana/otel-lgtm:0.28.0\n")
+        self.write("queue/docker-compose.yml", "services:\n  k:\n    image: apache/kafka:3.8.0\n")
+        self.write("iam/docker-compose.yml", "services:\n  k:\n    image: quay.io/keycloak/keycloak:26.8.2\n")
+        self.write("app/Podfile", "platform :ios, '17.0'\n")
+        self.write("notes/x.md", "postgres\n")
+        self.write(".hidden/build.gradle", "org.springframework.boot\n")
+        self.assertEqual(sc.adopt_suggestions(self.tmp, self.STACKS), [
+            ("app", "keel-ios@keel"), ("db", "keel-postgres@keel"), ("iam", "keel-keycloak@keel"),
+            ("obs", "keel-otel@keel"), ("queue", "keel-kafka@keel"), ("server", "keel-spring-boot@keel")])
+
+    def test_xcodeproj_folder_counts(self):
+        (self.tmp / "app/App.xcodeproj").mkdir(parents=True)
+        self.assertEqual(sc.adopt_suggestions(self.tmp, self.STACKS), [("app", "keel-ios@keel")])
+
+    def test_existing_components_are_skipped(self):
+        sc.new_project(self.tmp, dict(VALUES), FIXTURES)
+        self.write("server/build.gradle", "org.springframework.boot\n")
+        sc.add_component(self.tmp, "server", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES), adopt=True)
+        self.assertEqual(sc.adopt_suggestions(self.tmp, self.STACKS), [])
+
+    def test_installed_stacks_in_repo_layout(self):
+        found = sc.installed_stacks(PLUGINS / "keel-core")
+        self.assertEqual(set(found), set(self.STACKS))
+
+    def test_hints_are_not_recorded(self):
+        sc.new_project(self.tmp, dict(VALUES), FIXTURES)
+        self.write("server/build.gradle", "x\n")
+        sc.add_component(self.tmp, "server", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES), adopt=True)
+        project = json.loads((self.tmp / ".keel/project.json").read_text())
+        self.assertNotIn("adopt_hints", project["stacks"]["server"])
+
+    def test_cli(self):
+        self.write("server/build.gradle", "org.springframework.boot\n")
+        code, out = run_cli("suggest-component", "--adopt", "--root", str(self.tmp))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "server keel-spring-boot@keel\n")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -332,7 +332,10 @@ class IosAssetTests(unittest.TestCase):
                               "docs/contracts/fixtures/home-ping-response-ok.json":
                                   "project/docs/contracts/fixtures/home-ping-response-ok.json"},
                           "project_file_endpoints": {"docs/contracts/ping.md": "GET /v1/ping"},
-                          "reserved_values": {"AppName": RESERVED_APP_NAMES}})
+                          "reserved_values": {"AppName": RESERVED_APP_NAMES},
+                          "adopt_hints": [{"file": "*.xcodeproj"},
+                                          {"file": "project.yml", "pattern": r"^\s*platform:\s*iOS"},
+                                          {"file": "Podfile", "pattern": r"platform\s*:ios"}]})
 
     def test_plugin_manifest(self):
         manifest = json.loads((IOS / ".claude-plugin/plugin.json").read_text())
