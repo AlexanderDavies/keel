@@ -689,7 +689,7 @@ def pins(root: Path, plan: Path) -> List[Issue]:
     if change:
         change_path = root / change.rstrip("/")
         archived = root / SPECS_DIR / "changes" / "archive" / change_path.name
-        if not change_path.exists() and archived.exists():
+        if archived.exists() and (not change_path.exists() or change_path == archived):
             out.info(plan_path, f"change archived ({archived.relative_to(root)}); pins are historical")
             return out.issues
     if not pin_list:

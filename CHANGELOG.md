@@ -23,6 +23,7 @@
   current branch), not the adoption branch it runs on; `--default-branch` names it.
 - An adopted component's stack record is no longer backfilled from `stack.json`, which brought back facts the
   adoption had removed.
+- `keel-specs pins` treats a plan whose **Change:** line names `changes/archive/<change>/` as historical.
 - `/keel-core:adopt`: each adopted component's Project notes name what Keel's block describes that the folder lacks,
   and a red flag rules out auditing inline instead of by the stack reviewers.
 
