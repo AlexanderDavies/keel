@@ -19,6 +19,16 @@
 - In both modes `keel adopt` merges `.gitignore` as a union of lines, so overwriting never un-ignores a project's
   build output. `add-component --adopt` reports a stack's project files (a sample contract, a fixture) as `ABSENT`
   instead of writing them, and prints a `FACTS` line with the stack facts it recorded, to check against the folder.
+- `keel adopt` records the repository's default branch (`origin/HEAD`, else a local `main` or `master`, else the
+  current branch), not the adoption branch it runs on; `--default-branch` names it.
+- An adopted component's stack record is no longer backfilled from `stack.json`, which brought back facts the
+  adoption had removed.
+- `/keel-core:adopt`: each adopted component's Project notes name what Keel's block describes that the folder lacks,
+  and a red flag rules out auditing inline instead of by the stack reviewers.
+
+### keel-postgres
+- The readiness check (compose healthcheck and the CI service) runs `pg_isready -h 127.0.0.1`: over the Unix socket
+  it also answered initdb's temporary server, so Flyway could start before Postgres listened.
 
 ### keel-ios
 - Scenario tags: the testing skill and the app `CLAUDE.md` taught a `// spec:` comment above `@Test`, which

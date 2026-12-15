@@ -41,6 +41,11 @@ on Cloak's branch `feature/2026-12-15-adopt-keel`.
 | 10 | keel-ios taught a `// spec:` comment above `@Test`, which `keel-specs coverage` skips by design (a commented-out test must never count), so an iOS project following it had no covered scenarios. | Fixed: keel-ios teaches the display name for one scenario and a `.spec(…)` trait for several; a test checks every documented example is found. |
 | 11 | The gate checks coverage of every change archived on the branch against today's tests, so converted history cannot describe behaviour a later slice replaced (Phase 0's UUID `deviceId` envelope). | Known limit, by design: the skill now says to write each delta from the scenarios that still hold, from the tests that prove them, and keep the old design verbatim beside it as `pre-keel-design.md`. |
 
+| 12 | `keel adopt` recorded the current branch as `default_branch`, and the skill has switched to the adoption branch by then (found by the iOS reviewer). | Fixed: `origin/HEAD`, else a local `main` or `master`, else the current branch; `--default-branch` overrides (tests added). |
+| 13 | Adding the queue and iam brought back the obs Collector image the FACTS step had removed: every `add-component` backfilled each recorded component from `stack.json`. | Fixed: an adopted record is not backfilled (test added). |
+| 14 | The compose healthcheck `pg_isready` over the Unix socket also answers initdb's temporary server, so Flyway could connect before Postgres listened on TCP (found by the spring-boot reviewer). | Fixed: `pg_isready -h 127.0.0.1` in compose and CI (test added). |
+| 15 | The inline whole-folder audit missed most of what the stack reviewers then found: Keycloak's admin console and obs' Grafana Admin open to the LAN, an unawaited Kafka send with no outbox, schema `CHECK`s, telemetry naming. Issue 9's Project notes also did not say which commands in Keel's block fail. | Fixed in the skill: a red flag against auditing inline, and a step that lists in Project notes every file, command and guarantee of Keel's block the folder lacks. |
+
 ## Conflicts between Cloak's old rules and Keel
 
 - Cloak squashed and rebased before opening a PR; Keel says not to squash reviewed commits before the PR (the review
@@ -50,5 +55,7 @@ on Cloak's branch `feature/2026-12-15-adopt-keel`.
 
 ## Departures from the adopt skill in this run
 
-- The whole-folder audit (step 8.2) was done inline against each stack's skills rather than by dispatching the stack
-  reviewers as subagents. The definition-of-done review loop is the user's call to start.
+- The whole-folder audit (step 8.2) was first done inline against each stack's skills. When the user started the
+  definition-of-done review, the stack reviewers' findings were added to it (issue 15).
+- Postgres 18 with three roles (roadmap R2) was built in the adoption PR, on the user's call, against the red flag
+  "fixes go in their own lane"; Cloak's ADR 0006 records it.
