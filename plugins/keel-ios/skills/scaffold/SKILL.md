@@ -21,7 +21,9 @@ that is taken). Call it `<folder>` below.
    `keel add-component "<folder>" --plugin keel-ios@keel --assets "${CLAUDE_PLUGIN_ROOT}/assets/component" --value bundle_id=<bundle id>`
    It records the bundle id as `stacks.<folder>.bundle_id` in `.keel/project.json` and writes the app, its CI job,
    its `dev.sh` entry, its row in `docs/specs/product.md` and the ping contract in `docs/contracts/`. An
-   `invalid bundle id` error means the id failed the rule in step 2: ask again. A line
+   `invalid bundle id` error means the id failed the rule in step 2: ask again. An error saying `AppName` would shadow
+   a module (a project named `foundation`, `swift-ui`, `data`, …) wrote nothing: stop and tell the user that Keel cannot
+   build an iOS app under that project name. A line
    ``KEPT <contract>: it specifies `GET /v1/ping`, so docs/contracts/ping.md was not written`` means the project
    already has its own ping contract: the app follows that one, so in the app's sources change the
    `docs/contracts/ping.md` references to `<contract>`, and tell the user in the report.

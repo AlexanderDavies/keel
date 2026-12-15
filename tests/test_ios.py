@@ -21,6 +21,11 @@ IOS_ASSETS = IOS / "assets" / "component"
 SKELETON = IOS_ASSETS / "skeleton"
 SPIKE = ROOT / "docs" / "history" / "2026-12-08-slice-2-ios-spike.md"
 IOS_ID = "keel-ios@keel"
+# Modules the app imports (Apple's, Swift's and its two libraries), and Foundation's `Data` (final review, Slice 2).
+RESERVED_APP_NAMES = ["AppAuth", "AuthenticationServices", "Combine", "CoreData", "CoreGraphics", "Darwin", "Data",
+                      "Dispatch", "Foundation", "GRDB", "Network", "OSLog", "Observation", "PackageDescription",
+                      "Security", "SnapshotTesting", "Swift", "SwiftData", "SwiftUI", "Testing", "UIKit", "XCTest",
+                      "os"]
 BUNDLE = "com.example.orders.app"
 VALUES = {"app_name": "orders", "AppName": "Orders", "base_pkg": "com.example.orders",
           "keel_repo": "AlexanderDavies/keel", "keel_ref": "stable"}
@@ -187,6 +192,21 @@ class IosRenderTest(unittest.TestCase):
             self.assertIn("KEPT docs/contracts/slice0-ping.md: it specifies `GET /v1/ping`, so "
                           "docs/contracts/ping.md was not written", report)
 
+    def test_app_name_that_shadows_an_apple_module_is_refused(self):
+        """A project whose AppName is a module the app imports (or Data) would build an app that does not compile."""
+        for name, app_name in (("foundation", "Foundation"), ("swift-ui", "SwiftUI"), ("testing", "Testing"),
+                               ("data", "Data"), ("grdb", "Grdb")):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as other:
+                root = Path(other)
+                values = dict(VALUES, app_name=name, AppName=app_name, base_pkg="com.example.x")
+                sc.new_project(root, values, CORE_ASSETS)
+                before = sorted(p.relative_to(root) for p in root.rglob("*"))
+                with self.assertRaises(sc.ScaffoldError) as caught:
+                    sc.add_component(root, "app", IOS_ID, IOS_ASSETS, dict(values, bundle_id=BUNDLE))
+                self.assertIn(f"`{app_name}`", str(caught.exception))
+                self.assertIn("shadow", str(caught.exception))
+                self.assertEqual(sorted(p.relative_to(root) for p in root.rglob("*")), before)
+
     def test_xcconfig_urls(self):
         configs = {name: (self.app / "Config" / f"{name}.xcconfig").read_text()
                    for name in ("Debug-Local", "Staging", "Release")}
@@ -311,7 +331,8 @@ class IosAssetTests(unittest.TestCase):
                               "docs/contracts/ping.md": "project/docs/contracts/ping.md",
                               "docs/contracts/fixtures/home-ping-response-ok.json":
                                   "project/docs/contracts/fixtures/home-ping-response-ok.json"},
-                          "project_file_endpoints": {"docs/contracts/ping.md": "GET /v1/ping"}})
+                          "project_file_endpoints": {"docs/contracts/ping.md": "GET /v1/ping"},
+                          "reserved_values": {"AppName": RESERVED_APP_NAMES}})
 
     def test_plugin_manifest(self):
         manifest = json.loads((IOS / ".claude-plugin/plugin.json").read_text())

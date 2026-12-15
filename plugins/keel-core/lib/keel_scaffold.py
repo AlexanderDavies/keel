@@ -521,8 +521,9 @@ def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
 
 
 # stack.json keys that are not facts about the project: `ports` live in project.json `ports`, `project_files` are
-# assets to copy, and `project_file_endpoints` names the endpoint a project file specifies.
-NOT_RECORDED = ("component", "source_dir", "ports", "project_files", "project_file_endpoints")
+# assets to copy, `project_file_endpoints` names the endpoint a project file specifies, and `reserved_values` lists
+# values a stack cannot build with.
+NOT_RECORDED = ("component", "source_dir", "ports", "project_files", "project_file_endpoints", "reserved_values")
 
 
 def _inside(base: Path, rel: object, what: str) -> Path:
@@ -699,6 +700,20 @@ BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
                  ("product-row.md", "docs/specs/product.md", "component-map"))
 
 
+def _refuse_reserved(facts: dict, values: Dict[str, str]) -> None:
+    """Refuse a value the stack lists under `reserved_values` (compared case-insensitively: macOS file names are)."""
+    reserved = facts.get("reserved_values") or {}
+    if not isinstance(reserved, dict):
+        raise ScaffoldError("stack.json `reserved_values` must map placeholder names to lists of values")
+    for name, taken in reserved.items():
+        value = values.get(name)
+        if isinstance(value, str) and value.lower() in {str(t).lower() for t in taken}:
+            raise ScaffoldError(
+                f"{name} `{value}` (from the project name {values.get('app_name', '')!r}) is a module or type the "
+                f"{facts.get('kind', 'component')} component uses: its target would shadow it and the build "
+                "would fail. Keel cannot add this stack to a project with that name.")
+
+
 def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str],
                   report: Optional[List[str]] = None) -> List[Path]:
     """Scaffold a component. `values` are the project's plus any inputs (`--value`); `report`, when given, gains a
@@ -710,6 +725,7 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     for name, validate in INPUT_VALIDATORS.items():
         if name in values:
             validate(values[name])
+    _refuse_reserved(facts, values)
     project = load_values(root) if (root / PROJECT_FILE).exists() else None
     if project is not None:
         project = _backfill_components(project, skip=component)
