@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### keel-ios
+- `wire-keycloak`: a reinstall starts signed out. The Keychain outlives a deleted app, so the first launch of an install
+  forgets any session left there (`KeychainTokenStore.forgetPreviousInstall`, marked in UserDefaults).
+- `wire-keycloak`: a deep link opened while signed out is held and opened after sign-in (`PendingDeepLink`).
+- Adding an app refuses a project whose `AppName` would shadow a module the app uses (`Foundation`, `SwiftUI`,
+  `Testing`, `Data`, …): the app would not compile.
+
+### keel-core
+- add-component's "apps left behind" step asks an app only about a server or `iam` just added; an app that answered
+  **Not now** is not asked again each time anything else is added.
+- A stack's `stack.json` may list `reserved_values`: values `keel add-component` refuses.
+
 ## 0.1.3 — 2026-12-15
 
 Slice 2: the iOS app. New plugin keel-ios.
