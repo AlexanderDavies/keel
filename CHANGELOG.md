@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 — 2026-12-15
 
 ### keel-ios
 - `wire-keycloak`: a reinstall starts signed out. The Keychain outlives a deleted app, so the first launch of an install
