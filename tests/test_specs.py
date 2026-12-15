@@ -493,6 +493,16 @@ class PinsTests(TempDirTest):
         write_tree(root, {PLAN: "# Plan\n\n**Change:** `x/`\n"})
         self.assertIn("Pinned inputs", messages(errors(specs.pins(root, Path(PLAN)))))
 
+    def test_plan_naming_the_archived_change_skips_pins(self):
+        # A plan written or repointed after archiving names changes/archive/<change>/ (found adopting the reference
+        # app, whose converted plans point at the archive).
+        root, sha = self.pinned_repo()
+        specs.archive(root, "2026-01-02-change")
+        write_tree(root, {PLAN: plan_text(sha, change="docs/specs/changes/archive/2026-01-02-change/")})
+        code, output = run_cli("--root", str(root), "pins", PLAN)
+        self.assertEqual(code, 0, output)
+        self.assertIn("historical", output)
+
     def test_archived_change_skips_pins(self):
         root, _ = self.pinned_repo()
         specs.archive(root, "2026-01-02-change")

@@ -45,6 +45,7 @@ on Cloak's branch `feature/2026-12-15-adopt-keel`.
 | 13 | Adding the queue and iam brought back the obs Collector image the FACTS step had removed: every `add-component` backfilled each recorded component from `stack.json`. | Fixed: an adopted record is not backfilled (test added). |
 | 14 | The compose healthcheck `pg_isready` over the Unix socket also answers initdb's temporary server, so Flyway could connect before Postgres listened on TCP (found by the spring-boot reviewer). | Fixed: `pg_isready -h 127.0.0.1` in compose and CI (test added). |
 | 15 | The inline whole-folder audit missed most of what the stack reviewers then found: Keycloak's admin console and obs' Grafana Admin open to the LAN, an unawaited Kafka send with no outbox, schema `CHECK`s, telemetry naming. Issue 9's Project notes also did not say which commands in Keel's block fail. | Fixed in the skill: a red flag against auditing inline, and a step that lists in Project notes every file, command and guarantee of Keel's block the folder lacks. |
+| 16 | `keel-specs pins` treated a plan as archived only when its **Change:** path was missing, so a converted plan that names `changes/archive/<change>/` had its historical pins checked against today (found by the spec reviewer). | Fixed: a **Change:** path inside the archive is historical too (test added). |
 
 ## Conflicts between Cloak's old rules and Keel
 
