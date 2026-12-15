@@ -134,6 +134,20 @@ class AdoptProjectTests(TempDirTest):
                 self.assertIn("enabledPlugins", settings)
                 self.assertIn("MERGED .claude/settings.json (settings)", report)
 
+    def test_gitignore_is_a_union_in_both_modes(self):
+        for overwrite in (False, True):
+            with self.subTest(overwrite=overwrite):
+                for path in list(self.tmp.iterdir()):
+                    shutil.rmtree(path) if path.is_dir() else path.unlink()
+                self.write(".gitignore", "# ours\napp/Pods/\n.DS_Store\n")
+                report = sc.adopt_project(self.tmp, dict(VALUES), CORE_ASSETS, overwrite=overwrite,
+                                          replace=[] if overwrite else ["dev.sh"])
+                text = (self.tmp / ".gitignore").read_text()
+                self.assertTrue(text.startswith("# ours\napp/Pods/\n.DS_Store\n"))
+                self.assertEqual(text.count(".DS_Store\n"), 1)
+                self.assertIn(".worktrees/\n", text)
+                self.assertTrue([line for line in report if line.startswith("MERGED .gitignore (+")], report)
+
     def test_asset_without_blocks_keeps_the_projects_file(self):
         self.write("docs/specs/README.md", "our specs\n")
         report = sc.adopt_project(self.tmp, dict(VALUES), CORE_ASSETS)
