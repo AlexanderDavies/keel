@@ -62,6 +62,14 @@ DEPARTURES = [
     ("20", "<!-- TEMPLATE: fill in the pipeline specifics",
      "the skill is plugin-owned, so a Keel note says the project records its pipeline in the app CLAUDE.md Project "
      "notes."),
+    ("18", "`state_action_outcome` (project `CLAUDE.md` §6). Every test",
+     "the guide's comment tag is invisible to keel-specs coverage; the skill teaches the forms coverage finds."),
+]
+# The guide's code blocks a skill does not carry: (§, the block's first line, why).
+CODE_DEPARTURES = [
+    ("18", "// spec:order-placement/replayed-request-returns-the-same-order",
+     "keel-specs coverage skips comments, so the guide's comment tag never counted; the skill shows the display name "
+     "and a .spec(...) trait instead (found adopting the reference app)."),
 ]
 # The sections a skill's first line names (its references carry the rest).
 CARRIES = {"architecture": ["1", "2", "4"]}
@@ -172,6 +180,7 @@ class GuideCarriedTests(unittest.TestCase):
         line_set = set(lines)
         joined = "\n" + "\n".join(lines) + "\n"
         sections = guide_sections()
+        used_code = set()
         for number in sorted({n for ns in SKILLS.values() for n in ns}, key=int):
             with self.subTest(section=number):
                 self.assertIn(number, sections, f"§{number} not found in the guide")
@@ -180,10 +189,14 @@ class GuideCarriedTests(unittest.TestCase):
                     self.assertTrue(normalise(item) in line_set, f"§{number}: missing line: {item.strip()}")
                 for block in found["blocks"]:
                     wanted = [normalise(l) for l in block]
+                    if any(d[0] == number and wanted[0] == d[1] for d in CODE_DEPARTURES):
+                        used_code.add(wanted[0])
+                        continue
                     for line in wanted:
                         self.assertTrue(line in line_set, f"§{number}: missing code line: {line}")
                     self.assertTrue("\n" + "\n".join(wanted) + "\n" in joined,
                                   f"§{number}: code block starting {wanted[0]!r} is not carried whole")
+        self.assertEqual(used_code, {d[1] for d in CODE_DEPARTURES}, "a CODE_DEPARTURES entry matches no guide block")
 
     @unittest.skipUnless(GUIDE.is_file(), f"guide not found at {GUIDE} (set KEEL_IOS_GUIDE)")
     def test_guide_prose_carried(self):

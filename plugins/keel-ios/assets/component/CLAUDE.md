@@ -38,8 +38,8 @@ dispatched to the `keel-ios:implementer` agent.
 - **Secrets in the Keychain, sensitive data encrypted at rest.** No secrets in `Config/*.xcconfig`.
 - **Accessible and localizable from the first screen.**
 - **Privacy-redacted logging.** Ids only; log the server `traceId` on errors; no `print()`.
-- Tests proving a spec scenario carry `// spec:<capability>/<scenario-slug>` above `@Test`, so `keel-specs coverage`
-  finds them.
+- Tests proving a spec scenario carry it in `@Test("spec:<capability>/<scenario-slug>")`, or one `.spec(…)` trait
+  per scenario (`keel-ios:testing` §18.6), so `keel-specs coverage` finds them; a comment is not a tag.
 
 ## Commands
 
