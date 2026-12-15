@@ -140,6 +140,14 @@ class PostgresComponentTests(unittest.TestCase):
         self.assertRegex(compose, r"(?m)^  migrated:\n(    .*\n)*?    depends_on:\n      flyway:\n"
                                   r"        condition: service_completed_successfully\n")
 
+    def test_readiness_waits_for_tcp(self):
+        # Over the Unix socket pg_isready also answers initdb's temporary server, so Flyway could start before
+        # Postgres listens on TCP (found adopting the reference app).
+        for asset in ("skeleton/docker-compose.yml", "ci-job.yml"):
+            text = (PG_ASSETS / asset).read_text()
+            self.assertIn("pg_isready -h 127.0.0.1 ", text, asset)
+            self.assertNotRegex(text, r"pg_isready -U", asset)
+
     @unittest.skipUnless(DOCKER, "docker not available")
     def test_compose_is_valid(self):
         self.add("orders-db")
