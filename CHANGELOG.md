@@ -16,6 +16,14 @@
 - `keel suggest-component --adopt` names each top-level folder's stack from the `adopt_hints` every stack's
   `stack.json` now lists.
 - `keel state` outside a Keel project names both `/keel-core:new-project` and `/keel-core:adopt`.
+- In both modes `keel adopt` merges `.gitignore` as a union of lines, so overwriting never un-ignores a project's
+  build output. `add-component --adopt` reports a stack's project files (a sample contract, a fixture) as `ABSENT`
+  instead of writing them, and prints a `FACTS` line with the stack facts it recorded, to check against the folder.
+
+### keel-ios
+- Scenario tags: the testing skill and the app `CLAUDE.md` taught a `// spec:` comment above `@Test`, which
+  `keel-specs coverage` skips. They now teach `@Test("spec:<capability>/<slug>")`, and a `.spec(…)` trait for a test
+  that proves several scenarios.
 
 ## 0.1.4 — 2026-12-15
 

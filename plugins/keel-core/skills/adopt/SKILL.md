@@ -78,10 +78,14 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
    from the old one around Keel's parts. Commit.
 7. **History.** For each past design, in date order, as `/keel-core:change-spec` writes one:
    `docs/specs/changes/<date>-<slice>/design.md` (the template's sections, from the old design; `**Status:** Approved`,
-   its original date) and a delta per capability with the requirements and WHEN/THEN scenarios the slice shipped;
+   its original date; the old design kept beside it as `pre-keel-design.md`) and a delta per capability with the
+   requirements and WHEN/THEN scenarios the slice shipped **that still hold today**: the gate checks coverage of
+   every change archived on this branch against today's tests, so behaviour a later slice replaced stays in git, and
+   each scenario is written from the test that proves it;
    contracts stay in `docs/contracts/`. Its plan goes to `docs/plans/<change>.md` with `**Change:** <change>` and the
    pins `/keel-core:plan-inputs` asks for. Run `keel-specs check`, commit, then `keel-specs archive <change>` and
-   commit before the next change, so later deltas apply to the capabilities earlier ones built. A design that
+   commit before the next change, so later deltas apply to the capabilities earlier ones built. Keep the old plan's
+   tasks under the Keel header; several plans may name one change. A design that
    changed no behaviour (a guide, a tooling choice) becomes no change: note it in the next design's history row. Delete
    the old spec and plan files in the same commit as their conversion.
 8. **Coverage and audit.**
