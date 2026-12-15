@@ -833,6 +833,20 @@ def _adopt_plan(root: Path, planned: List[Tuple[Path, Path, Optional[str]]], rou
     return whole, merged, report, conflicts
 
 
+def _existing_default_branch(root: Path) -> str:
+    """An existing repository's default branch: origin/HEAD, else a local main or master, else the current branch.
+    Not simply HEAD: adoption runs on its own feature branch."""
+    if not root.is_dir():
+        return ""
+    remote = (git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    if remote.startswith("origin/"):
+        return remote[len("origin/"):]
+    for name in ("main", "master"):
+        if (git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}") or "").strip():
+            return name
+    return (git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip()
+
+
 def adopt_project(root: Path, values: Dict[str, str], assets: Path, replace: Optional[List[str]] = None,
                   overwrite: bool = False) -> List[str]:
     """Bring an existing repository under Keel. Merge mode (default) writes missing files, appends Keel's blocks to
@@ -848,9 +862,10 @@ def adopt_project(root: Path, values: Dict[str, str], assets: Path, replace: Opt
     project_file = root / PROJECT_FILE
     if project_file.exists():
         raise ScaffoldError(f"{PROJECT_FILE} exists: this is already a Keel project; use keel upgrade")
-    branch = (git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip() if root.is_dir() else ""
-    if branch and "default_branch" not in values:
-        values["default_branch"] = branch
+    if "default_branch" not in values:
+        branch = _existing_default_branch(root)
+        if branch:
+            values["default_branch"] = branch
     routing = _routing(assets)
     rendered_values = dict(values, routing=routing)
     planned = _plan_tree(assets / "project", root, rendered_values)
@@ -1154,7 +1169,9 @@ def _backfilled(project: dict, component: str, assets: Path) -> dict:
 
     An existing `stacks` record gains the keys stack.json has added since it was recorded (nested ones too, e.g.
     `wires.otel`, `roles.monitor`); a value the record has is never overwritten. A key the project removed by hand
-    cannot be told from one it never had, so it comes back too. `project` itself is returned when nothing is missing."""
+    cannot be told from one it never had, so it comes back too, except in an adopted record: its facts were checked
+    against the folder by hand (`FACTS`), so it is never backfilled. `project` itself is returned when nothing is
+    missing."""
     stacks, ports = project.get("stacks"), project.get("ports")
     stacks = dict(stacks) if isinstance(stacks, dict) else {}
     ports = dict(ports) if isinstance(ports, dict) else {}
@@ -1169,7 +1186,10 @@ def _backfilled(project: dict, component: str, assets: Path) -> dict:
     merged = dict(project, ports=ports)
     record = _stack_record(facts, component_values(merged, component))
     existing = stacks.get(component)
-    stacks[component] = _merge_missing(existing, record) if isinstance(existing, dict) else record
+    if isinstance(existing, dict) and existing.get("adopted"):
+        stacks[component] = existing
+    else:
+        stacks[component] = _merge_missing(existing, record) if isinstance(existing, dict) else record
     if not changed and stacks[component] == existing:
         return project
     return dict(merged, stacks=stacks)
@@ -1316,6 +1336,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                        help="take Keel's version of this existing file (repeatable)")
     adopt.add_argument("--overwrite", action="store_true",
                        help="take Keel's version of every existing file Keel writes (settings are still merged)")
+    adopt.add_argument("--default-branch", help="the repository's default branch (default: origin/HEAD, else a "
+                       "local main or master, else the current branch)")
     adopt.add_argument("--root", default=".")
     adopt.add_argument("--assets", default=str(DEFAULT_ASSETS))
 
@@ -1369,6 +1391,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             values = {"app_name": args.name, "AppName": pascal(args.name),
                       "base_pkg": args.base_pkg or default_base_pkg(args.name),
                       "keel_repo": resolve_keel_repo(args.keel_repo), "keel_ref": args.keel_ref}
+            if args.default_branch:
+                values["default_branch"] = args.default_branch
             for line in adopt_project(root, values, Path(args.assets), args.replace, args.overwrite):
                 print(line)
             print(f"ADOPTED {args.name} in {root.resolve()}")
