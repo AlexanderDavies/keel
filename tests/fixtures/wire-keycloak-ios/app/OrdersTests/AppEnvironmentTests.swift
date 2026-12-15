@@ -25,10 +25,26 @@ struct AppEnvironmentTests {
         _ config: AppConfig = Self.config,
         scheme: String = "com.example.orders.app",
         keyStorage: InMemoryKeyStorage = InMemoryKeyStorage(),
+        defaults: UserDefaults = Self.launchedBefore(),
         transport: FakeHTTPTransport = FakeHTTPTransport()
     ) -> AppStartup {
         AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: keyStorage,
-                         scheme: scheme, makeTransport: { _ in transport })
+                         defaults: defaults, scheme: scheme, makeTransport: { _ in transport })
+    }
+
+    /// A throwaway `UserDefaults` suite, as after a fresh install.
+    static func freshInstall() -> UserDefaults {
+        let name = "test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    /// The same, for an install that has launched before.
+    static func launchedBefore() -> UserDefaults {
+        let defaults = freshInstall()
+        defaults.set(true, forKey: KeychainTokenStore.installedMarker)
+        return defaults
     }
 
     func ready(_ startup: AppStartup) throws -> AppEnvironment {
@@ -48,7 +64,7 @@ struct AppEnvironmentTests {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        let startup = AppStartup.live(bundle: .main, databaseFolder: folder)
+        let startup = AppStartup.live(bundle: .main, databaseFolder: folder, defaults: Self.launchedBefore())
 
         guard case let .ready(environment) = startup else {
             Issue.record("expected ready, got \(startup)")
@@ -67,7 +83,7 @@ struct AppEnvironmentTests {
         let startup = AppStartup.start(
             loadConfig: { () throws(AppConfig.LoadError) -> AppConfig in throw .missing(key: "API_BASE_URL") },
             openDatabase: { try AppDatabase.inMemory() },
-            keyStorage: InMemoryKeyStorage(),
+            keyStorage: InMemoryKeyStorage(), defaults: Self.launchedBefore(),
             scheme: "com.example.orders.app"
         )
 
@@ -78,7 +94,7 @@ struct AppEnvironmentTests {
         let startup = AppStartup.start(
             loadConfig: { Self.config },
             openDatabase: { throw Broken() },
-            keyStorage: InMemoryKeyStorage(),
+            keyStorage: InMemoryKeyStorage(), defaults: Self.launchedBefore(),
             scheme: "com.example.orders.app"
         )
 
@@ -91,7 +107,7 @@ struct AppEnvironmentTests {
         let file = folder.appending(path: "not-a-folder")
         try Data().write(to: file)
 
-        #expect(AppStartup.live(bundle: .main, databaseFolder: file).failure == .storage)
+        #expect(AppStartup.live(bundle: .main, databaseFolder: file, defaults: Self.launchedBefore()).failure == .storage)
     }
 
     @Test func failure_message_isUserCopy() {
@@ -114,6 +130,18 @@ struct AppEnvironmentTests {
         #expect(start(noIssuer).failure == .config(.missing(key: "OIDC_ISSUER")))
         #expect(start(noClient).failure == .config(.missing(key: "OIDC_CLIENT_ID")))
         #expect(start(scheme: "").failure == .config(.missing(key: "PRODUCT_BUNDLE_IDENTIFIER")))
+    }
+
+    /// The Keychain outlives a deleted app: a reinstall's first launch forgets the previous install's session.
+    @Test func freshInstall_start_isSignedOut() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "access-1", expiresAt: .distantFuture, refreshToken: "refresh-1")
+        )
+        let environment = try ready(start(keyStorage: keyStorage, defaults: Self.freshInstall()))
+
+        #expect(await !environment.auth.isSignedIn)
+        #expect(try KeychainTokenStore(storage: keyStorage).load() == nil)
     }
 
     /// `GET /v1/ping` needs no sign-in: it goes out on the plain transport, never with a token.

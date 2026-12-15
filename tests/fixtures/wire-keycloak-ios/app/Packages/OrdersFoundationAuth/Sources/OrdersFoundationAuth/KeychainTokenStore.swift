@@ -41,4 +41,17 @@ public struct KeychainTokenStore: Sendable {
     public func clear() throws {
         try storage.delete(key: Self.key)
     }
+
+    /// The `UserDefaults` key that marks this install as launched. UserDefaults goes with a deleted app; the Keychain
+    /// does not, so without it a reinstall would come back signed in as whoever used the app before.
+    public static let installedMarker = "auth.installed"
+
+    /// On an install's first launch, forgets any session a previous install left in the Keychain, then marks the
+    /// install; later launches keep the session. A refused delete throws and leaves the marker unset, so the next
+    /// launch tries again.
+    public func forgetPreviousInstall(defaults: UserDefaults) throws {
+        guard !defaults.bool(forKey: Self.installedMarker) else { return }
+        try clear()
+        defaults.set(true, forKey: Self.installedMarker)
+    }
 }

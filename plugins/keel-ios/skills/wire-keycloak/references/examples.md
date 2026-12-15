@@ -119,8 +119,10 @@ enum AppStartup {
     static let databaseName = "Orders.sqlite"
 
     /// The app as shipped: `AppConfig` from `bundle`, the database in `databaseFolder` (Application Support by
-    /// default), the session in the Keychain, the URL scheme (and sign-in redirect) from the bundle id.
-    static func live(bundle: Bundle = .main, databaseFolder: URL? = nil) -> AppStartup {
+    /// default), the session in the Keychain (forgotten on an install's first launch), the URL scheme (and sign-in
+    /// redirect) from the bundle id.
+    static func live(bundle: Bundle = .main, databaseFolder: URL? = nil, defaults: UserDefaults = .standard)
+        -> AppStartup {
         start(
             loadConfig: { () throws(AppConfig.LoadError) -> AppConfig in try AppConfig.load(from: bundle) },
             openDatabase: {
@@ -131,6 +133,7 @@ enum AppStartup {
                 return try AppDatabase(path: folder.appending(path: databaseName).path)
             },
             keyStorage: KeychainKeyStorage(service: bundle.bundleIdentifier ?? ""),
+            defaults: defaults,
             scheme: bundle.bundleIdentifier ?? ""
         )
     }
@@ -141,6 +144,7 @@ enum AppStartup {
         loadConfig: () throws(AppConfig.LoadError) -> AppConfig,
         openDatabase: () throws -> AppDatabase,
         keyStorage: any KeyStorage,
+        defaults: UserDefaults,
         scheme: String,
         makeTransport: (AppConfig) -> any HTTPTransport = { URLSessionHTTPTransport(appVersion: $0.appVersion) }
     ) -> AppStartup {
@@ -169,6 +173,12 @@ enum AppStartup {
             return .failed(.storage)
         }
         let statusRepository = GRDBStatusRepository(database: database)
+        // The Keychain outlives a deleted app: a reinstall starts signed out, never as the previous user.
+        do {
+            try KeychainTokenStore(storage: keyStorage).forgetPreviousInstall(defaults: defaults)
+        } catch {
+            log.error("startup: old session not cleared \(String(describing: error), privacy: .public)")
+        }
         let (sessionEnded, ended) = AsyncStream.makeStream(of: Void.self)
         let transport = makeTransport(config)
         // Signing out wipes the session (AppAuthService) and then every Data package's user data (guide §6.6).
@@ -312,6 +322,28 @@ enum AppStartup {
 }
 ```
 
+## `app/Orders/PendingDeepLink.swift`
+
+```swift
+import OrdersFeatureHome
+
+/// A deep link that arrived while signed out: held, then opened once the user signs in, so it is not lost behind the
+/// sign-in screen. One at a time: a newer link replaces an older one.
+struct PendingDeepLink: Equatable {
+    private(set) var route: HomeRoute?
+
+    mutating func hold(_ route: HomeRoute) {
+        self.route = route
+    }
+
+    /// The held route, once: taking it clears it.
+    mutating func take() -> HomeRoute? {
+        defer { route = nil }
+        return route
+    }
+}
+```
+
 ## `app/Orders/RootView.swift`
 
 ```swift
@@ -321,11 +353,13 @@ import OrdersUI
 
 /// The app's root: sign-in until there is a session, then Home in its navigation stack (with "Sign out" below it); the
 /// startup error if startup failed. Home's view model is built per session, so nothing of a previous user's screen
-/// survives a sign-out. Routes deep links and hands scene phase to the lifecycle coordinator.
+/// survives a sign-out. Routes deep links (one that arrives while signed out opens after sign-in) and hands scene
+/// phase to the lifecycle coordinator.
 @MainActor
 struct RootView: View {
     private let startup: AppStartup
     @State private var router = HomeRouter()
+    @State private var pendingLink = PendingDeepLink()
     @State private var session: SignInViewModel?
     @State private var home: HomeViewModel?
     @State private var lifecycle: LifecycleCoordinator?
@@ -360,13 +394,16 @@ struct RootView: View {
                                     .accessibilityIdentifier("signin.signOut")
                                 }
                         }
-                        .onOpenURL { url in
-                            if let route = environment.deepLinks.route(for: url) {
-                                router.open(route)
-                            }
-                        }
                     } else {
                         SignInView(model: session)
+                    }
+                }
+                .onOpenURL { url in
+                    guard let route = environment.deepLinks.route(for: url) else { return }
+                    if session.state == .signedIn, home != nil {
+                        router.open(route)
+                    } else {
+                        pendingLink.hold(route)
                     }
                 }
                 .task { await session.start() }
@@ -395,6 +432,9 @@ struct RootView: View {
         let model = ViewModelFactory(environment: environment).home()
         home = model
         lifecycle = LifecycleCoordinator { await model.load() }
+        if let route = pendingLink.take() {
+            router.open(route)
+        }
     }
 }
 ```
@@ -674,10 +714,26 @@ struct AppEnvironmentTests {
         _ config: AppConfig = Self.config,
         scheme: String = "com.example.orders.app",
         keyStorage: InMemoryKeyStorage = InMemoryKeyStorage(),
+        defaults: UserDefaults = Self.launchedBefore(),
         transport: FakeHTTPTransport = FakeHTTPTransport()
     ) -> AppStartup {
         AppStartup.start(loadConfig: { config }, openDatabase: { try AppDatabase.inMemory() }, keyStorage: keyStorage,
-                         scheme: scheme, makeTransport: { _ in transport })
+                         defaults: defaults, scheme: scheme, makeTransport: { _ in transport })
+    }
+
+    /// A throwaway `UserDefaults` suite, as after a fresh install.
+    static func freshInstall() -> UserDefaults {
+        let name = "test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    /// The same, for an install that has launched before.
+    static func launchedBefore() -> UserDefaults {
+        let defaults = freshInstall()
+        defaults.set(true, forKey: KeychainTokenStore.installedMarker)
+        return defaults
     }
 
     func ready(_ startup: AppStartup) throws -> AppEnvironment {
@@ -697,7 +753,7 @@ struct AppEnvironmentTests {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        let startup = AppStartup.live(bundle: .main, databaseFolder: folder)
+        let startup = AppStartup.live(bundle: .main, databaseFolder: folder, defaults: Self.launchedBefore())
 
         guard case let .ready(environment) = startup else {
             Issue.record("expected ready, got \(startup)")
@@ -716,7 +772,7 @@ struct AppEnvironmentTests {
         let startup = AppStartup.start(
             loadConfig: { () throws(AppConfig.LoadError) -> AppConfig in throw .missing(key: "API_BASE_URL") },
             openDatabase: { try AppDatabase.inMemory() },
-            keyStorage: InMemoryKeyStorage(),
+            keyStorage: InMemoryKeyStorage(), defaults: Self.launchedBefore(),
             scheme: "com.example.orders.app"
         )
 
@@ -727,7 +783,7 @@ struct AppEnvironmentTests {
         let startup = AppStartup.start(
             loadConfig: { Self.config },
             openDatabase: { throw Broken() },
-            keyStorage: InMemoryKeyStorage(),
+            keyStorage: InMemoryKeyStorage(), defaults: Self.launchedBefore(),
             scheme: "com.example.orders.app"
         )
 
@@ -740,7 +796,7 @@ struct AppEnvironmentTests {
         let file = folder.appending(path: "not-a-folder")
         try Data().write(to: file)
 
-        #expect(AppStartup.live(bundle: .main, databaseFolder: file).failure == .storage)
+        #expect(AppStartup.live(bundle: .main, databaseFolder: file, defaults: Self.launchedBefore()).failure == .storage)
     }
 
     @Test func failure_message_isUserCopy() {
@@ -763,6 +819,18 @@ struct AppEnvironmentTests {
         #expect(start(noIssuer).failure == .config(.missing(key: "OIDC_ISSUER")))
         #expect(start(noClient).failure == .config(.missing(key: "OIDC_CLIENT_ID")))
         #expect(start(scheme: "").failure == .config(.missing(key: "PRODUCT_BUNDLE_IDENTIFIER")))
+    }
+
+    /// The Keychain outlives a deleted app: a reinstall's first launch forgets the previous install's session.
+    @Test func freshInstall_start_isSignedOut() async throws {
+        let keyStorage = InMemoryKeyStorage()
+        try KeychainTokenStore(storage: keyStorage).save(
+            SessionTokens(accessToken: "access-1", expiresAt: .distantFuture, refreshToken: "refresh-1")
+        )
+        let environment = try ready(start(keyStorage: keyStorage, defaults: Self.freshInstall()))
+
+        #expect(await !environment.auth.isSignedIn)
+        #expect(try KeychainTokenStore(storage: keyStorage).load() == nil)
     }
 
     /// `GET /v1/ping` needs no sign-in: it goes out on the plain transport, never with a token.
@@ -878,6 +946,39 @@ struct LifecycleCoordinatorTests {
         await lifecycle.handle(.active)
 
         #expect(counter.count == 1)
+    }
+}
+```
+
+## `app/OrdersTests/PendingDeepLinkTests.swift`
+
+```swift
+import Testing
+import OrdersFeatureHome
+@testable import Orders
+
+struct PendingDeepLinkTests {
+    @Test func held_take_returnsItOnce() {
+        var pending = PendingDeepLink()
+        pending.hold(.home)
+
+        #expect(pending.take() == .home)
+        #expect(pending.take() == nil)
+    }
+
+    @Test func nothingHeld_take_isNil() {
+        var pending = PendingDeepLink()
+
+        #expect(pending.take() == nil)
+    }
+
+    @Test func heldTwice_take_isTheNewer() {
+        var pending = PendingDeepLink()
+        pending.hold(.home)
+        pending.hold(.home)
+
+        #expect(pending.take() == .home)
+        #expect(pending.route == nil)
     }
 }
 ```
@@ -1478,6 +1579,19 @@ public struct KeychainTokenStore: Sendable {
     public func clear() throws {
         try storage.delete(key: Self.key)
     }
+
+    /// The `UserDefaults` key that marks this install as launched. UserDefaults goes with a deleted app; the Keychain
+    /// does not, so without it a reinstall would come back signed in as whoever used the app before.
+    public static let installedMarker = "auth.installed"
+
+    /// On an install's first launch, forgets any session a previous install left in the Keychain, then marks the
+    /// install; later launches keep the session. A refused delete throws and leaves the marker unset, so the next
+    /// launch tries again.
+    public func forgetPreviousInstall(defaults: UserDefaults) throws {
+        guard !defaults.bool(forKey: Self.installedMarker) else { return }
+        try clear()
+        defaults.set(true, forKey: Self.installedMarker)
+    }
 }
 ```
 
@@ -1822,6 +1936,16 @@ import OrdersFoundationStorage
 import Testing
 @testable import OrdersFoundationAuth
 
+struct DeleteRefused: Error {}
+
+/// Key storage whose deletes always fail, as a locked or broken Keychain might.
+struct UndeletableStorage: KeyStorage {
+    let inner = InMemoryKeyStorage()
+    func get(key: String) throws -> Data? { try inner.get(key: key) }
+    func set(_ value: Data, key: String) throws { try inner.set(value, key: key) }
+    func delete(key: String) throws { throw DeleteRefused() }
+}
+
 struct KeychainTokenStoreTests {
     static let tokens = SessionTokens(
         accessToken: "access", expiresAt: Date(timeIntervalSince1970: 1_000), refreshToken: "refresh"
@@ -1851,6 +1975,46 @@ struct KeychainTokenStoreTests {
         let store = KeychainTokenStore(storage: InMemoryKeyStorage(["auth.session": Data("{".utf8)]))
 
         #expect(throws: DecodingError.self) { try store.load() }
+    }
+
+    /// A throwaway `UserDefaults` suite: a fresh install has none of the app's keys.
+    static func freshDefaults() -> UserDefaults {
+        let name = "test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    /// The Keychain outlives a deleted app; UserDefaults does not. A reinstall starts signed out.
+    @Test func firstLaunch_forgetPreviousInstall_clearsTheSessionAndMarksTheInstall() throws {
+        let store = KeychainTokenStore(storage: InMemoryKeyStorage())
+        try store.save(Self.tokens)
+        let defaults = Self.freshDefaults()
+
+        try store.forgetPreviousInstall(defaults: defaults)
+
+        #expect(try store.load() == nil)
+        #expect(defaults.bool(forKey: KeychainTokenStore.installedMarker))
+    }
+
+    @Test func laterLaunch_forgetPreviousInstall_keepsTheSession() throws {
+        let store = KeychainTokenStore(storage: InMemoryKeyStorage())
+        let defaults = Self.freshDefaults()
+        try store.forgetPreviousInstall(defaults: defaults)
+        try store.save(Self.tokens)
+
+        try store.forgetPreviousInstall(defaults: defaults)
+
+        #expect(try store.load() == Self.tokens)
+    }
+
+    @Test func refusedDelete_forgetPreviousInstall_throwsAndTriesAgainNextLaunch() throws {
+        let store = KeychainTokenStore(storage: UndeletableStorage())
+        let defaults = Self.freshDefaults()
+
+        #expect(throws: DeleteRefused.self) { try store.forgetPreviousInstall(defaults: defaults) }
+
+        #expect(!defaults.bool(forKey: KeychainTokenStore.installedMarker))
     }
 
     @Test func tokens_access_isTheAccessTokenAndExpiry() {
