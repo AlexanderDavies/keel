@@ -908,3 +908,12 @@ class AddComponentSkillTests(unittest.TestCase):
         self.assertIn("`keel state`", step)
         self.assertIn("/keel-core:upgrade", step)
         self.assertIn("AskUserQuestion", step)
+
+    def test_apps_left_behind_are_asked_only_about_the_component_just_added(self):
+        """An app that answered "Not now" is not asked again each time anything else is added."""
+        text = self.SKILL.read_text()
+        step = " ".join(text[text.index("8. Apps left behind."):].split())
+        self.assertIn("only when the component just added is a server or `<iam>`", step)
+        self.assertIn("about the component just added", step)
+        self.assertIn("is not asked again", step)
+        self.assertIn("A database, telemetry or Kafka added asks no app anything", step)
