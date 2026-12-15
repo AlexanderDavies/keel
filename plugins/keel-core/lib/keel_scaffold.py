@@ -533,7 +533,8 @@ def _stack_record(facts: dict, values: Dict[str, str]) -> dict:
 # stack.json keys that are not facts about the project: `ports` live in project.json `ports`, `project_files` are
 # assets to copy, `project_file_endpoints` names the endpoint a project file specifies, and `reserved_values` lists
 # values a stack cannot build with.
-NOT_RECORDED = ("component", "source_dir", "ports", "project_files", "project_file_endpoints", "reserved_values")
+NOT_RECORDED = ("component", "source_dir", "ports", "project_files", "project_file_endpoints", "reserved_values",
+                "adopt_hints")
 
 
 def _inside(base: Path, rel: object, what: str) -> Path:
@@ -630,6 +631,56 @@ def stack_assets(plugin_root: Path, plugin_id: str) -> Optional[Path]:
         if (candidate / "assets" / "component").is_dir():
             return candidate / "assets" / "component"
     return None
+
+
+def installed_stacks(plugin_root: Path) -> Dict[str, Path]:
+    """plugin name -> assets/component for every stack plugin found next to keel-core (repo or plugin cache)."""
+    plugin_root = Path(plugin_root).resolve()
+    names = set()
+    for parent in (plugin_root.parent, plugin_root.parent.parent):
+        if parent.is_dir():
+            names.update(p.name for p in parent.iterdir() if p.is_dir() and p.name.startswith("keel-"))
+    found = {}
+    for name in sorted(names - {"keel-core"}):
+        assets = stack_assets(plugin_root, name)
+        if assets is not None and (assets / "stack.json").is_file():
+            found[name] = assets
+    return found
+
+
+def _hint_matches(folder: Path, hint: object) -> bool:
+    if not isinstance(hint, dict) or not isinstance(hint.get("file"), str):
+        return False
+    pattern = hint.get("pattern")
+    for path in folder.glob(hint["file"]):
+        if not isinstance(pattern, str):
+            return True
+        try:
+            if path.is_file() and re.search(pattern, path.read_text(encoding="utf-8", errors="ignore"), re.M):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def adopt_suggestions(root: Path, stacks: Dict[str, Path]) -> List[Tuple[str, str]]:
+    """(folder, plugin id) for each top-level folder whose files match a stack's `adopt_hints`. Folders that are
+    reserved, hidden or already components are skipped; a folder can match more than one stack."""
+    root = Path(root)
+    project = load_values(root) if (root / PROJECT_FILE).exists() else {}
+    components = project.get("components") if isinstance(project.get("components"), dict) else {}
+    suggestions = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        if folder.name.startswith(".") or folder.name in RESERVED_FOLDERS or folder.name in components:
+            continue
+        for name, assets in sorted(stacks.items()):
+            try:
+                hints = stack_facts(assets).get("adopt_hints") or []
+            except ScaffoldError:
+                continue
+            if any(_hint_matches(folder, hint) for hint in hints):
+                suggestions.append((folder.name, f"{name}@keel"))
+    return suggestions
 
 
 def suggest_component_name(root: Path, default: str) -> str:
@@ -1232,6 +1283,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     suggest = sub.add_parser("suggest-component", help="print a free folder name for a stack's component")
     where = suggest.add_mutually_exclusive_group(required=True)
+    where.add_argument("--adopt", action="store_true",
+                       help="print `<folder> <plugin>` for each existing folder a stack recognises")
     where.add_argument("--assets", help="the stack plugin's assets/component directory")
     where.add_argument("--plugin", help="plugin id, e.g. keel-postgres@keel; its assets are looked up next to keel-core")
     suggest.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
@@ -1275,6 +1328,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{verb} {args.component}: {len(written)} files written or updated")
             for line in report:
                 print(line)
+        elif args.command == "suggest-component" and args.adopt:
+            suggestions = adopt_suggestions(root, installed_stacks(CORE_ROOT))
+            for folder, plugin_id in suggestions:
+                print(f"{folder} {plugin_id}")
+            if not suggestions:
+                print("NONE no folder matches a stack's adopt hints")
         elif args.command == "suggest-component":
             assets = Path(args.assets) if args.assets else stack_assets(CORE_ROOT, args.plugin)
             if assets is None:

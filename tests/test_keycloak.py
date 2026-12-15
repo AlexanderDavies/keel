@@ -52,7 +52,9 @@ class KeycloakComponentTests(unittest.TestCase):
                          {"component": "iam", "kind": "keycloak", "role": "shared", "source_dir": "iam",
                           "ports": {"keycloak": 8180, "keycloak_management": 9180}, "image": IMAGE, "realm": "realm",
                           "block_files": ["lib/realm-check.py", "lib/export-realm.sh"],
-                          "client_label": "sign-in via"})
+                          "client_label": "sign-in via",
+                          "adopt_hints": [{"file": "docker-compose.y*ml",
+                                           "pattern": r"^\s*image:\s*\S*keycloak/keycloak"}]})
 
     def test_add_iam_ports_and_render(self):
         written = self.add()
