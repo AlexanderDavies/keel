@@ -936,6 +936,20 @@ def _plan_adopted_skeleton(root: Path, component_dir: Path, planned: List[Tuple[
     return taken
 
 
+def _flat_facts(record: dict, skip: Tuple[str, ...] = (), prefix: str = "") -> List[str]:
+    """`key=value` per leaf of a stack record, dotted for nested keys."""
+    shown = []
+    for key in sorted(record):
+        if key in skip:
+            continue
+        value = record[key]
+        if isinstance(value, dict):
+            shown += _flat_facts(value, prefix=f"{prefix}{key}.")
+        else:
+            shown.append(f"{prefix}{key}={value}")
+    return shown
+
+
 def _take_only(root: Path, component: str, assets: Path, project: dict, take: List[str], overwrite: bool,
                report: List[str]) -> List[Path]:
     """`--take` on a component already adopted from the same plugin: write just the named skeleton files."""
@@ -1019,6 +1033,12 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     record = _stack_record(facts, values)
     if adopt:
         record["adopted"] = True
+        shown = _flat_facts(record, skip=("adopted", "kind", "role", "wires", "calls", "receivers", "client_alerts",
+                                          "block_files", "client_label", "schemas"))
+        if shown:
+            report.append(f"FACTS {component}: {', '.join(shown)} — Keel's defaults: check each against the folder "
+                          f"and correct stacks.{component} in .keel/project.json where it differs (remove one it "
+                          "does not have)")
 
     edits: Dict[Path, str] = {}
     for asset_name, project_rel, block_id in BLOCK_INSERTS:

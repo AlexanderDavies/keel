@@ -221,6 +221,14 @@ class AdoptComponentTests(TempDirTest):
         self.assertEqual(project["components"], {"server": "keel-spring-boot@keel"})
         self.assertTrue(project["stacks"]["server"]["adopted"])
 
+    def test_facts_are_reported_for_checking(self):
+        report = self.adopt(assets=PLUGINS / "keel-postgres" / "assets" / "component")
+        facts = [line for line in report if line.startswith("FACTS server:")]
+        self.assertEqual(len(facts), 1, report)
+        self.assertIn("image=postgres:", facts[0])
+        self.assertIn("roles.monitor=orders_monitor", facts[0])
+        self.assertIn("stacks.server", facts[0])
+
     def test_folder_must_exist(self):
         before = snapshot(self.tmp)
         with self.assertRaises(sc.ScaffoldError) as ctx:

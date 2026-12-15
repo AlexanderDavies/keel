@@ -49,13 +49,17 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
    2. `keel add-component <folder> --plugin <plugin> --assets <assets> --adopt [--port <name>=<port>]...`, adding
       `--overwrite` in overwrite mode (the component `CLAUDE.md` and rules are replaced). The assets are the stack
       plugin's `assets/component` (`keel suggest-component --plugin <plugin>` errors if it is not loaded).
-   3. Read the `ABSENT` lines. Take only Keel tooling the component can run as it is (lint configuration, the
+   3. Read the `FACTS` line: they are Keel's defaults for a new component (image, database, roles, …). Check each
+      against the folder and edit `stacks.<folder>` in `.keel/project.json` to what it really has; remove a fact it
+      does not have (a Postgres with no monitor role has no `roles.monitor`, so `obs` refuses to scrape it until one
+      exists). A difference from Keel's practice is an audit finding (step 8).
+   4. Read the `ABSENT` lines. Take only Keel tooling the component can run as it is (lint configuration, the
       layering or realm check, coverage scripts) by re-running step 2's command with `--take <path>` per file
       (`--overwrite` to replace one the folder has); on an adopted component that writes just those files. Leave
       structure (packages, entry points) for the audit.
-   4. Make the component's CI job and `dev.sh` entry run this folder's real build: edit them inside the
+   5. Make the component's CI job and `dev.sh` entry run this folder's real build: edit them inside the
       `components` block of `.github/workflows/keel.yml` and `dev.sh` (`keel upgrade` never touches that block).
-   5. Run the component's gate as its `CLAUDE.md` names it. Then
+   6. Run the component's gate as its `CLAUDE.md` names it. Then
       `keel checkpoint --phase "adopt" --step "<folder> adopted" --next "<next>" --note "<ports, takes, CI edits>"`
       and commit `chore: adopt <folder> as a <stack> component`.
 4. **Wiring as it is.** For each link the code already has (server → database, server → Kafka, server → Keycloak,
