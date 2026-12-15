@@ -695,6 +695,107 @@ def new_project(root: Path, values: Dict[str, str], assets: Path) -> List[Path]:
     return written + [project_file]
 
 
+# Files whose Keel blocks can be appended after the project's own text without changing what the file does.
+APPENDABLE_SUFFIXES = (".md", ".gitattributes")
+
+
+def _appendable(target: Path) -> bool:
+    return target.name.endswith(APPENDABLE_SUFFIXES)
+
+
+def _same_content(target: Path, source: Path, text: Optional[str]) -> bool:
+    try:
+        return target.read_bytes() == (source.read_bytes() if text is None else text.encode("utf-8"))
+    except OSError:
+        return False
+
+
+def _adopt_plan(root: Path, planned: List[Tuple[Path, Path, Optional[str]]], routing: str,
+                values: Dict[str, str], replace: List[str], overwrite: bool, merge_md: bool = True
+                ) -> Tuple[List[Tuple[Path, Path, Optional[str]]], Dict[Path, str], List[str], List[str]]:
+    """Classify each planned (source, target, text) for adoption. Returns (files to write whole, merged texts,
+    report lines, conflict lines). Never touches the disk."""
+    unknown = sorted(set(replace) - {t.relative_to(root).as_posix() for _, t, _ in planned})
+    if unknown:
+        raise ScaffoldError("--replace names files Keel does not write: " + ", ".join(unknown))
+    whole: List[Tuple[Path, Path, Optional[str]]] = []
+    merged: Dict[Path, str] = {}
+    report: List[str] = []
+    conflicts: List[str] = []
+    for source, target, text in planned:
+        rel = target.relative_to(root).as_posix()
+        if rel == SETTINGS_REL and target.exists():
+            settings = merge_settings(_read_settings(target), json.loads(text or "{}"))
+            merged[target] = json.dumps(settings, indent=2) + "\n"
+            report.append(f"MERGED {rel} (settings)")
+            continue
+        if not target.exists():
+            whole.append((source, target, text))
+            report.append(f"WROTE {rel}")
+            continue
+        if _same_content(target, source, text):
+            continue
+        if overwrite or rel in replace:
+            whole.append((source, target, text))
+            report.append(f"REPLACED {rel}")
+            continue
+        template = source.read_text(encoding="utf-8") if text is not None else ""
+        wanted = list(blocks(template))
+        if not wanted:
+            report.append(f"KEPT {rel}")
+            continue
+        try:
+            current = target.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            current = ""
+        missing = [i for i in wanted if i not in blocks(current)]
+        if not missing:
+            report.append(f"KEPT {rel} (has Keel's blocks)")
+        elif merge_md and _appendable(target):
+            merged[target] = add_missing_blocks(current, template, routing, missing, values)
+            report.append(f"MERGED {rel} (+{', '.join(missing)})")
+        else:
+            conflicts.append(f"CONFLICT {rel}: exists without Keel's blocks ({', '.join(missing)}); pass "
+                             f"--replace {rel} to take Keel's version (yours stays in git history), --overwrite for "
+                             "every file, or add the blocks by hand")
+    return whole, merged, report, conflicts
+
+
+def adopt_project(root: Path, values: Dict[str, str], assets: Path, replace: Optional[List[str]] = None,
+                  overwrite: bool = False) -> List[str]:
+    """Bring an existing repository under Keel. Merge mode (default) writes missing files, appends Keel's blocks to
+    Markdown that lacks them and keeps the rest; a non-Markdown file without its blocks is a CONFLICT and nothing is
+    written. `replace` names files to take Keel's version of; `overwrite` does so for every differing file. Settings
+    are always merged. Returns the report lines."""
+    root, assets = Path(root), Path(assets)
+    validate_app_name(values.get("app_name", ""))
+    validate_base_pkg(values.get("base_pkg", ""))
+    validate_keel_repo(values.get("keel_repo", DEFAULT_KEEL_REPO))
+    values = dict(values, keel_ref=values.get("keel_ref", DEFAULT_KEEL_REF))
+    validate_keel_ref(values["keel_ref"])
+    project_file = root / PROJECT_FILE
+    if project_file.exists():
+        raise ScaffoldError(f"{PROJECT_FILE} exists: this is already a Keel project; use keel upgrade")
+    branch = (git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip() if root.is_dir() else ""
+    if branch and "default_branch" not in values:
+        values["default_branch"] = branch
+    routing = _routing(assets)
+    rendered_values = dict(values, routing=routing)
+    planned = _plan_tree(assets / "project", root, rendered_values)
+    whole, merged, report, conflicts = _adopt_plan(root, planned, routing, rendered_values, list(replace or []),
+                                                   overwrite)
+    if conflicts:
+        raise ScaffoldError("nothing written:\n" + "\n".join(conflicts))
+    written = _write_planned(whole)
+    for target, text in merged.items():
+        target.write_text(text, encoding="utf-8")
+    project_file.parent.mkdir(parents=True, exist_ok=True)
+    project_file.write_text(json.dumps(dict(values, adopted=True), indent=2, sort_keys=True) + "\n",
+                            encoding="utf-8")
+    _record_delivered(root, _blocks_of(root, written + [t for t in merged if t.name != "settings.json"]))
+    return report
+
+
 BLOCK_INSERTS = (("dev-entry.sh", "dev.sh", "components"),
                  ("ci-job.yml", ".github/workflows/keel.yml", "components"),
                  ("product-row.md", "docs/specs/product.md", "component-map"))
@@ -1012,6 +1113,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     new.add_argument("--root", default=".")
     new.add_argument("--assets", default=str(DEFAULT_ASSETS))
 
+    adopt = sub.add_parser("adopt", help="bring an existing repository under Keel")
+    adopt.add_argument("--name", required=True, help="kebab-case app name, e.g. orders")
+    adopt.add_argument("--base-pkg", help="base Java package (default com.example.<name>)")
+    adopt.add_argument("--keel-repo", help="GitHub owner/name Keel is fetched from (default: $KEEL_REPO, else "
+                       f"{DEFAULT_KEEL_REPO})")
+    adopt.add_argument("--keel-ref", default=DEFAULT_KEEL_REF)
+    adopt.add_argument("--replace", action="append", default=[], metavar="PATH",
+                       help="take Keel's version of this existing file (repeatable)")
+    adopt.add_argument("--overwrite", action="store_true",
+                       help="take Keel's version of every existing file Keel writes (settings are still merged)")
+    adopt.add_argument("--root", default=".")
+    adopt.add_argument("--assets", default=str(DEFAULT_ASSETS))
+
     add = sub.add_parser("add-component", help="scaffold a component from a stack plugin's assets")
     add.add_argument("component", help="folder name, e.g. api")
     add.add_argument("--plugin", required=True, help="plugin id to enable, e.g. keel-spring-boot@keel")
@@ -1039,7 +1153,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     _register_extra_commands(sub)
     args = parser.parse_args(argv)
     try:
-        root = Path(args.root) if args.command == "new-project" else None
+        root = Path(args.root) if args.command in ("new-project", "adopt") else None
         if args.command in ("add-component", "suggest-component", "enable-plugin", "upgrade"):
             root = resolve_root(args.root)
         if args.command == "new-project":
@@ -1048,6 +1162,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                       "keel_ref": args.keel_ref}
             written = new_project(root, values, Path(args.assets))
             print(f"CREATED {len(written)} files in {root.resolve()}")
+        elif args.command == "adopt":
+            values = {"app_name": args.name, "AppName": pascal(args.name),
+                      "base_pkg": args.base_pkg or default_base_pkg(args.name),
+                      "keel_repo": resolve_keel_repo(args.keel_repo), "keel_ref": args.keel_ref}
+            for line in adopt_project(root, values, Path(args.assets), args.replace, args.overwrite):
+                print(line)
+            print(f"ADOPTED {args.name} in {root.resolve()}")
         elif args.command == "add-component":
             project, report = load_values(root), []
             values = dict(project, **parse_inputs(args.value, project))

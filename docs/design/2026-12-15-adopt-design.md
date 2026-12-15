@@ -1,7 +1,11 @@
 # Adopt: bringing an existing project under Keel — Design
 
 - **Date:** 2026-12-15
-- **Status:** Draft, for approval
+- **Status:** Approved 2026-12-15, with amendment 1
+
+| Amendment | Date | Change |
+|-----------|------|--------|
+| 1 | 2026-12-15 | Both modes, per the user: merge (never overwrite, the default) and overwrite (`--overwrite`: Keel's version replaces every file Keel writes). Cloak uses overwrite. |
 - **Builds on:** `main` at 47e0969 (release 0.1.4), `docs/design/2026-11-02-keel-framework-design.md`
   ("Reference-app proof (after Slice 3)")
 - **First user:** the author's reference app, Cloak (`~/Workspace/Cloak`): Spring Boot server, Postgres, Kafka,
@@ -95,6 +99,10 @@ It plans `assets/project` the way `new-project` does. Per target:
 | exists, other | untouched | `KEPT <path>` (no blocks in the asset) or `CONFLICT <path>` (asset has blocks) |
 | named in `--replace` | Keel's version written | `REPLACED <path>` |
 
+`--overwrite` turns every `MERGED`, `KEPT` and `CONFLICT` row into `REPLACED`: Keel's version of each file it writes,
+the project's own content dropped (git history keeps it; the adopt skill carries what matters into the project-owned
+sections). It never deletes a file Keel does not write.
+
 Refuses when `.keel/project.json` exists ("already a Keel project; use `keel upgrade`") or when any `CONFLICT`
 remains (nothing is written: all or nothing). Writes `project.json` with `adopted: true` and the default branch, then
 records delivered blocks.
@@ -110,6 +118,8 @@ keel add-component <folder> --plugin <id> --assets <dir> --adopt [--port name=va
   ones (skeleton-relative paths after rendering), never over an existing file.
 - The component `CLAUDE.md` follows the merge rule above. The rules files and the product row are written as usual
   (a rules clash is an error).
+- `--overwrite` replaces the component `CLAUDE.md` and rules files with Keel's, and lets `--take` replace an
+  existing file. It still never writes the whole skeleton over the folder: only the paths named in `--take`.
 - `--port` overrides the allocated host ports (unknown names are refused). The allocation still refuses a port
   that is taken by another component.
 - The stack record and `components` are written as usual, with `adopted: true` on the stack record.
@@ -120,7 +130,9 @@ keel add-component <folder> --plugin <id> --assets <dir> --adopt [--port name=va
 
 1. Preconditions: a git repository, a clean tree, the default branch up to date with its remote. Ask the isolation
    preference. Branch `feature/<date>-adopt-keel`, `keel lane set feature`.
-2. `keel adopt`. Show every `KEPT`/`CONFLICT` and ask about each `CONFLICT` (replace, or merge by hand). Commit.
+2. Ask the mode with `AskUserQuestion`: **Merge** (Keel's blocks added, the project's files kept) or **Overwrite**
+   (Keel's files replace the project's; the skill moves what is specific to the product into §1/§2 first).
+   `keel adopt` with `--overwrite` or not. Show every `KEPT`/`CONFLICT` and ask about each `CONFLICT` (replace, or merge by hand). Commit.
 3. Components: `keel suggest-component --adopt` and a read of each top-level folder. Ask the user to confirm the
    stack and folder in one table. For each confirmed one (databases, then servers, then shared, then apps):
    `keel enable-plugin`, then `/reload-plugins` once for all of them. Then read its compose file and config for the
