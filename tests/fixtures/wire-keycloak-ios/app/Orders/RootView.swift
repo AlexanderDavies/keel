@@ -4,11 +4,13 @@ import OrdersUI
 
 /// The app's root: sign-in until there is a session, then Home in its navigation stack (with "Sign out" below it); the
 /// startup error if startup failed. Home's view model is built per session, so nothing of a previous user's screen
-/// survives a sign-out. Routes deep links and hands scene phase to the lifecycle coordinator.
+/// survives a sign-out. Routes deep links (one that arrives while signed out opens after sign-in) and hands scene
+/// phase to the lifecycle coordinator.
 @MainActor
 struct RootView: View {
     private let startup: AppStartup
     @State private var router = HomeRouter()
+    @State private var pendingLink = PendingDeepLink()
     @State private var session: SignInViewModel?
     @State private var home: HomeViewModel?
     @State private var lifecycle: LifecycleCoordinator?
@@ -43,13 +45,16 @@ struct RootView: View {
                                     .accessibilityIdentifier("signin.signOut")
                                 }
                         }
-                        .onOpenURL { url in
-                            if let route = environment.deepLinks.route(for: url) {
-                                router.open(route)
-                            }
-                        }
                     } else {
                         SignInView(model: session)
+                    }
+                }
+                .onOpenURL { url in
+                    guard let route = environment.deepLinks.route(for: url) else { return }
+                    if session.state == .signedIn, home != nil {
+                        router.open(route)
+                    } else {
+                        pendingLink.hold(route)
                     }
                 }
                 .task { await session.start() }
@@ -78,5 +83,8 @@ struct RootView: View {
         let model = ViewModelFactory(environment: environment).home()
         home = model
         lifecycle = LifecycleCoordinator { await model.load() }
+        if let route = pendingLink.take() {
+            router.open(route)
+        }
     }
 }

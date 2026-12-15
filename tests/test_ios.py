@@ -627,6 +627,29 @@ class WireKeycloakSkillTest(unittest.TestCase):
         for needle in ("CheckedIdentityProvider", ".well-known/openid-configuration", "5 s", "AuthError.cancelled"):
             self.assertIn(needle, text, needle)
 
+    def test_reinstall_signs_out_and_a_signed_out_link_waits(self):
+        """A reinstall's first launch forgets the Keychain session; a deep link opened while signed out opens after
+        sign-in (Slice 2 final-review follow-ups)."""
+        app = self.FIXTURE / "app"
+        store = (app / self.AUTH / "Sources" / "OrdersFoundationAuth" / "KeychainTokenStore.swift").read_text()
+        for needle in ('public static let installedMarker = "auth.installed"',
+                       "public func forgetPreviousInstall(defaults: UserDefaults) throws"):
+            self.assertIn(needle, store)
+        environment = (app / "Orders" / "AppEnvironment.swift").read_text()
+        self.assertIn("forgetPreviousInstall(defaults: defaults)", environment)
+        self.assertLess(environment.index("forgetPreviousInstall"), environment.index("let auth = AppAuthService("))
+        root = (app / "Orders" / "RootView.swift").read_text()
+        self.assertIn("pendingLink.hold(route)", root)
+        self.assertIn("if let route = pendingLink.take()", root)
+        self.assertEqual(root.count(".onOpenURL"), 1)
+        tests = (app / "OrdersTests" / "AppEnvironmentTests.swift").read_text()
+        self.assertIn("func freshInstall_start_isSignedOut(", tests)
+        self.assertTrue((app / "OrdersTests" / "PendingDeepLinkTests.swift").is_file())
+        text = " ".join(self.SKILL.read_text().split())
+        for needle in ("forgetPreviousInstall(defaults:)", "`auth.installed`", "PendingDeepLink",
+                       "a reinstall's first launch forgets it"):
+            self.assertIn(needle, text)
+
     def test_examples_carry_the_fixture(self):
         examples = (self.SKILL.parent / "references" / "examples.md").read_text()
         files = [self.FIXTURE / "iam" / "realm-additions.json"] + [p for p in (self.FIXTURE / "app").rglob("*")

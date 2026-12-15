@@ -41,8 +41,10 @@ enum AppStartup {
     static let databaseName = "Orders.sqlite"
 
     /// The app as shipped: `AppConfig` from `bundle`, the database in `databaseFolder` (Application Support by
-    /// default), the session in the Keychain, the URL scheme (and sign-in redirect) from the bundle id.
-    static func live(bundle: Bundle = .main, databaseFolder: URL? = nil) -> AppStartup {
+    /// default), the session in the Keychain (forgotten on an install's first launch), the URL scheme (and sign-in
+    /// redirect) from the bundle id.
+    static func live(bundle: Bundle = .main, databaseFolder: URL? = nil, defaults: UserDefaults = .standard)
+        -> AppStartup {
         start(
             loadConfig: { () throws(AppConfig.LoadError) -> AppConfig in try AppConfig.load(from: bundle) },
             openDatabase: {
@@ -53,6 +55,7 @@ enum AppStartup {
                 return try AppDatabase(path: folder.appending(path: databaseName).path)
             },
             keyStorage: KeychainKeyStorage(service: bundle.bundleIdentifier ?? ""),
+            defaults: defaults,
             scheme: bundle.bundleIdentifier ?? ""
         )
     }
@@ -63,6 +66,7 @@ enum AppStartup {
         loadConfig: () throws(AppConfig.LoadError) -> AppConfig,
         openDatabase: () throws -> AppDatabase,
         keyStorage: any KeyStorage,
+        defaults: UserDefaults,
         scheme: String,
         makeTransport: (AppConfig) -> any HTTPTransport = { URLSessionHTTPTransport(appVersion: $0.appVersion) }
     ) -> AppStartup {
@@ -91,6 +95,12 @@ enum AppStartup {
             return .failed(.storage)
         }
         let statusRepository = GRDBStatusRepository(database: database)
+        // The Keychain outlives a deleted app: a reinstall starts signed out, never as the previous user.
+        do {
+            try KeychainTokenStore(storage: keyStorage).forgetPreviousInstall(defaults: defaults)
+        } catch {
+            log.error("startup: old session not cleared \(String(describing: error), privacy: .public)")
+        }
         let (sessionEnded, ended) = AsyncStream.makeStream(of: Void.self)
         let transport = makeTransport(config)
         // Signing out wipes the session (AppAuthService) and then every Data package's user data (guide §6.6).
