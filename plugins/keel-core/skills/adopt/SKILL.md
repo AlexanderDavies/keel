@@ -72,7 +72,10 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
 6. **Old guidance.** For each old `CLAUDE.md` text, architecture guide or process doc: what a Keel skill or block now
    says is deleted; what is specific to the product (domain mapping, privacy rules, crypto boundaries) moves into the
    project-owned part of the root or component `CLAUDE.md`, or into a stack skill's "In this project" note there.
-   In overwrite mode, recover the old text with `git show HEAD~N:<path>`. Commit.
+   In overwrite mode, recover the old text with `git show <default-branch>:<path>`. For each `REPLACED` script
+   (`dev.sh`), compare what the old one did with Keel's and carry every project step Keel's lacks (creating topics,
+   seeding data) back in, outside the `keel:begin`/`end` blocks; run it to prove it. Rewrite the `REPLACED` README
+   from the old one around Keel's parts. Commit.
 7. **History.** For each past design, in date order, as `/keel-core:change-spec` writes one:
    `docs/specs/changes/<date>-<slice>/design.md` (the template's sections, from the old design; `**Status:** Approved`,
    its original date) and a delta per capability with the requirements and WHEN/THEN scenarios the slice shipped;
