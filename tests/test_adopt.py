@@ -229,6 +229,14 @@ class AdoptComponentTests(TempDirTest):
         self.assertIn("roles.monitor=orders_monitor", facts[0])
         self.assertIn("stacks.server", facts[0])
 
+    def test_project_files_are_reported_not_written(self):
+        self.write("app/project.yml", "x\n")
+        report = []
+        sc.add_component(self.tmp, "app", "keel-ios@keel", PLUGINS / "keel-ios" / "assets" / "component",
+                         dict(VALUES, bundle_id="com.example.orders.app"), report=report, adopt=True)
+        self.assertFalse((self.tmp / "docs/contracts/ping.md").exists())
+        self.assertIn("ABSENT docs/contracts/ping.md (project file; write it if the code has it)", report)
+
     def test_folder_must_exist(self):
         before = snapshot(self.tmp)
         with self.assertRaises(sc.ScaffoldError) as ctx:
