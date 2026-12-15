@@ -781,3 +781,32 @@ class IosDigestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IosSpecTagDocsTests(unittest.TestCase):
+    """Every spec-tag form keel-ios teaches is one keel-specs coverage finds (found adopting the reference app)."""
+
+    DOCS = (IOS / "skills" / "testing" / "SKILL.md", IOS_ASSETS / "CLAUDE.md", IOS_ASSETS / "rules" / "ios.md")
+
+    def _found(self, swift: str):
+        import keel_specs
+        with tempfile.TemporaryDirectory() as tmp:
+            test_dir = Path(tmp) / "app" / "AppTests"
+            test_dir.mkdir(parents=True)
+            (test_dir / "ExampleTests.swift").write_text(swift, encoding="utf-8")
+            return sorted(keel_specs.tag_locations(Path(tmp), ["app"]))
+
+    def test_no_doc_teaches_a_comment_tag(self):
+        for doc in self.DOCS:
+            text = doc.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"//\s*spec:", f"{doc.relative_to(ROOT)} teaches a comment tag coverage ignores")
+
+    def test_the_testing_skill_examples_are_found(self):
+        text = (IOS / "skills" / "testing" / "SKILL.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"```swift\n(.*?)```", text, re.S)
+        tagged = [b for b in blocks if "spec" in b and "@Test" in b]
+        self.assertTrue(tagged, "the testing skill shows how to tag a test")
+        for block in tagged:
+            expected = sorted(set(re.findall(r'(?:spec:|\.spec\(")([a-z0-9-]+/[a-z0-9-]+)', block)))
+            self.assertTrue(expected, block)
+            self.assertEqual(self._found("import Testing\nstruct ExampleTests {\n" + block + "\n}\n"), expected)

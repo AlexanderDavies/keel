@@ -57,12 +57,25 @@ adapters** (real `URLSession` transport, AppAuth, Keychain) verified by manual E
 contain into tested types.
 
 ### 18.6 Naming & scenario tags
-`state_action_outcome` (project `CLAUDE.md` §6). Every test that proves a spec scenario carries its tag — in the display name
-or on the line above `@Test` — so `keel-specs coverage` can find it:
+`state_action_outcome` (project `CLAUDE.md` §6). Every test that proves a spec scenario carries its tag in `@Test(…)`
+so `keel-specs coverage` can find it: as the display name when it proves one scenario. A comment is not a tag
+(coverage skips comments, so a commented-out test never counts).
 
 ```swift
-// spec:order-placement/replayed-request-returns-the-same-order
-@Test func sameIdempotencyKey_twice_oneOrderExists() async throws { ... }
+@Test("spec:order-placement/replayed-request-returns-the-same-order")
+func sameIdempotencyKey_twice_oneOrderExists() async throws { ... }
+```
+
+A test that proves several scenarios carries one `.spec(…)` trait each. Define the trait once in the test target:
+
+```swift
+struct SpecTrait: TestTrait { let scenario: String }
+extension Trait where Self == SpecTrait {
+    static func spec(_ scenario: String) -> Self { SpecTrait(scenario: scenario) }
+}
+
+@Test(.spec("order-placement/order-is-placed"), .spec("order-placement/total-includes-tax"))
+func validBasket_place_orderStoredWithTaxedTotal() async throws { ... }
 ```
 
 ### 18.7 Pitfalls — refuse them
