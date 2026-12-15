@@ -1030,6 +1030,10 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
             raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
     kept: List[str] = []
     project_files = _plan_project_files(root, assets, facts, values, kept)  # only where missing: never a clash
+    if adopt:  # they describe the skeleton's code (a ping endpoint), which an adopted folder may not have
+        report.extend(f"ABSENT {target.relative_to(root).as_posix()} (project file; write it if the code has it)"
+                      for _, target, _ in project_files)
+        project_files = []
     record = _stack_record(facts, values)
     if adopt:
         record["adopted"] = True
