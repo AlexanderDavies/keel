@@ -396,6 +396,16 @@ def parse_inputs(pairs: List[str], project: dict) -> Dict[str, str]:
     return inputs
 
 
+def parse_ports(pairs: List[str]) -> Dict[str, int]:
+    ports = {}
+    for pair in pairs:
+        name, sep, port = pair.partition("=")
+        if not sep or not INPUT_NAME_RE.fullmatch(name) or not port.isdigit() or not 0 < int(port) < 65536:
+            raise ScaffoldError(f"bad --port {pair!r}: use NAME=PORT, e.g. http=8080")
+        ports[name] = int(port)
+    return ports
+
+
 def stack_facts(assets: Path) -> dict:
     path = Path(assets) / "stack.json"
     try:
@@ -815,13 +825,76 @@ def _refuse_reserved(facts: dict, values: Dict[str, str]) -> None:
                 "would fail. Keel cannot add this stack to a project with that name.")
 
 
+def _validate_adopted_folder(root: Path, name: str, project: Optional[dict]) -> None:
+    if not isinstance(name, str) or not APP_NAME.fullmatch(name):
+        raise ScaffoldError(f"invalid component folder name {name!r}: use lowercase kebab-case starting with a "
+                            "letter, e.g. api")
+    if name in RESERVED_FOLDERS:
+        raise ScaffoldError(f"{name!r} is reserved for Keel; it cannot be a component")
+    if not (Path(root) / name).is_dir():
+        raise ScaffoldError(f"{name} does not exist; --adopt records an existing folder (drop --adopt to scaffold "
+                            "a new one)")
+    components = (project or {}).get("components")
+    if isinstance(components, dict) and name in components:
+        raise ScaffoldError(f"{name} is already a component ({components[name]})")
+
+
+def _given_ports(ports: Dict[str, dict], component: str, allocated: Dict[str, int],
+                 given: Dict[str, int]) -> Dict[str, int]:
+    unknown = sorted(set(given) - set(allocated))
+    if unknown:
+        raise ScaffoldError(f"unknown port name(s) {', '.join(unknown)}; this stack's ports are "
+                            f"{', '.join(sorted(allocated)) or 'none'}")
+    taken = {n: c for c, p in ports.items() if c != component and isinstance(p, dict)
+             for n in p.values() if isinstance(n, int)}
+    for name, port in given.items():
+        if port in taken:
+            raise ScaffoldError(f"port {port} ({name}) is already recorded for {taken[port]}")
+    return dict(allocated, **given)
+
+
+def _plan_adopted_skeleton(root: Path, component_dir: Path, planned: List[Tuple[Path, Path, Optional[str]]],
+                           take: List[str], overwrite: bool, report: List[str]
+                           ) -> List[Tuple[Path, Path, Optional[str]]]:
+    """The skeleton files named in `take`; an `ABSENT` line for every other skeleton file the folder lacks."""
+    by_rel = {t.relative_to(component_dir).as_posix(): (s, t, x) for s, t, x in planned}
+    unknown = sorted(set(take) - set(by_rel))
+    if unknown:
+        raise ScaffoldError(f"--take names files the skeleton does not have: {', '.join(unknown)}")
+    taken = []
+    for rel, (source, target, text) in sorted(by_rel.items()):
+        shown = target.relative_to(root).as_posix()
+        if rel in take:
+            if target.exists() and not overwrite:
+                raise ScaffoldError(f"--take {rel}: {shown} exists; add --overwrite to replace it")
+            report.append(f"TOOK {shown}" + (" (replaced)" if target.exists() else ""))
+            taken.append((source, target, text))
+        elif not target.exists():
+            report.append(f"ABSENT {shown}")
+    return taken
+
+
 def add_component(root: Path, component: str, plugin_id: str, assets: Path, values: Dict[str, str],
-                  report: Optional[List[str]] = None) -> List[Path]:
+                  report: Optional[List[str]] = None, adopt: bool = False, take: Optional[List[str]] = None,
+                  ports_given: Optional[Dict[str, int]] = None, overwrite: bool = False) -> List[Path]:
     """Scaffold a component. `values` are the project's plus any inputs (`--value`); `report`, when given, gains a
     `WROTE <path> (was missing)` line per project file written, after a `KEPT <path>: …` line per project file
-    skipped because the project's own contract already specifies its endpoint."""
+    skipped because the project's own contract already specifies its endpoint.
+
+    `adopt` records an existing folder instead: no skeleton is written (each skeleton file the folder lacks is
+    reported `ABSENT`, and `take` writes named ones), the component `CLAUDE.md` and rules are merged as
+    `adopt_project` merges (`overwrite` replaces them, and lets `take` replace a file), and `ports_given`
+    overrides the allocated ports."""
     root, assets = Path(root), Path(assets)
-    validate_component_name(root, component)
+    if not adopt and (take or ports_given or overwrite):
+        raise ScaffoldError("--take, --port and --overwrite need --adopt")
+    if report is None:
+        report = []
+    if adopt:
+        _validate_adopted_folder(root, component,
+                                 load_values(root) if (root / PROJECT_FILE).exists() else None)
+    else:
+        validate_component_name(root, component)
     facts = stack_facts(assets)
     for name, validate in INPUT_VALIDATORS.items():
         if name in values:
@@ -834,24 +907,37 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     ports = dict(ports) if isinstance(ports, dict) else {}
     wanted = facts.get("ports")
     ports[component] = allocate_ports({"ports": ports}, wanted if isinstance(wanted, dict) else {})
+    if ports_given:
+        ports[component] = _given_ports(ports, component, ports[component], ports_given)
     values = component_values(dict(values, ports=ports), component)
     if facts.get("role") == "shared":
         values.update(shared_values(root, project or {}, component, assets))
     component_dir = root / component
-    planned = []
-    if (assets / "skeleton").is_dir():
-        planned += _plan_tree(assets / "skeleton", component_dir, values)
+    skeleton = _plan_tree(assets / "skeleton", component_dir, values) if (assets / "skeleton").is_dir() else []
+    keel_files = []
     if (assets / "CLAUDE.md").exists():
-        planned.append((assets / "CLAUDE.md", component_dir / "CLAUDE.md",
-                        render((assets / "CLAUDE.md").read_text(encoding="utf-8"), values)))
+        keel_files.append((assets / "CLAUDE.md", component_dir / "CLAUDE.md",
+                           render((assets / "CLAUDE.md").read_text(encoding="utf-8"), values)))
     if (assets / "rules").is_dir():
-        planned += _plan_tree(assets / "rules", root / ".claude" / "rules" / component, values)
-    clashes = [t for _, t, _ in planned if t.exists()]
-    if clashes:
-        raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
+        keel_files += _plan_tree(assets / "rules", root / ".claude" / "rules" / component, values)
+    merged_files: Dict[Path, str] = {}
+    if adopt:
+        planned = _plan_adopted_skeleton(root, component_dir, skeleton, list(take or []), overwrite, report)
+        whole, merged_files, lines, conflicts = _adopt_plan(root, keel_files, "", values, [], overwrite)
+        if conflicts:
+            raise ScaffoldError("nothing written:\n" + "\n".join(conflicts))
+        report.extend(line for line in lines if not line.startswith("WROTE"))
+        planned += whole
+    else:
+        planned = skeleton + keel_files
+        clashes = [t for _, t, _ in planned if t.exists()]
+        if clashes:
+            raise ScaffoldError("refusing to overwrite: " + ", ".join(str(p.relative_to(root)) for p in clashes))
     kept: List[str] = []
     project_files = _plan_project_files(root, assets, facts, values, kept)  # only where missing: never a clash
     record = _stack_record(facts, values)
+    if adopt:
+        record["adopted"] = True
 
     edits: Dict[Path, str] = {}
     for asset_name, project_rel, block_id in BLOCK_INSERTS:
@@ -864,10 +950,12 @@ def add_component(root: Path, component: str, plugin_id: str, assets: Path, valu
     settings = merge_settings(settings, {"enabledPlugins": {plugin_id: True}})
 
     written = _write_planned(planned)
+    for target, text in merged_files.items():
+        target.write_text(text, encoding="utf-8")
+    written += list(merged_files)
     extra = _write_planned(project_files)
-    if report is not None:
-        report.extend(kept)
-        report.extend(f"WROTE {target.relative_to(root).as_posix()} (was missing)" for target in extra)
+    report.extend(kept)
+    report.extend(f"WROTE {target.relative_to(root).as_posix()} (was missing)" for target in extra)
     for target, text in edits.items():
         target.write_text(text, encoding="utf-8")
     settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1132,6 +1220,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     add.add_argument("--assets", required=True, help="the stack plugin's assets/component directory")
     add.add_argument("--value", action="append", default=[], metavar="NAME=VALUE",
                      help="an input the stack's templates use, e.g. bundle_id=com.example.orders.app (repeatable)")
+    add.add_argument("--adopt", action="store_true",
+                     help="record an existing folder as the component: no skeleton is written")
+    add.add_argument("--take", action="append", default=[], metavar="PATH",
+                     help="with --adopt: also write this skeleton file (path inside the folder; repeatable)")
+    add.add_argument("--port", action="append", default=[], metavar="NAME=PORT",
+                     help="with --adopt: the host port the component already uses (repeatable)")
+    add.add_argument("--overwrite", action="store_true",
+                     help="with --adopt: replace the component CLAUDE.md and rules, and let --take replace files")
     add.add_argument("--root", help="project root (default: the Keel project containing the current folder)")
 
     suggest = sub.add_parser("suggest-component", help="print a free folder name for a stack's component")
@@ -1172,8 +1268,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "add-component":
             project, report = load_values(root), []
             values = dict(project, **parse_inputs(args.value, project))
-            written = add_component(root, args.component, args.plugin, Path(args.assets), values, report=report)
-            print(f"ADDED {args.component}: {len(written)} files written or updated")
+            written = add_component(root, args.component, args.plugin, Path(args.assets), values, report=report,
+                                    adopt=args.adopt, take=args.take, ports_given=parse_ports(args.port),
+                                    overwrite=args.overwrite)
+            verb = "ADOPTED" if args.adopt else "ADDED"
+            print(f"{verb} {args.component}: {len(written)} files written or updated")
             for line in report:
                 print(line)
         elif args.command == "suggest-component":

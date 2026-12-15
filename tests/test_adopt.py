@@ -178,5 +178,141 @@ class AdoptProjectTests(TempDirTest):
         self.assertIn("REPLACED dev.sh", out)
 
 
+class AdoptComponentTests(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        sc.new_project(self.tmp, dict(VALUES), FIXTURES)
+        self.write("server/build.gradle", "plugins { id 'java' }\n")
+
+    def adopt(self, folder="server", assets=FIXTURES / "component", **kwargs):
+        report = []
+        sc.add_component(self.tmp, folder, "keel-spring-boot@keel", assets, dict(VALUES), report=report,
+                         adopt=True, **kwargs)
+        return report
+
+    def test_no_skeleton_written_and_absent_files_listed(self):
+        report = self.adopt()
+        self.assertEqual((self.tmp / "server/build.gradle").read_text(), "plugins { id 'java' }\n")
+        self.assertFalse((self.tmp / "server/src").exists())
+        self.assertIn("ABSENT server/src/main/java/com/example/orders/App.java", report)
+        self.assertNotIn("ABSENT server/build.gradle", report)
+
+    def test_keel_files_and_blocks_written(self):
+        self.adopt()
+        self.assertIn("Server rules v1.", (self.tmp / "server/CLAUDE.md").read_text())
+        self.assertTrue((self.tmp / ".claude/rules/server/server.md").exists())
+        self.assertIn("  server", (self.tmp / "dev.sh").read_text())
+        self.assertIn("  server:", (self.tmp / ".github/workflows/keel.yml").read_text())
+        project = json.loads((self.tmp / ".keel/project.json").read_text())
+        self.assertEqual(project["components"], {"server": "keel-spring-boot@keel"})
+        self.assertTrue(project["stacks"]["server"]["adopted"])
+
+    def test_folder_must_exist(self):
+        before = snapshot(self.tmp)
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt("api")
+        self.assertIn("api does not exist", str(ctx.exception))
+        self.assertEqual(snapshot(self.tmp), before)
+
+    def test_folder_already_a_component_is_refused(self):
+        self.adopt()
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt()
+        self.assertIn("already a component", str(ctx.exception))
+
+    def test_reserved_name_still_refused(self):
+        self.write("docs/x.md", "x\n")
+        with self.assertRaises(sc.ScaffoldError):
+            self.adopt("docs")
+
+    def test_existing_claude_md_is_merged(self):
+        self.write("server/CLAUDE.md", "# Our server\n")
+        report = self.adopt()
+        text = (self.tmp / "server/CLAUDE.md").read_text()
+        self.assertTrue(text.startswith("# Our server\n"))
+        self.assertIn("Server rules v1.", text)
+        self.assertIn("MERGED server/CLAUDE.md (+server)", report)
+
+    def test_overwrite_replaces_claude_md(self):
+        self.write("server/CLAUDE.md", "# Our server\n")
+        report = self.adopt(overwrite=True)
+        self.assertNotIn("# Our server", (self.tmp / "server/CLAUDE.md").read_text())
+        self.assertIn("REPLACED server/CLAUDE.md", report)
+
+    def test_take_writes_a_named_skeleton_file(self):
+        report = self.adopt(take=["src/main/java/com/example/orders/App.java"])
+        self.assertTrue((self.tmp / "server/src/main/java/com/example/orders/App.java").exists())
+        self.assertIn("TOOK server/src/main/java/com/example/orders/App.java", report)
+        self.assertFalse([line for line in report if line.startswith("ABSENT")])
+
+    def test_take_unknown_path_refused(self):
+        before = snapshot(self.tmp)
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt(take=["nope.txt"])
+        self.assertIn("nope.txt", str(ctx.exception))
+        self.assertEqual(snapshot(self.tmp), before)
+
+    def test_take_existing_file_needs_overwrite(self):
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt(take=["build.gradle"])
+        self.assertIn("--overwrite", str(ctx.exception))
+        report = self.adopt(take=["build.gradle"], overwrite=True)
+        self.assertEqual((self.tmp / "server/build.gradle").read_text(), "group = 'com.example.orders'\n")
+        self.assertIn("TOOK server/build.gradle (replaced)", report)
+
+    def test_ports_given_override_allocation(self):
+        self.adopt(assets=SPRING_ASSETS, ports_given={"http": 9090})
+        project = json.loads((self.tmp / ".keel/project.json").read_text())
+        self.assertEqual(project["ports"]["server"], {"http": 9090})
+
+    def test_unknown_port_name_refused(self):
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt(assets=SPRING_ASSETS, ports_given={"grpc": 9090})
+        self.assertIn("grpc", str(ctx.exception))
+
+    def test_port_taken_by_another_component_refused(self):
+        self.adopt(assets=SPRING_ASSETS)
+        self.write("api/build.gradle", "x\n")
+        with self.assertRaises(sc.ScaffoldError) as ctx:
+            self.adopt("api", assets=SPRING_ASSETS, ports_given={"http": 8080})
+        self.assertIn("8080", str(ctx.exception))
+
+    def test_take_port_and_overwrite_need_adopt(self):
+        with self.assertRaises(sc.ScaffoldError):
+            sc.add_component(self.tmp, "api", "keel-spring-boot@keel", FIXTURES / "component", dict(VALUES),
+                             take=["build.gradle"])
+
+    def test_upgrade_after_adoption_refreshes_only_blocks(self):
+        self.write("server/CLAUDE.md", "# Our server\n")
+        self.adopt()
+        before = (self.tmp / "server/CLAUDE.md").read_text()
+        report = sc.upgrade(self.tmp, sc.component_sources(self.tmp, "server", FIXTURES / "component"))
+        self.assertEqual((self.tmp / "server/CLAUDE.md").read_text(), before)
+        self.assertEqual(report, [])
+
+    def test_cli(self):
+        code, out = run_cli("add-component", "server", "--plugin", "keel-spring-boot@keel", "--assets",
+                            str(SPRING_ASSETS), "--root", str(self.tmp), "--adopt", "--port", "http=8090",
+                            "--take", "config/checkstyle/google_checks.xml")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ADOPTED server", out)
+        self.assertIn("TOOK server/config/checkstyle/google_checks.xml", out)
+        self.assertIn("ABSENT server/gradlew", out)
+        project = json.loads((self.tmp / ".keel/project.json").read_text())
+        self.assertEqual(project["ports"]["server"], {"http": 8090})
+
+    def test_cli_flags_need_adopt(self):
+        code, out = run_cli("add-component", "api", "--plugin", "keel-spring-boot@keel", "--assets",
+                            str(SPRING_ASSETS), "--root", str(self.tmp), "--port", "http=8090")
+        self.assertEqual(code, 1)
+        self.assertIn("--adopt", out)
+
+    def test_cli_bad_port_value(self):
+        code, out = run_cli("add-component", "server", "--plugin", "keel-spring-boot@keel", "--assets",
+                            str(SPRING_ASSETS), "--root", str(self.tmp), "--adopt", "--port", "http=x")
+        self.assertEqual(code, 1)
+        self.assertIn("http=x", out)
+
+
 if __name__ == "__main__":
     unittest.main()
