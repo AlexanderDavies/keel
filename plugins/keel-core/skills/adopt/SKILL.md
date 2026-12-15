@@ -57,9 +57,13 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
       layering or realm check, coverage scripts) by re-running step 2's command with `--take <path>` per file
       (`--overwrite` to replace one the folder has); on an adopted component that writes just those files. Leave
       structure (packages, entry points) for the audit.
-   5. Make the component's CI job and `dev.sh` entry run this folder's real build: edit them inside the
+   5. Keel's block in the component's `CLAUDE.md` (and its rules digest) describes Keel's skeleton. Under `## Project
+      notes`, list each file, command or guarantee it names that this folder does not have yet (an absent script,
+      ports not bound to `127.0.0.1`, a missing runbook), with the audit row that adds it, so an agent reading the
+      block does not run a missing script or trust a guarantee that does not hold.
+   6. Make the component's CI job and `dev.sh` entry run this folder's real build: edit them inside the
       `components` block of `.github/workflows/keel.yml` and `dev.sh` (`keel upgrade` never touches that block).
-   6. Run the component's gate as its `CLAUDE.md` names it. Then
+   7. Run the component's gate as its `CLAUDE.md` names it. Then
       `keel checkpoint --phase "adopt" --step "<folder> adopted" --next "<next>" --note "<ports, takes, CI edits>"`
       and commit `chore: adopt <folder> as a <stack> component`.
 4. **Wiring as it is.** For each link the code already has (server → database, server → Kafka, server → Keycloak,
@@ -103,6 +107,7 @@ reviewed `feature`-lane PR that `keel gate` checks like any feature. Placeholder
 
 | Thought | Reality |
 |---|---|
+| I'll do the audit myself, it's quicker than dispatching reviewers | The reference app's inline audit missed most of what the stack reviewers then found (a LAN-exposed admin console, an unawaited Kafka send). Dispatch each stack reviewer over its whole folder. |
 | I'll scaffold the component over the folder to get Keel's layout | `--adopt` never writes the skeleton. Structure changes are roadmap rows with their own design. |
 | Overwrite mode means the old docs no longer matter | Their product-specific rules are moved into the new files first (step 6); git keeps the rest. |
 | The default ports will do | Record the ports the component uses now (`--port`); `dev.sh` and CI read them. |
