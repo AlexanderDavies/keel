@@ -10,7 +10,7 @@ that put the right architecture rules in front of Claude as Claude edits.
 
 | Plugin | What it adds |
 |--------|--------------|
-| `keel-core` | Routing between Keel and Superpowers, product design, features, small changes, `keel` and `keel-specs` tools, spec review agent, session memory, upgrades |
+| `keel-core` | Routing between Keel and Superpowers, adopting an existing repository, product design, features, small changes, `keel` and `keel-specs` tools, spec review agent, session memory, upgrades |
 | `keel-spring-boot` | Spring Boot server (`server/` by default): hexagonal + DDD + resilience + observability + TDD skills, implementer and reviewer agents, rules digest, scaffolding, `wire-postgres`, `wire-otel`, `wire-kafka`, `wire-keycloak` |
 | `keel-postgres` | Local Postgres 18 with a Flyway sidecar (`db/` by default): migration and schema skills, reviewer, scaffolding |
 | `keel-otel` | Local OpenTelemetry (`obs/` by default): your own Collector in front of Grafana LGTM, dashboards and burn-rate alerts as code, telemetry and dashboard skills, reviewer, scaffolding. Shared: other components send telemetry to it |
@@ -32,7 +32,9 @@ Prerequisite on each machine: Claude Code, with the official marketplace (for Su
 public, so no GitHub credentials are needed.
 
 Starting a **new** project needs Keel once at user level (to run `/keel-core:new-project` before the project has its
-own settings) — see [getting started](docs/guides/getting-started.md).
+own settings) — see [getting started](docs/guides/getting-started.md). An **existing** repository built without Keel
+comes in with `/keel-core:adopt`, in merge mode (Keel's blocks added, the project's files kept) or overwrite mode (Keel's
+files replace the project's) — see [adopting an existing project](docs/guides/getting-started.md#adopting-an-existing-project).
 
 Keel has three lanes, proposed at the start and confirmed by you: `feature` (needs a written design), `small-change` (a small,
 clear behaviour change) and `no-behaviour-change` (refactors and fixes to the spec as written). `keel gate` checks the

@@ -1,6 +1,7 @@
 | Situation | Skill / agent | From |
 |-----------|---------------|------|
 | New product, or the product's shape changes | `/keel-core:product-design` (runs `superpowers:brainstorming`) | Keel → Superpowers |
+| An existing repository (code, no `.keel/project.json`) moves to Keel | `/keel-core:adopt` | Keel |
 | The product design adds a component | `/keel-core:add-component` | Keel |
 | Starting a feature | `superpowers:brainstorming`, then the write-up via `/keel-core:change-spec` | Superpowers → Keel |
 | Feature spec approved | `superpowers:writing-plans` plus `/keel-core:plan-inputs` | Superpowers + Keel |

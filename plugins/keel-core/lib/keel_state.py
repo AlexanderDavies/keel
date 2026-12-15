@@ -147,7 +147,8 @@ def _register(sub: "argparse._SubParsersAction") -> None:
 def _run(args: argparse.Namespace) -> int:
     plugin_root = Path(__file__).resolve().parent.parent
     text = context_for(Path(args.root) if args.root else Path.cwd(), plugin_root)
-    print(text if text else "Not a Keel project (no .keel/project.json). Run /keel-core:new-project to create one.")
+    print(text if text else "Not a Keel project (no .keel/project.json). To create one here: "
+          "/keel-core:new-project (empty folder) or /keel-core:adopt (existing code).")
     return 0
 
 

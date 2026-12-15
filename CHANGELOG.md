@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### keel-core
+- `/keel-core:adopt` brings an existing repository under Keel as one `feature`-lane branch: Keel's files, components
+  recorded from their existing folders, wiring as it is, the product design from the existing docs, past designs as
+  archived changes, `spec:` tags on existing tests, and a whole-folder audit by each stack reviewer.
+- `keel adopt` writes Keel's project files into an existing repository. Merge mode (the default) never overwrites:
+  missing files are written, Keel's blocks are appended to Markdown that lacks them, other files are kept, and a script
+  or YAML file without Keel's blocks is a conflict that writes nothing. `--replace <path>` and `--overwrite` take
+  Keel's version. `.claude/settings.json` is merged in both modes. `project.json` records `"adopted": true`.
+- `keel add-component --adopt` records an existing folder as a component without writing its skeleton: `ABSENT`
+  lists the skeleton files it lacks, `--take` writes named ones, `--port` records the ports it uses, `--overwrite`
+  replaces its `CLAUDE.md` and rules.
+- `keel suggest-component --adopt` names each top-level folder's stack from the `adopt_hints` every stack's
+  `stack.json` now lists.
+- `keel state` outside a Keel project names both `/keel-core:new-project` and `/keel-core:adopt`.
+
 ## 0.1.4 — 2026-12-15
 
 ### keel-ios
