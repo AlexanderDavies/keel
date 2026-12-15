@@ -1,0 +1,54 @@
+# Reference app adoption — Cloak moves to Keel (2026-12-15)
+
+Cloak is the first real project on Keel. It is an end-to-end encrypted messenger built on Superpowers alone through
+five slices (walking skeleton, observability, Slices 1–3), with six components: `server` (Spring Boot),
+`db` (Postgres), `queue` (Kafka), `iam` (Keycloak), `obs` (otel-lgtm) and `app` (iOS). Its adoption was the
+acceptance run for `keel adopt`, `add-component --adopt` and `/keel-core:adopt`
+([design](../design/2026-12-15-adopt-design.md), [plan](../plans/2026-12-15-adopt.md)). It ran in overwrite mode,
+on Cloak's branch `feature/2026-12-15-adopt-keel`.
+
+## Result
+
+- `keel adopt --overwrite` replaced the root `CLAUDE.md`, `README.md`, `dev.sh` and `docs/contracts/README.md`,
+  merged `.claude/settings.json` and `.gitignore`, and wrote the rest. Cloak's text was carried back into the
+  project-owned parts.
+- All six folders were adopted as components, with their stack facts corrected to what they really run (Postgres 16
+  with one role, otel-lgtm with no Collector, Kafka 3.8 with the Schema Registry on 8085, Keycloak 26.0). Their
+  wiring was recorded as it is.
+- The two architecture guides (about 2,600 lines) gave way to the keel-spring-boot and keel-ios skills. Cloak's own
+  rules (privacy guardrails, the encryption, transport and on-device AI boundaries) moved to each component's
+  `CLAUDE.md` Project notes, and five ADRs record the decisions that span slices.
+- Five pre-Keel slices became archived changes, with 96 scenarios across 7 capabilities. Each scenario is tagged on
+  the existing test that proves it. `keel-specs coverage` is OK for every change; the server's full check (150
+  tests) and the iOS gate (156 tests, 98.1 % coverage) pass.
+- The adoption audit found 4 fix-now items (realm hardening, Flyway `lock_timeout`, the iOS privacy manifest, a server
+  `Dockerfile`) and 5 roadmap restructures (SwiftPM package split, Postgres role split, Keel Collector and alerts,
+  topics and schemas as code, IAM runbooks).
+
+## Issues found in Keel
+
+| # | Issue | Outcome |
+|---|-------|---------|
+| 1 | Keel had no way to bring an existing repository under it. | Fixed: `keel adopt`, `add-component --adopt`, `suggest-component --adopt` and `/keel-core:adopt`. |
+| 2 | `keel preference get isolation` fails before `.keel/project.json` exists, so the adopt skill could not record the user's choice up front. | Fixed: the skill asks first and saves the preference right after `keel adopt`. |
+| 3 | `--overwrite` replaced Cloak's `.gitignore`, so Pods and build output were no longer ignored. | Fixed: `.gitignore` is merged as a union of lines in both modes (test added). |
+| 4 | An adopted component's stack record claimed Keel's defaults (`postgres:18.7`, three roles) instead of what the folder runs. | Fixed: `add-component --adopt` prints a `FACTS` line to check and correct (test added), and the skill makes that a step. |
+| 5 | Adopting the iOS app wrote a `/v1/ping` contract and fixture for an endpoint Cloak does not have. | Fixed: in adopt mode a stack's project files are reported `ABSENT` and not written (test added). |
+| 6 | Keel's `dev.sh` replaced one that also created the Kafka topics after `up`. | Fixed: the skill carries every project step a replaced script had back in, outside Keel's blocks, and runs it. |
+| 7 | `keel wiring record` prints `missing file` for block files an adopted folder lacks (`topics-lib.sh`, `export-realm.sh`, `collector.yaml`, `infra.yaml`). | Known limit: the warning is accurate; the files arrive with the matching roadmap restructure. |
+| 8 | Each generated CI job assumes Keel's skeleton (initdb, a Collector, topics-lib, realm-check, XcodeGen without CocoaPods). | Known limit: the skill has the user rewrite each job inside the `components` block, which `keel upgrade` never refreshes. |
+| 9 | The Keel-owned text of an adopted component's `CLAUDE.md` describes Keel's skeleton (Postgres 18, `initdb/`), not the folder. | Known limit: each component's Project notes say what is really there and point to the audit. |
+| 10 | keel-ios taught a `// spec:` comment above `@Test`, which `keel-specs coverage` skips by design (a commented-out test must never count), so an iOS project following it had no covered scenarios. | Fixed: keel-ios teaches the display name for one scenario and a `.spec(…)` trait for several; a test checks every documented example is found. |
+| 11 | The gate checks coverage of every change archived on the branch against today's tests, so converted history cannot describe behaviour a later slice replaced (Phase 0's UUID `deviceId` envelope). | Known limit, by design: the skill now says to write each delta from the scenarios that still hold, from the tests that prove them, and keep the old design verbatim beside it as `pre-keel-design.md`. |
+
+## Conflicts between Cloak's old rules and Keel
+
+- Cloak squashed and rebased before opening a PR; Keel says not to squash reviewed commits before the PR (the review
+  evidence records the reviewed tree) and to squash-merge instead. Keel's rule applies.
+- Cloak's guides numbered their sections (`ARCHITECTURE_GUIDE §7.4`); its code comments cited them. Those comments now
+  name the Keel skill that carries the section.
+
+## Departures from the adopt skill in this run
+
+- The whole-folder audit (step 8.2) was done inline against each stack's skills rather than by dispatching the stack
+  reviewers as subagents. The definition-of-done review loop is the user's call to start.
