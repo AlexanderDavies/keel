@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-16
 
 ### keel-core
 - `/keel-core:adopt` brings an existing repository under Keel as one `feature`-lane branch: Keel's files, components
@@ -26,6 +26,8 @@
 - `keel-specs pins` treats a plan whose **Change:** line names `changes/archive/<change>/` as historical.
 - `/keel-core:adopt`: each adopted component's Project notes name what Keel's block describes that the folder lacks,
   and a red flag rules out auditing inline instead of by the stack reviewers.
+- A new project's `.gitignore` ignores `__pycache__/` and `*.pyc` (iam's `realm-check.py` and project scripts leave
+  bytecode behind); an adopted project gains both lines through the union merge.
 
 ### keel-postgres
 - The readiness check (compose healthcheck and the CI service) runs `pg_isready -h 127.0.0.1`: over the Unix socket
