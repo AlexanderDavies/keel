@@ -107,6 +107,9 @@ def set_lane(root: Path, branch: str, lane: str, lower_ok: bool = False) -> Path
     needs lower_ok, which only the user's own `keel lane set` passes (the workflow guard denies Claude's)."""
     if lane not in LANES:
         raise GateError(f"unknown lane '{lane}'; use one of: {', '.join(LANES)}")
+    if branch == default_branch(root):
+        raise GateError(f"{branch} is the default branch: a lane belongs to a change's branch; "
+                        f"create it first (fix/<name> or feature/<name>), then set the lane")
     data = _load_evidence(root, branch) or {}
     current = data.get("lane")
     if current in LANE_RANK and LANE_RANK[lane] < LANE_RANK[current] and not lower_ok:

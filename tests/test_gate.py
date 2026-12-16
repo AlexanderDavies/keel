@@ -441,6 +441,13 @@ class EvidenceTests(GateTest):
         gate.set_lane(root, BRANCH, "small-change", lower_ok=True)
         self.assertEqual(gate._load_evidence(root, BRANCH)["lane"], "small-change")
 
+    def test_lane_is_never_recorded_on_the_default_branch(self):
+        # Adoption issue 19: a lane set before branching wrote .keel/evidence/main.json.
+        root = self.repo()
+        with self.assertRaisesRegex(gate.GateError, "default branch"):
+            gate.set_lane(root, "main", "no-behaviour-change")
+        self.assertIsNone(gate._load_evidence(root, "main"))
+
     def test_bot_without_evidence(self):
         root = self.repo()
         write_tree(root, {"server/build.gradle": "// bumped\n"})
@@ -620,7 +627,8 @@ class PushToDefaultTests(GateTest):
     def test_push_to_default_never_reads_default_branch_evidence(self):
         root = self.build("no-behaviour-change", missing=("review",))
         before, head = self.merge_into_main(root)
-        gate.set_lane(root, "main", "no-behaviour-change")  # evidence named for main itself must not count
+        # Evidence named for main itself must not count. set_lane refuses the default branch, so plant it by hand.
+        gate._save_evidence(root, "main", {"lane": "no-behaviour-change", "reviews": {}})
         for reviewer in gate.REVIEWERS["no-behaviour-change"]:
             gate.record_review(root, "main", reviewer, "approve", head)
         self.assertEqual(failed_steps(self.push_gate(root, before, head)), {"review"})

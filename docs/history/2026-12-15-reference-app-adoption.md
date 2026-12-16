@@ -48,6 +48,7 @@ on Cloak's branch `feature/2026-12-15-adopt-keel`.
 | 16 | `keel-specs pins` treated a plan as archived only when its **Change:** path was missing, so a converted plan that names `changes/archive/<change>/` had its historical pins checked against today (found by the spec reviewer). | Fixed: a **Change:** path inside the archive is historical too (test added). |
 | 17 | keel-postgres's templates: Flyway 13 warns that `initSql` is deprecated (use an `afterConnect` callback); `pg_stat_statements` is preloaded only in the compose template, not the CI service or the Spring Testcontainers wiring; the `migrated` sidecar runs the full Postgres image to sleep. | Open: a keel-postgres follow-up (reviewers of the reference app's R2 PR). |
 | 18 | Cloak's first fix-now PR committed `scripts/__pycache__/*.pyc`: neither Cloak's `.gitignore` nor Keel's project template ignored Python bytecode, and Keel ships Python (`iam/lib/realm-check.py`) into projects (found by both reviewers). | Fixed: the project `.gitignore` ignores `__pycache__/` and `*.pyc`; adoption merges them in. |
+| 19 | Starting Cloak's fix now 1, `keel lane set` ran before the branch existed and wrote `.keel/evidence/main.json` for the default branch; nothing refused it. | Fixed: `keel lane set` refuses the default branch and says to create the change's branch first. |
 
 ## Conflicts between Cloak's old rules and Keel
 
