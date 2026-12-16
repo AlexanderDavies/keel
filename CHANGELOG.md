@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### keel-core
+- `keel lane set` refuses the default branch: a lane belongs to a change's branch (adoption issue 19).
+
 ## 0.2.0 — 2026-12-16
 
 ### keel-core
