@@ -148,6 +148,13 @@ class AdoptProjectTests(TempDirTest):
                 self.assertIn(".worktrees/\n", text)
                 self.assertTrue([line for line in report if line.startswith("MERGED .gitignore (+")], report)
 
+    def test_new_project_ignores_python_bytecode(self):
+        # iam's realm-check.py and a project's own scripts leave __pycache__ behind (issue 18).
+        sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
+        lines = (self.tmp / ".gitignore").read_text().splitlines()
+        self.assertIn("__pycache__/", lines)
+        self.assertIn("*.pyc", lines)
+
     def test_asset_without_blocks_keeps_the_projects_file(self):
         self.write("docs/specs/README.md", "our specs\n")
         report = sc.adopt_project(self.tmp, dict(VALUES), CORE_ASSETS)

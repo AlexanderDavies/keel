@@ -7,3 +7,5 @@ build/
 .superpowers/
 .claude/settings.local.json
 .worktrees/
+__pycache__/
+*.pyc
