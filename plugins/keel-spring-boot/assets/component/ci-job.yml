@@ -13,4 +13,6 @@
           ./gradlew bootJar
           docker build -t "{{component}}:${GITHUB_SHA::12}" .
       - name: The image runs as a non-root user
-        run: test "$(docker run --rm --entrypoint id "{{component}}:${GITHUB_SHA::12}" -u)" != 0
+        run: |
+          uid="$(docker run --rm --entrypoint id "{{component}}:${GITHUB_SHA::12}" -u)"
+          test -n "$uid" && test "$uid" != 0

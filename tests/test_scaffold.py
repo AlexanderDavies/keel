@@ -651,7 +651,8 @@ class RealServerComponentTests(TempDirTest):
         job = (SPRING_ASSETS / "ci-job.yml").read_text()
         self.assertIn("./gradlew bootJar", job)
         self.assertIn('docker build -t "{{component}}:${GITHUB_SHA::12}" .', job)
-        self.assertIn('--entrypoint id "{{component}}:${GITHUB_SHA::12}" -u)" != 0', job)
+        self.assertIn('uid="$(docker run --rm --entrypoint id "{{component}}:${GITHUB_SHA::12}" -u)"', job)
+        self.assertIn('test -n "$uid" && test "$uid" != 0', job)
         skill = " ".join((Path(__file__).resolve().parents[1] / "plugins/keel-spring-boot/skills/"
                           "tooling-and-release/SKILL.md").read_text().split())
         self.assertIn("`java -Djarmode=tools -jar application.jar extract --layers`", skill)

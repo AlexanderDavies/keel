@@ -70,7 +70,7 @@ scenarios and parses pinned-thread traces.
 <!-- TEMPLATE: fill in the platform specifics; keep the rules. -->
 
 ### 20.1 Packaging
-- Multi-stage `Dockerfile` (the skeleton's): `./gradlew bootJar` builds the jar `check` tested; stage one splits
+- Multi-stage `Dockerfile` (the skeleton's): `./gradlew bootJar` packs the classes `check` tested; stage one splits
   it with `java -Djarmode=tools -jar application.jar extract --layers`; stage two copies each layer, least changed
   first, onto a JRE base image pinned by version and digest, and runs as a non-root user (`USER 1001`).
   `.dockerignore` lets in only `build/libs/*.jar`. CI builds the image and checks the user after `check`.

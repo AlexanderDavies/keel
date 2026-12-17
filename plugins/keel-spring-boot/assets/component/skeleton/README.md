@@ -7,7 +7,7 @@ rules and the skills that carry them.
 |------|---------|
 | Run | `./gradlew bootRun` → `GET http://localhost:{{port_http}}/v1/ping` |
 | Full gate | `./gradlew check` (format, Checkstyle, unit + ArchUnit, integration, JaCoCo ≥ 90%) |
-| Package | `./gradlew bootJar && docker build -t {{component}}:$(git rev-parse --short HEAD) .` |
+| Package | `./gradlew clean bootJar && docker build -t {{component}}:$(git rev-parse --short=12 HEAD) .` |
 
 Requires Java 25. Docker is needed once a component adds Testcontainers.
 

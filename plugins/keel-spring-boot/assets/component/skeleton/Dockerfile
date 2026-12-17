@@ -1,6 +1,6 @@
-# Build: ./gradlew bootJar ; then docker build -t {{component}}:$(git rev-parse --short HEAD) .
-# (keel-spring-boot:tooling-and-release §20.1). The plain jar is disabled, so build/libs holds only the boot jar:
-# the one `./gradlew check` tested. The base image is pinned by version and digest; bump both together.
+# Build: ./gradlew clean bootJar ; then docker build -t {{component}}:$(git rev-parse --short=12 HEAD) .
+# (keel-spring-boot:tooling-and-release §20.1). The plain jar is disabled, so build/libs holds only the boot jar,
+# packed from the classes `./gradlew check` tested. The base image is pinned by version and digest; bump both together.
 
 # Stage 1: split the boot jar into Boot's layers, least to most often changed.
 FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS layers
