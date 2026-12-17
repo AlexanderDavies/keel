@@ -272,6 +272,11 @@ class KeycloakSkillsTests(unittest.TestCase):
                        "client credentials", "JwtValidators.createDefaultWithIssuer(issuer)", "JwtClaimValidator",
                        "withJwkSource", "AuthenticationServiceException"):
             self.assertIn(needle, section, needle)
+        errors = (SPRING_SKILLS / "api-and-errors/SKILL.md").read_text()
+        producers = errors.split("### 14.3", 1)[1]
+        for needle in ("oauth2ResourceServer(o -> o.authenticationEntryPoint(", "exceptionHandling",
+                       "error_description"):
+            self.assertIn(needle, producers, needle)
         testing = (SPRING_SKILLS / "testing/SKILL.md").read_text()
         self.assertIn("quay.io/keycloak/keycloak:26.8.2", testing)
         self.assertIn("token helper", testing)

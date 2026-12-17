@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### keel-spring-boot, keel-keycloak
+- api-and-errors §14.3: the envelope entry point and access-denied handler go on `oauth2ResourceServer` as well as
+  `exceptionHandling`; otherwise a refused token gets an empty 401 whose `WWW-Authenticate` names the failed check
+  (adoption issue 23). The Keycloak reviewer checks the envelope on every refused token.
+
 ### keel-core
 - `keel lane set` refuses the default branch: a lane belongs to a change's branch (adoption issue 19).
 
