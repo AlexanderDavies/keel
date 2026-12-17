@@ -105,7 +105,7 @@ the next upgrade: Important. Then every practice; name the rule each finding bre
 | 14 | Events | Login and admin events on with short retention (`eventsExpiration`, an admin events expiry); admin event details off |
 | 15 | Pinned and ready | Image `quay.io/keycloak/keycloak` pinned to an exact tag everywhere (compose, `setup`, tests); `../dev.sh up` waits for ready and prints the last log lines on failure |
 | 16 | Nothing kept | Data on tmpfs, every volume the image declares mounted; nothing left after `../dev.sh down`; ports on `127.0.0.1` only |
-| 17 | Wired through `wire-keycloak` | A server reaches Keycloak only through its stack's wiring, and its proof test with real tokens passes: 401 for a bad, missing, wrong-audience or wrong-issuer token, 403 for a token for the server without the endpoint's role; `<server>-user` in `default-roles-<app>`, so every user can call the server |
+| 17 | Wired through `wire-keycloak` | A server reaches Keycloak only through its stack's wiring, and its proof test with real tokens passes: 401 with the error envelope for a bad, missing, wrong-audience, wrong-issuer or expired token (never naming the failed check), 403 for a token for the server without the endpoint's role; `<server>-user` in `default-roles-<app>`, so every user can call the server |
 | 18 | CI | The `iam` job runs the realm check and proves Keycloak loads the realm |
 | 19 | Reports to `obs` | When `obs` exists, Keycloak is its client (or the decision not to is the user's); failed-login and lockout alerts with runbooks; generated blocks not hand-edited |
 | 20 | Coverage | This review and the keel-keycloak skills applied; the component's `CLAUDE.md` Clients table current |

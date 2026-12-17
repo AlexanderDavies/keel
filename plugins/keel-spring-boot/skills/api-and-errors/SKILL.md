@@ -89,5 +89,8 @@ Defined once in `common/`.
    catch-all → 500 with a generic message. Mapping per §8.3.
 2. **Security `AuthenticationEntryPoint` (401) + `AccessDeniedHandler` (403)** — these run before the
    dispatcher; they write the same envelope.
+   Give them to `oauth2ResourceServer(o -> o.authenticationEntryPoint(...).accessDeniedHandler(...))` as well
+   as `exceptionHandling`: otherwise a refused token gets the resource server's own entry point, an empty body
+   and a `WWW-Authenticate` whose `error_description` names the failed check (`keel-spring-boot:wire-keycloak`).
 
 Never leak stack traces, SQL, payloads, or PII; log with the path; MDC carries `traceId`.
