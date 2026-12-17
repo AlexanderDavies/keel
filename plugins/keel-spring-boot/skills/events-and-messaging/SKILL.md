@@ -67,8 +67,10 @@ general rules: `keel-otel:telemetry` (propagation, span links for batch consumer
   `use.latest.version=false` (the registry resolves the id of the exact schema the class was generated from);
   `ErrorHandlingDeserializer` over `KafkaAvroDeserializer` with `specific.avro.reader=true`; one
   `schema.registry.url` from `${SCHEMA_REGISTRY_URL:…}`.
-- **Producer:** `acks=all`, `enable.idempotence=true`, `delivery.timeout.ms=30000` with `request.timeout.ms=10000`;
-  a typed `KafkaTemplate<String, YourRecord>`; await the send's future or propagate its failure.
+- **Producer:** `acks=all`, `enable.idempotence=true`, `max.block.ms=10000`, `delivery.timeout.ms=30000` with
+  `request.timeout.ms=10000`; a typed `KafkaTemplate<String, YourRecord>`, given the app's `kafkaProducerListener`
+  (`setProducerListener`: a hand-built template starts with Spring's default, which logs key and value); await the
+  send's future or propagate its failure.
 - **Consumer group** `${KAFKA_CONSUMER_GROUP:<folder>}` (the component folder: one group per server);
   `enable.auto.commit=false` with ack mode `record`, `auto.offset.reset=earliest`, `isolation.level=read_committed`.
   State each `@KafkaListener`'s `concurrency`, at most the topic's partitions.

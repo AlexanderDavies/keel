@@ -1,6 +1,7 @@
 package com.example.orders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.fail;
 
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
@@ -10,6 +11,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -33,9 +35,14 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -52,8 +59,10 @@ import org.testcontainers.kafka.KafkaContainer;
  * the reason; undecodable bytes are dead-lettered at once, byte for byte. The probe sends a {@code
  * GenericRecord} built from a test schema, so this context alone reads values generically ({@code
  * specific.avro.reader=false}): the app's own listeners read the classes generated from {@code
- * ../kafka/schemas}.
+ * ../kafka/schemas}. A send Kafka refuses is logged by topic and cause only, never its key or
+ * value.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(properties = "spring.kafka.consumer.properties.specific.avro.reader=false")
 class KafkaWiringIntegrationTest {
 
@@ -153,6 +162,28 @@ class KafkaWiringIntegrationTest {
     assertThat(header(failed, "kafka_dlt-exception-cause-fqcn"))
         .isEqualTo(IllegalStateException.class.getName());
     assertThat(FAILING_DELIVERIES).as("deliveries of a failing record").hasValue(3);
+  }
+
+  @Test
+  void failedSendLogsNoKeyOrValue(CapturedOutput output) {
+    String key = "key-" + UUID.randomUUID();
+    String marker = "value-" + UUID.randomUUID();
+    // Over the producer's 1 MiB request limit, so Kafka refuses it at once.
+    GenericRecord oversized = probe(marker + "x".repeat(2 * 1024 * 1024));
+    LoggingSystem logging = LoggingSystem.get(getClass().getClassLoader());
+    logging.setLogLevel("org.springframework.kafka", LogLevel.DEBUG);
+    try {
+      catchThrowable(
+          () -> template.send(TOPIC, key, oversized).get(WAIT.toSeconds(), TimeUnit.SECONDS));
+    } finally {
+      logging.setLogLevel("org.springframework.kafka", null);
+    }
+
+    assertThat(output.getAll())
+        .as("the listener and Spring Kafka's DEBUG line log the failure")
+        .contains("RecordTooLargeException")
+        .contains("Failed to send: ");
+    assertThat(output.getAll()).doesNotContain(key).doesNotContain(marker);
   }
 
   private static GenericRecord probe(String id) {

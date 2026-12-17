@@ -306,6 +306,33 @@ class KafkaSkillsTests(unittest.TestCase):
         self.assertIn("`delivery.timeout.ms=30000` with `request.timeout.ms=10000`", resilience)
         self.assertIn("spring-boot-starter-kafka", (SPRING_SKILLS / "tooling-and-release/SKILL.md").read_text())
 
+    def test_failed_sends_log_no_record(self):
+        """A failed send is logged by topic and cause: never the key or value (adoption issue 21)."""
+        _, rule = self.skill("producers-and-consumers")
+        section = rule.split("## 1.", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("includeContents", section)
+        wire = (SPRING_SKILLS / "wire-kafka/SKILL.md").read_text()
+        handler = wire.split("## 4. The error handler", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("(references/send-logs.md)", handler)
+        logs = (SPRING_SKILLS / "wire-kafka/references/send-logs.md").read_text()
+        for needle in ("ProducerListener<Object, Object> kafkaProducerListener()", "setIncludeContents(false)",
+                       ".setProducerListener(", "KafkaUtils.setProducerRecordFormatter(r -> r.topic())",
+                       "failedSendLogsNoKeyOrValue", "org.springframework.kafka.core"):
+            self.assertIn(needle, logs, needle)
+        self.assertIn("max.block.ms=10000", section)
+        self.assertIn("`max.block.ms: 10000`", wire)
+        events = (SPRING_SKILLS / "events-and-messaging/SKILL.md").read_text()
+        self.assertIn("given the app's `kafkaProducerListener`", events)
+        api = ROOT / "tests" / "fixtures" / "wire-kafka" / "api" / "src"
+        config = (api / "main/java/com/example/orders/common/config/KafkaConfig.java").read_text()
+        self.assertIn("ProducerListener<Object, Object> kafkaProducerListener()", config)
+        self.assertIn("setIncludeContents(false)", config)
+        self.assertIn("KafkaUtils.setProducerRecordFormatter(r -> r.topic())", config)
+        self.assertIn("max.block.ms: 10000", (api / "main/resources/application.yml").read_text())
+        self.assertEqual(config.count(".setProducerListener("), 2, "both dead-letter templates")
+        wiring = (api / "integrationTest/java/com/example/orders/KafkaWiringIntegrationTest.java").read_text()
+        self.assertIn("failedSendLogsNoKeyOrValue", wiring)
+
 
 def docker_missing():
     if shutil.which("docker") is None:

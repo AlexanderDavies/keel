@@ -90,9 +90,9 @@ Generated classes carry `@AvroGenerated`, which JaCoCo skips, so coverage is unc
 
 `<server>/src/integrationTest/java/<pkg path>/KafkaWiringIntegrationTest.java` (`extends IntegrationTestBase` if any):
 
-- `@SpringBootTest(properties = "spring.kafka.consumer.properties.specific.avro.reader=false")`. The probe is a
-  `GenericRecord` from a test schema with no generated class, so this test's context alone reads values
-  generically; the app's listeners keep `specific.avro.reader: true`. Never set it in `application.yml`.
+- `@SpringBootTest(properties = "spring.kafka.consumer.properties.specific.avro.reader=false")`: the probe is a
+  `GenericRecord` from a test schema with no generated class, so only this test's context reads values generically;
+  the app's listeners keep `specific.avro.reader: true`. Never set it in `application.yml`.
 - One `Network`; `new KafkaContainer("<image>").withListener("kafka:19092")` (`org.testcontainers.kafka`); a
   `GenericContainer` of `<registry image>` with `SCHEMA_REGISTRY_HOST_NAME` and
   `SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS` = `PLAINTEXT://kafka:19092`, waiting on `GET /subjects` (30 s),
@@ -113,23 +113,23 @@ Run `./gradlew integrationTest` in `<server>`: it fails (no group id, no Avro se
 Under `spring:` (after `threads:`), as the fixture's `application.yml`: `bootstrap-servers:
 ${KAFKA_BOOTSTRAP_SERVERS:localhost:<kafka port>}`, `schema.registry.url:
 ${SCHEMA_REGISTRY_URL:http://localhost:<registry port>}`; producer `acks: all`, `enable.idempotence: true`,
-`delivery.timeout.ms: 30000`, `request.timeout.ms: 10000` (below the delivery timeout, or the first send fails),
+`max.block.ms: 10000`, `delivery.timeout.ms: 30000`, `request.timeout.ms: 10000` (below delivery, or sends fail),
 `auto.register.schemas: false`, `use.latest.version: false`, String keys, `KafkaAvroSerializer` values; consumer
 `group-id: ${KAFKA_CONSUMER_GROUP:<server>}`, `enable-auto-commit: false`, `auto-offset-reset: earliest`,
-`isolation-level: read_committed`, `ErrorHandlingDeserializer` over `KafkaAvroDeserializer`,
-`specific.avro.reader: true`; `listener.ack-mode: record`, `observation-enabled: true` on `listener` and `template`.
+`isolation-level: read_committed`, `ErrorHandlingDeserializer` over `KafkaAvroDeserializer`, `specific.avro.reader:
+true`; `listener.ack-mode: record`, `observation-enabled: true` on `listener` and `template`.
 
 ## 4. The error handler
 
-`<pkg>/common/config/KafkaConfig.java`: a `DefaultErrorHandler(recoverer, backOff)` bean.
-`new ExponentialBackOff(200L, 2.0)` with `setMaxAttempts(2)`: Spring counts retries, so three deliveries in all.
-The `DeadLetterPublishingRecoverer` resolves `(r, e) -> new TopicPartition(r.topic() + ".dlq", r.partition())` and
-has two templates, both built from `KafkaProperties.buildProducerProperties()`: `byte[].class` with a
-`ByteArraySerializer` (undecodable records are republished as their raw bytes) and `Object.class` with the Avro
-serializer and `value.subject.name.strategy` = a nested `DeadLetterSubjects` that maps `<topic>.dlq` to
-`<topic>-value`. Without it the Avro template looks up `<topic>.dlq-value`, which nothing registers, the dead letter
-is never written and the partition retries forever; the same without `<topic>.dlq` (no topic is auto-created), so
-never `--no-dlq` a topic a wired consumer reads. Green: the test passes.
+`<pkg>/common/config/KafkaConfig.java`: a `DefaultErrorHandler(recoverer, backOff)` bean. `new
+ExponentialBackOff(200L, 2.0)` with `setMaxAttempts(2)`: Spring counts retries, so three deliveries in all. The
+`DeadLetterPublishingRecoverer` resolves `(r, e) -> new TopicPartition(r.topic() + ".dlq", r.partition())` and has two
+templates, both built from `KafkaProperties.buildProducerProperties()`: `byte[].class` with a `ByteArraySerializer`
+(undecodable records are republished as their raw bytes) and `Object.class` with the Avro serializer and
+`value.subject.name.strategy` = a nested `DeadLetterSubjects` that maps `<topic>.dlq` to `<topic>-value`. Without it
+the Avro template looks up `<topic>.dlq-value`, which nothing registers, the dead letter is never written and the
+partition retries forever; the same without `<topic>.dlq` (no topic is auto-created), so never `--no-dlq` a topic a
+wired consumer reads. No keys or values in logs: [send-logs](references/send-logs.md). Green: the test passes.
 
 ## 5. Check, notes and commit
 
