@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### keel-spring-boot
+- The server skeleton's `Dockerfile` is two-stage: it extracts Boot's layers and runs them as uid 1001 on a JRE
+  pinned by version and digest; a `.dockerignore` admits only the boot jar. The CI job builds the image and checks
+  its user after `check`. tooling-and-release §20.1 describes it (adoption issue 24). An existing project's CI job
+  was pasted in once: add the two steps by hand.
+
 ### keel-spring-boot, keel-keycloak
 - api-and-errors §14.3: the envelope entry point and access-denied handler go on `oauth2ResourceServer` as well as
   `exceptionHandling`; otherwise a refused token gets an empty 401 whose `WWW-Authenticate` names the failed check

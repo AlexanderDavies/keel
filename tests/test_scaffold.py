@@ -632,6 +632,31 @@ class RealServerComponentTests(TempDirTest):
         self.assertIn("`OTEL_SERVICE_NAME` overrides it", readme)
         self.assertNotIn("${OTLP_HTTP_URL:-", readme)
 
+    def test_server_image_is_layered_pinned_non_root_and_built_in_ci(self):
+        # Adoption issue 24: tooling-and-release §20.1 asks for a multi-stage, layered, non-root image on a pinned
+        # JRE, and the architecture checklist for an image build in CI; the skeleton had one stage, the fat jar and
+        # a floating tag, and the CI job built no image.
+        dockerfile = (SPRING_ASSETS / "skeleton/Dockerfile").read_text()
+        bases = re.findall(r"^FROM (\S+)", dockerfile, re.MULTILINE)
+        self.assertEqual(len(bases), 2, bases)
+        for base in bases:
+            self.assertRegex(base, r"^eclipse-temurin:25\.[0-9._]+-jre@sha256:[0-9a-f]{64}$")
+        self.assertIn("-Djarmode=tools -jar application.jar extract --layers", dockerfile)
+        for layer in ("dependencies", "spring-boot-loader", "snapshot-dependencies", "application"):
+            self.assertIn(f"COPY --from=layers /build/extracted/{layer}/ ./", dockerfile)
+        self.assertRegex(dockerfile, r"(?m)^USER 1001$")
+        self.assertIn('"-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError"', dockerfile)
+        self.assertEqual((SPRING_ASSETS / "skeleton/.dockerignore").read_text().split("\n")[-2:],
+                         ["!build/libs/*.jar", ""])
+        job = (SPRING_ASSETS / "ci-job.yml").read_text()
+        self.assertIn("./gradlew bootJar", job)
+        self.assertIn('docker build -t "{{component}}:${GITHUB_SHA::12}" .', job)
+        self.assertIn('--entrypoint id "{{component}}:${GITHUB_SHA::12}" -u)" != 0', job)
+        skill = " ".join((Path(__file__).resolve().parents[1] / "plugins/keel-spring-boot/skills/"
+                          "tooling-and-release/SKILL.md").read_text().split())
+        self.assertIn("`java -Djarmode=tools -jar application.jar extract --layers`", skill)
+        self.assertIn("pinned by version and digest", skill)
+
     def test_server_component_is_up_to_date_after_scaffold(self):
         sc.new_project(self.tmp, dict(VALUES), CORE_ASSETS)
         sc.add_component(self.tmp, "server", "keel-spring-boot@keel", SPRING_ASSETS, dict(VALUES))
