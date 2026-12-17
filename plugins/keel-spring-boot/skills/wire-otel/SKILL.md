@@ -109,7 +109,8 @@ tasks.named('processResources') {
 An older server (`service.name: ${spring.application.name}`, endpoints on `OTLP_HTTP_URL` alone) lacks the rest;
 make it match the skeleton: `service.name: ${OTEL_SERVICE_NAME:<server>}`, `service.namespace: <app>`, the nested
 endpoint default above, `base-time-unit: seconds`, the `slo` buckets (with units) on both `http.server.requests` and
-`http.server.request.duration`, and no `percentiles-histogram`.
+`http.server.request.duration`, no `percentiles-histogram`, and the export bounds (`timeout` and
+`connect-timeout` on both exporters, the span processor's `timeout`; keel-otel:telemetry §8).
 
 ## 4. Green
 

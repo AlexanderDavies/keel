@@ -9,6 +9,12 @@
 - `lib/realm-check.py` checks §9: login and admin events on, each kept at most 7 days, admin event details off
   (adoption issue 20). Existing realms without these settings fail the check after `keel upgrade`.
 
+### keel-otel, keel-spring-boot
+- Every OTLP export is bounded: telemetry §8 names the span processor's wait and the exporters' connect timeout
+  (Boot defaults 30 s and 10 s) and notes Micrometer's metrics sender is fixed at 1 s / 10 s. The server skeleton
+  sets 10 s per export, 2 s to connect and a 10 s span-processor wait; an existing server adds them through
+  wire-otel's older-server list (adoption issue 22).
+
 ### keel-kafka, keel-spring-boot
 - A Kafka send is logged by topic and cause, never its key or value: `wire-kafka` declares a
   `kafkaProducerListener` with `includeContents` off, gives it to every template, and sets a topic-only

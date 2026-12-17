@@ -54,6 +54,7 @@ management:
         enabled: true
   # Telemetry goes over OTLP to a collector (locally grafana/otel-lgtm from keel-otel's obs/ component).
   # Exporters are asynchronous and fail open: with no collector running, requests are unaffected.
+  # Every export is bounded (keel-otel:telemetry §8); Micrometer's metrics sender is fixed at 1 s / 10 s.
   otlp:
     metrics:
       export:
@@ -67,12 +68,17 @@ management:
       service.namespace: orders
     tracing:
       export:
+        timeout: 10s              # the span processor's wait per export (Boot's default is 30 s)
         otlp:
           endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/traces
+          timeout: 10s
+          connect-timeout: 2s
     logging:
       export:
         otlp:
           endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:${OTLP_HTTP_URL:http://localhost:4318}}/v1/logs
+          timeout: 10s
+          connect-timeout: 2s
   tracing:
     sampling:
       probability: 1.0          # sample everything locally; tune per environment

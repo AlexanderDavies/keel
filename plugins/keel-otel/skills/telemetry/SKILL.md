@@ -105,8 +105,13 @@ description: Use when writing code or configuration that emits traces, metrics o
 ## 8. Fail-open and bounded
 
 - Telemetry never takes the app down or slows a request: exporters are asynchronous behind batch processors with
-  **bounded queues** (drop when full, never block), export **timeouts** (10 s at most; Spring `management.opentelemetry.tracing.export.otlp.timeout`),
-  and the app starts and serves with the Collector absent.
+  **bounded queues** (drop when full, never block), export **timeouts** of 10 s at most, and the app starts and serves
+  with the Collector absent.
+- State every bound, because the defaults are looser. In Spring Boot 4:
+  `management.opentelemetry.tracing.export.timeout` (the span processor's wait, default 30 s) and, for traces and
+  logs, `...export.otlp.timeout` 10 s and `...export.otlp.connect-timeout` 2 s (default 10 s). Metrics go through
+  Micrometer's OTLP sender, fixed at 1 s to connect and 10 s to read: Boot's
+  `management.otlp.metrics.export.connect-timeout`/`read-timeout` never reach it.
 - Prove fail-open with a test: endpoint unreachable, requests still succeed.
 - The Collector is bounded the same way: `memory_limiter` refuses, the exporter has a `timeout`.
 
