@@ -42,8 +42,9 @@ Keel stack plugin for local Keycloak in `iam/` (or another folder you choose): o
   URIs or web origins, implicit and password grants, public clients without PKCE `S256`, literal secrets, long access
   tokens, reusable refresh tokens, brute-force protection off, `sslRequired: none`, users in the realm file (other
   than clients' service-account users, without password or email), the `master` realm, clients with a flow and
-  `fullScopeAllowed` not false, a `clientScopes` array without `basic` and `roles`, and Keycloak's built-in clients or
-  `dev-cli` in the file.
+  `fullScopeAllowed` not false, a `clientScopes` array without `basic` and `roles`, login or admin events off or kept
+  longer than 7 days (or never expiring), admin event details on, and Keycloak's built-in clients or `dev-cli` in the
+  file.
 - `lib/export-realm.sh` (Keel-owned): exports the running realm through the admin API, drops users (keeping the
   service-account users of the project's clients, with their role grants), built-in clients and `dev-cli`, turns
   secrets back into placeholders, and runs the check.

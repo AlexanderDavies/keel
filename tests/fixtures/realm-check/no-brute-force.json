@@ -5,6 +5,13 @@
   "bruteForceProtected": false,
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "attributes": {
+    "adminEventsExpiration": "604800"
+  },
   "clients": [
     {
       "clientId": "orders-web",

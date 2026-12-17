@@ -22,6 +22,7 @@ BUILT_IN_CLIENTS = ("account", "account-console", "admin-cli", "broker", "realm-
 DEV_CLIENT = "dev-cli"
 REQUIRED_SCOPES = ("basic", "roles")
 MAX_ACCESS_TOKEN_SECONDS = 900
+MAX_EVENTS_SECONDS = 604800  # 7 days: events hold IP addresses and usernames
 PLACEHOLDER = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
 
 
@@ -72,6 +73,31 @@ def is_service_account(user):
 SERVICE_ACCOUNT_KEYS = ("username", "enabled", "serviceAccountClientId", "realmRoles", "clientRoles")
 
 
+def within_retention(value):
+    """True when an expiry (seconds, a number or a numeric string) is set and at most MAX_EVENTS_SECONDS."""
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return False
+    return 0 < seconds <= MAX_EVENTS_SECONDS
+
+
+def events_problems(realm):
+    """Login and admin events on, each with a short expiry; admin events without request bodies."""
+    found = []
+    if realm.get("eventsEnabled") is not True:
+        found.append("eventsEnabled is not true")
+    if not within_retention(realm.get("eventsExpiration")):
+        found.append("eventsExpiration not set or above %d" % MAX_EVENTS_SECONDS)
+    if realm.get("adminEventsEnabled") is not True:
+        found.append("adminEventsEnabled is not true")
+    if realm.get("adminEventsDetailsEnabled") is True:
+        found.append("adminEventsDetailsEnabled is true")
+    if not within_retention((realm.get("attributes") or {}).get("adminEventsExpiration")):
+        found.append("attributes.adminEventsExpiration not set or above %d" % MAX_EVENTS_SECONDS)
+    return found
+
+
 def check_realm_file(path, app):
     realm = load(path)
     who = realm.get("realm", "(unnamed)")
@@ -88,6 +114,8 @@ def check_realm_file(path, app):
         found.append((who, "revokeRefreshToken is not true"))
     if realm.get("accessTokenLifespan", 300) > MAX_ACCESS_TOKEN_SECONDS:
         found.append((who, "accessTokenLifespan above %d" % MAX_ACCESS_TOKEN_SECONDS))
+    for rule in events_problems(realm):
+        found.append((who, rule))
     if any(not is_service_account(u) for u in realm.get("users") or []) or (
             "users" in realm and not isinstance(realm["users"], list)):
         found.append((who, "users in the realm file"))

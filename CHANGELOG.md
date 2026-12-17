@@ -5,6 +5,10 @@
 ### keel-core
 - `keel lane set` refuses the default branch: a lane belongs to a change's branch (adoption issue 19).
 
+### keel-keycloak
+- `lib/realm-check.py` checks §9: login and admin events on, each kept at most 7 days, admin event details off
+  (adoption issue 20). Existing realms without these settings fail the check after `keel upgrade`.
+
 ## 0.2.0 — 2026-12-16
 
 ### keel-core

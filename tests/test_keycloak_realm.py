@@ -40,6 +40,13 @@ RULES = {
     "other-realm": ("shop", "realm name is not orders"),
     "builtin-client": ("account", "built-in client: remove it, Keycloak creates it"),
     "dev-cli": ("dev-cli", "dev-cli: remove it, setup creates it"),
+    "events-off": ("orders", "eventsEnabled is not true"),
+    "events-forever": ("orders", "eventsExpiration not set or above 604800"),
+    "events-long": ("orders", "eventsExpiration not set or above 604800"),
+    "admin-events-off": ("orders", "adminEventsEnabled is not true"),
+    "admin-events-details": ("orders", "adminEventsDetailsEnabled is true"),
+    "admin-events-forever": ("orders", "attributes.adminEventsExpiration not set or above 604800"),
+    "admin-events-long": ("orders", "attributes.adminEventsExpiration not set or above 604800"),
 }
 
 
