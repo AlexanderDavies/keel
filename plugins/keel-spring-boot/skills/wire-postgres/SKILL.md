@@ -112,8 +112,8 @@ read the result. If `spotlessCheck` fails, run `./gradlew spotlessApply` and che
 ## 5. Notes and commit
 
 - Add to the `## Project notes` section of `<server>/CLAUDE.md` (project-owned, outside the `keel:` markers):
-  wired to `<db>/` as `<app>`, Flyway as `<owner>` from `../<db>/migrations`; `./gradlew bootRun` needs
-  `../dev.sh up` first; the tests need Docker.
+  wired to `<db>/` as `<app>`, Flyway as `<owner>` from the classpath copy of `../<db>/migrations`;
+  `./gradlew bootRun` needs `../dev.sh up` first; the tests need Docker.
 - `keel-specs check` from the project root → OK.
 - Commit and checkpoint as the caller says (from `/keel-core:add-component`: `feat: wire <db> to <server>`).
 
