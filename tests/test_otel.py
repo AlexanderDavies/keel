@@ -397,7 +397,30 @@ class OtelSkillsTests(unittest.TestCase):
     def skill(self, name):
         return split_frontmatter(OTEL / "skills" / name / "SKILL.md")
 
-    def test_otel_skills_and_reviewer(self):
+    def test_every_export_is_bounded(self):
+        # Adoption issue 22: Boot's defaults leave a 10 s connect and a 30 s span-processor wait, and the
+        # metrics properties never reach Micrometer's sender; the skeleton and every wired server state the bounds.
+        section = self.skill("telemetry")[1].split("## 8.", 1)[1].split("\n## ", 1)[0]
+        for needle in ("management.opentelemetry.tracing.export.timeout", "otlp.connect-timeout",
+                       "Micrometer's OTLP sender", "1 s", "never block"):
+            self.assertIn(needle, section, needle)
+        spring = ROOT / "plugins/keel-spring-boot"
+        ymls = [spring / "assets/component/skeleton/src/main/resources/application.yml",
+                *sorted((ROOT / "tests/fixtures").glob("wire-*/api/src/main/resources/application.yml"))]
+        self.assertEqual(len(ymls), 5)
+        for yml in ymls:
+            text = yml.read_text()
+            tracing = text.split("    tracing:\n", 1)[1].split("    logging:\n", 1)[0]
+            logging = text.split("    logging:\n", 1)[1].split("\n  tracing:", 1)[0]
+            for block, name in ((tracing, "tracing"), (logging, "logging")):
+                self.assertRegex(block, r"(?m)^          timeout: 10s$", (yml, name))
+                self.assertRegex(block, r"(?m)^          connect-timeout: 2s$", (yml, name))
+            self.assertRegex(tracing.split("        otlp:", 1)[0], r"(?m)^        timeout: 10s\b", yml)
+            self.assertNotIn("read-timeout", text, yml)
+        older = " ".join((spring / "skills/wire-otel/SKILL.md").read_text().split())
+        self.assertIn("the export bounds", older)
+
+
         for name in ("telemetry", "dashboards-and-alerts", "scaffold", "refresh"):
             meta, text = self.skill(name)
             self.assertRegex(meta, r"(?m)^name: " + name + "$", name)
