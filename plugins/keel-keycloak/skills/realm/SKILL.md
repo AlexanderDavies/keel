@@ -123,7 +123,9 @@ Raise a lifetime only with a written reason in the component's `CLAUDE.md`.
   and admin events hold IP addresses and usernames, so keep them only as long as an investigation needs. Admin events
   expire through **`"attributes": {"adminEventsExpiration": "604800"}`** (seconds, a string); leave
   `adminEventsDetailsEnabled` off: details store whole request bodies.
-- The metrics `obs` alerts on come from `KC_EVENT_METRICS_USER_ENABLED` in the compose file, not from stored events.
+- The metrics `obs` alerts on come from `KC_EVENT_METRICS_USER_ENABLED` with `KC_METRICS_ENABLED` in the compose file,
+  not from stored events. Keel's pinned image has them; an older adopted image may not (26.0 lacks the option, early
+  26.x also need `KC_FEATURES=user-event-metrics`): check `kc.sh start-dev --help-all` on the pinned image.
 
 ## 10. Local only
 
