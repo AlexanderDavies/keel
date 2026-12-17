@@ -9,6 +9,12 @@
 - `lib/realm-check.py` checks §9: login and admin events on, each kept at most 7 days, admin event details off
   (adoption issue 20). Existing realms without these settings fail the check after `keel upgrade`.
 
+### keel-kafka, keel-spring-boot
+- A Kafka send is logged by topic and cause, never its key or value: `wire-kafka` declares a
+  `kafkaProducerListener` with `includeContents` off, gives it to every template, and sets a topic-only
+  producer-record formatter; the wiring test checks a failed send at DEBUG (adoption issue 21).
+- Producers set `max.block.ms=10000`: `send()` blocked up to 60 s for metadata before the delivery timeout began.
+
 ## 0.2.0 — 2026-12-16
 
 ### keel-core

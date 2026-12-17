@@ -16,6 +16,7 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        max.block.ms: 10000              # send() waits at most 10 s for metadata or buffer space (default 60 s)
         delivery.timeout.ms: 30000       # a failed send surfaces within 30 s
         request.timeout.ms: 10000        # must stay below delivery.timeout.ms (its default is 30 s)
         auto.register.schemas: false     # only ../kafka registers schemas

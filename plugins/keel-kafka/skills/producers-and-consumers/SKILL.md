@@ -16,8 +16,15 @@ description: Use when writing or reviewing code that produces or consumes Kafka 
   timeout) and `max.in.flight.requests.per.connection` at 5 or fewer, which idempotence needs to keep order.
 - **A bounded delivery timeout**: `delivery.timeout.ms=30000` with `request.timeout.ms=10000`. Kafka requires
   `delivery.timeout.ms` ≥ `linger.ms` + `request.timeout.ms`, and the request default (30 s) alone breaks that rule.
+  The delivery timeout starts once `send()` returns; before that `send()` itself blocks for metadata or buffer space
+  for up to `max.block.ms` (60 s by default), so set **`max.block.ms=10000`** too.
 - **Failed sends surface.** A send is asynchronous: await its result, or propagate its failure to the caller (a
   failed request, a retried job, an outbox row left in place). Never fire and forget, and never only log the error.
+- **A send is logged by topic and cause, never its key or value**: keys are entity ids (often a user's), and values
+  are the payload. Spring's default `LoggingProducerListener` logs both, so set `includeContents` off on every
+  template, and its debug lines print `ProducerRecord::toString`, so set a producer-record formatter that prints the
+  topic (`keel-spring-boot:wire-kafka` §4). Its producer factory still prints records at TRACE: never TRACE
+  `org.springframework.kafka.core` outside a developer's machine.
 - Serializers come from the registry setup: `auto.register.schemas=false`, `use.latest.version=false`
   (`keel-kafka:topics-and-schemas` §6). The key is a string: the entity id the topic declares.
 
