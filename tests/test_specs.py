@@ -259,6 +259,20 @@ class CheckTests(TempDirTest):
         self.assertEqual(errors(issues), [])
         self.assertIn("250", messages(warnings(issues)))
 
+    def test_contract_without_version_is_warning(self):
+        # Adoption issue 25: a contract with no **Version:** line escaped `keel-specs pins` silently, so a plan
+        # could not pin it and nothing said so. README.md and fixtures are not contracts.
+        root = self.tree(extra={
+            "docs/contracts/README.md": "# Contracts\n",
+            "docs/contracts/orders-place.md": "# Place order\n\n**Version:** 1.0\n",
+            "docs/contracts/orders-cancel.md": "# Cancel order\n",
+            "docs/contracts/fixtures/orders-cancel-ok.md": "{}\n",
+        })
+        issues = specs.check(root)
+        self.assertEqual(errors(issues), [])
+        unversioned = [i for i in warnings(issues) if "Version" in i.message]
+        self.assertEqual([Path(i.path).name for i in unversioned], ["orders-cancel.md"], messages(unversioned))
+
     def test_long_why_is_warning(self):
         issues = specs.check(self.tree(design_text=design(why_lines=7)))
         self.assertEqual(errors(issues), [])

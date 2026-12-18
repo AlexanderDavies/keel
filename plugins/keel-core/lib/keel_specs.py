@@ -520,7 +520,24 @@ def check(root: Path) -> List[Issue]:
             out.warning(change_dir, "change has no delta specs")
         for capability, path in deltas:
             _check_delta(root, capability, path, out)
+    _check_contract_versions(root, out)
     return out.issues
+
+
+CONTRACTS_DIR = Path("docs/contracts")
+
+
+def _check_contract_versions(root: Path, out: _Reporter) -> None:
+    """Warn on a contract with no **Version:** line: a plan cannot pin it, and `pins` would not check it."""
+    contracts = root / CONTRACTS_DIR
+    if not contracts.is_dir():
+        return
+    for path in sorted(contracts.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        text = _read(path, out)
+        if text is not None and not VERSION_LINE.search(text):
+            out.warning(path, "contract has no **Version:** line; a plan cannot pin it (docs/contracts/README.md)")
 
 
 # --------------------------------------------------------------------------- archive

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### keel-core
+- `keel-specs check` warns on a contract in `docs/contracts/` with no `**Version:**` line: a plan cannot pin it,
+  and `keel-specs pins` would not check it (adoption issue 25).
+
 ### keel-spring-boot
 - The server skeleton's `Dockerfile` is two-stage: it extracts Boot's layers and runs them as uid 1001 on a JRE
   pinned by version and digest; a `.dockerignore` admits only the boot jar. The CI job builds the image and checks
