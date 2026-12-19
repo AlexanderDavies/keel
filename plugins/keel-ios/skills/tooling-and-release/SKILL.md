@@ -34,8 +34,9 @@ blocking upgrade screen that links to the App Store. Tested with a fake.
 
 > **In this project:** `Config/Debug-Local.xcconfig`, `Staging.xcconfig` and `Release.xcconfig` hold
 > `API_BASE_URL`, `OIDC_ISSUER` and `OIDC_CLIENT_ID`, read through Info.plist into `AppConfig` at launch; a missing or
-> invalid value is a `StartupError` shown on a startup-error screen, never a crash. URLs are written `http:/$()/host`
-> because an xcconfig line ends at a double slash. Wiring the app to the server (`keel-ios:wire-server`) points
+> invalid value is a `StartupError` shown on a startup-error screen, never a crash. Staging and Release ship with an
+> empty `API_BASE_URL` until those environments exist, never a placeholder host, which would receive signed-in
+> requests. URLs are written `http:/$()/host` because an xcconfig line ends at a double slash. Wiring the app to the server (`keel-ios:wire-server`) points
 > Debug-Local at the server's recorded port. Feature flags and the minimum-version screen are added by the change
 > that needs them.
 

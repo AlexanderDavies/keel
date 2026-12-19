@@ -36,6 +36,8 @@ views (`*View.swift`), the `@main` file, generated code and the thin platform ad
 `Config/Debug-Local.xcconfig`, `Staging.xcconfig` and `Release.xcconfig` hold `API_BASE_URL`, `OIDC_ISSUER` and
 `OIDC_CLIENT_ID`, read into `AppConfig` at launch. They are not secret and are committed. URLs are written
 `http:/$()/host` because an xcconfig line ends at a double slash. Only Debug-Local allows plain HTTP, to `localhost`.
+Staging and Release start empty: until their hosts are set, those builds stop at the startup-error screen instead of
+calling a placeholder host.
 
 ## Dependencies
 

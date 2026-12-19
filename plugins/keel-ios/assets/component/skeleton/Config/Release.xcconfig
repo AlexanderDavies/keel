@@ -1,5 +1,6 @@
-// Release: the App Store build against production. Non-secret and checked in.
-// Set the real hosts before the first release; HTTPS only (no ATS exception).
-API_BASE_URL = https:/$()/api.example.com
+// Release: the App Store build against production. Non-secret and checked in; HTTPS only (no ATS exception).
+// Empty until the environment exists, so a Release build stops at the startup-error screen rather than sending a
+// signed-in request to a host the project does not own. Set API_BASE_URL as https:/$()/<host>.
+API_BASE_URL =
 OIDC_ISSUER =
 OIDC_CLIENT_ID =

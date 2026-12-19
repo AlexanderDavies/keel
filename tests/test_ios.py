@@ -218,6 +218,11 @@ class IosRenderTest(unittest.TestCase):
                 settings = "\n".join(l for l in text.splitlines() if not l.startswith("//"))
                 self.assertNotRegex(settings.lower(), r"secret|password")
         self.assertRegex(configs["Debug-Local"], r"(?m)^API_BASE_URL = http:/\$\(\)/localhost:8080$")
+        for name in ("Staging", "Release"):
+            with self.subTest(unset=name):
+                # A placeholder host would receive signed-in requests from a build nobody configured.
+                self.assertRegex(configs[name], r"(?m)^API_BASE_URL =$")
+                self.assertNotIn("example", configs[name].lower())
         define = "INFOPLIST_PREPROCESSOR_DEFINITIONS = KEEL_ATS_LOCALHOST=1"
         self.assertIn(define, configs["Debug-Local"])
         self.assertNotIn("KEEL_ATS_LOCALHOST", configs["Staging"] + configs["Release"])
