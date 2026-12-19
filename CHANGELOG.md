@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### keel-ios
+- The app skeleton's `Staging` and `Release` xcconfigs ship an empty `API_BASE_URL` instead of an `example.com`
+  placeholder, so an unconfigured build stops at the startup-error screen instead of sending signed-in requests to
+  a host the project does not own (adoption issue 26). An existing project: empty the placeholder by hand.
+
 ### keel-core
 - `keel-specs check` warns on a contract in `docs/contracts/` with no `**Version:**` line: a plan cannot pin it,
   and `keel-specs pins` would not check it (adoption issue 25).
