@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-20
 
 ### keel-ios
 - The app skeleton's `Staging` and `Release` xcconfigs ship an empty `API_BASE_URL` instead of an `example.com`
