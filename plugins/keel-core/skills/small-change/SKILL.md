@@ -57,8 +57,8 @@ blocks: `<branch>`, `<base>` (the merge-base), `<default-branch>`, `<component-c
    git merge-base HEAD <default-branch>
    ```
 2. `spec` - edit `docs/specs/capabilities/<capability>/spec.md` directly (requirements, WHEN/THEN scenarios) and
-   set its `**Last changed by:**` line to `<branch>` (this lane has no change folder to name; the branch names the PR),
-   and any `docs/contracts/` file plus its Version. If the capability-spec guard blocks the edit, an active feature owns that
+   any `docs/contracts/` file plus its Version; set the spec's `**Last changed by:**` line to `<branch>` (this lane has
+   no change folder to name; the branch names the PR). If the capability-spec guard blocks the edit, an active feature owns that
    capability: change that feature's delta instead. Run until OK:
    ```bash
    keel-specs check

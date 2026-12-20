@@ -134,12 +134,12 @@ class LaneSkillTests(unittest.TestCase):
             self.assertIn("otherwise `changes`", text, name)
             self.assertNotIn("first non-approve verdict", text, name)
         out = subprocess.run([sys.executable, str(CORE / "bin" / "keel"), "review", "record", "--help"],
-                             capture_output=True, text=True).stdout
+                             capture_output=True, text=True, check=True).stdout
         self.assertIn("Ready to merge", flat(out))
 
     def test_small_change_sets_the_spec_header_to_its_branch(self):
         text = flat(skill_text("small-change"))
-        self.assertIn("set its `**Last changed by:**` line to `<branch>`", text)
+        self.assertIn("set the spec's `**Last changed by:**` line to `<branch>`", text)
 
     def test_no_vendor_model_names(self):
         for name in (*LANE_SKILLS.values(), "definition-of-done", "plan-inputs"):
