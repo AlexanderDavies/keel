@@ -582,7 +582,8 @@ def _register_review(sub: "argparse._SubParsersAction") -> None:
     action = cmd.add_subparsers(dest="review_action", required=True)
     record = action.add_parser("record", help="record one reviewer's verdict")
     record.add_argument("--reviewer", required=True, help="code, spec or stack")
-    record.add_argument("--verdict", required=True, choices=list(VERDICTS))
+    record.add_argument("--verdict", required=True, choices=list(VERDICTS),
+                        help="approve when the report's Ready to merge? is Yes; changes when it is No or With fixes")
     record.add_argument("--sha", required=True, help="the commit that was reviewed")
     _common(record)
 

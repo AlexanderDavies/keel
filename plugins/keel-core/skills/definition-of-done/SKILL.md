@@ -14,7 +14,7 @@ The lane skills hand over here; this is the one place the review loop lives. A b
 that lane only; `if-changed` commands may have nothing to do; `manual` ones run only when the user is ready.
 Placeholders: `<change>`, `<plan>` (feature: `docs/plans/<change>.md`), `<base>` (merge-base with the default branch),
 `<component-check>` (each touched component's full check), `<reviewer>` (code, spec, stack, one command each),
-`<verdict>`, `<sha>` (`git rev-parse HEAD`), `<branch-slug>`, `<default-branch>` (usually `main`), `<phase>`,
+`<verdict>` (`approve` when the report's **Ready to merge?** is Yes, `changes` when it is No or With fixes), `<sha>` (`git rev-parse HEAD`), `<branch-slug>`, `<default-branch>` (usually `main`), `<phase>`,
 `<step>`, `<next>`, `<note>`.
 
 Mapping to lane step ids: `checks` precedes `review`; `review-loop` is `review` and `fix`; `ledger` and `commit` are
@@ -71,8 +71,7 @@ are `finish`. The small-change lane has no plan pins, ledger or archive.
      `obs/`, sign-in via `iam/`) when the change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka
      configuration for `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`;
      security configuration, token validation or the realm file for `keel-keycloak:reviewer`; any app change for `keel-ios:reviewer`. One subagent per reviewer.
-     Record one combined `stack` verdict: `approve` only when every dispatched stack reviewer approved, otherwise the
-     first non-approve verdict. With no stack reviewer to dispatch (no component touched, or its plugin has no
+     Record one combined `stack` verdict: `approve` only when every dispatched stack reviewer approved, otherwise `changes`. With no stack reviewer to dispatch (no component touched, or its plugin has no
      reviewer), record `stack` as `approve` and name any reviewer-less component in the code reviewer's brief so review covers it.
    Set each model by tier, per Model Selection in `superpowers:subagent-driven-development`. Record every verdict (it
    records the reviewed tree too, so a later squash or rebase keeps the review valid):
