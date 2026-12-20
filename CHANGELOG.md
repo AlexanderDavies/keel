@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### keel-core
+- Definition of done and the no-behaviour-change lane say how a reviewer's **Ready to merge?** maps onto
+  `keel review record --verdict`: Yes is `approve`, No or With fixes is `changes`; `--help` says it too (adoption
+  issue 27).
+- The small-change lane sets an edited capability spec's `**Last changed by:**` header to the change's branch, since
+  the lane has no change folder to name (adoption issue 28).
+
 ## 0.3.0 — 2026-12-20
 
 ### keel-ios

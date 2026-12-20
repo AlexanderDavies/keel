@@ -12,7 +12,7 @@ after, and the gate checks the diff to prove it.
 
 For work whose diff touches no capability spec or contract. If a spec or contract must change, move up to the small-change or
 feature lane. Keel's gate checks the diff. Placeholders in the command blocks: `<branch>`, `<default-branch>`,
-`<component-check>`, `<reviewer>` (code, then stack), `<verdict>`, `<sha>` (`git rev-parse HEAD`), `<branch-slug>`,
+`<component-check>`, `<reviewer>` (code, then stack), `<verdict>` (`approve` when the report's **Ready to merge?** is Yes, `changes` when it is No or With fixes), `<sha>` (`git rev-parse HEAD`), `<branch-slug>`,
 `<change>`, `<phase>`, `<step>`, `<next>`, `<note>`.
 
 ## When to use
@@ -76,7 +76,7 @@ feature lane. Keel's gate checks the diff. Placeholders in the command blocks: `
    change touches what that reviewer owns there: Kafka producers, consumers, listeners or Kafka configuration for
    `keel-kafka:reviewer`; spans, metrics, logs or context propagation for `keel-otel:reviewer`; security configuration, token validation or the realm file for
    `keel-keycloak:reviewer`; any app change for `keel-ios:reviewer`. One subagent per reviewer. Record one combined `stack` verdict:
-   `approve` only when every dispatched stack reviewer approved, otherwise the first non-approve verdict. With no stack
+   `approve` only when every dispatched stack reviewer approved, otherwise `changes`. With no stack
    reviewer to dispatch (no component touched, or its plugin has no reviewer), record `stack` as `approve` and name any
    reviewer-less component in the code reviewer's brief so that review covers it. Brief, fixed and nothing else: `Change: no behaviour change`, `Plan: none`, `Base: <base>`, `Head: <git rev-parse HEAD>`. Pass the spec
    and plan paths (here `none`) as `requesting-code-review`'s DESCRIPTION, with no summary of the work. Model by tier,

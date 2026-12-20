@@ -125,6 +125,22 @@ class LaneSkillTests(unittest.TestCase):
             self.assertNotIn("load automatically", text, name)
             self.assertIn("lists the stack skills to load", text, name)
 
+    def test_verdict_maps_ready_to_merge_onto_the_recorded_values(self):
+        # Reviewers end with "Ready to merge? Yes | No | With fixes"; `keel review record` takes approve|changes.
+        for name in ("definition-of-done", "no-behaviour-change"):
+            text = flat(skill_text(name))
+            self.assertIn("`<verdict>` (`approve` when the report's **Ready to merge?** is Yes, `changes` when it is No "
+                          "or With fixes)", text, name)
+            self.assertIn("otherwise `changes`", text, name)
+            self.assertNotIn("first non-approve verdict", text, name)
+        out = subprocess.run([sys.executable, str(CORE / "bin" / "keel"), "review", "record", "--help"],
+                             capture_output=True, text=True).stdout
+        self.assertIn("Ready to merge", flat(out))
+
+    def test_small_change_sets_the_spec_header_to_its_branch(self):
+        text = flat(skill_text("small-change"))
+        self.assertIn("set its `**Last changed by:**` line to `<branch>`", text)
+
     def test_no_vendor_model_names(self):
         for name in (*LANE_SKILLS.values(), "definition-of-done", "plan-inputs"):
             self.assertIsNone(re.search(r"\b(opus|sonnet|haiku)\b", skill_text(name), re.I), name)
