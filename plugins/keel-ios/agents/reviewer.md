@@ -115,8 +115,9 @@ Also:
   no new exclusion added to `coverage.sh` to reach 90%; no SwiftLint rule disabled inline without a reason.
 - **Layers:** no package dependency the layer rules forbid, and no third-party package outside an exact-version pin
   in the one Foundation package that wraps it.
-- **Tests:** behaviour on fakes, failure and offline paths covered, `// spec:<capability>/<scenario-slug>` tags
-  matching the change's scenarios; snapshot references recorded on the pinned simulator and committed.
+- **Tests:** behaviour on fakes, failure and offline paths covered, `@Test("spec:<capability>/<scenario-slug>")`
+  display names or `.spec(…)` traits matching the change's scenarios (a comment tag does not count); snapshot
+  references recorded on the pinned simulator and committed.
 - **Public calls:** a call that needs no sign-in goes out on the plain transport, never `AuthorizedTransport`; only
   calls that need sign-in send the token. Sign-in checks the identity server answers before the hosted page opens.
 - **Sign-in redirect:** when the diff touches sign-in, the redirect is `<bundle_id>:/oauth2redirect` with the

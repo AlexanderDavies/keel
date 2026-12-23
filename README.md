@@ -24,7 +24,8 @@ More stack plugins follow the same pattern.
 
 **Nothing to install per project.** A Keel project's `.claude/settings.json` points at this repository on the
 `stable` branch with auto-update on. Open the project in Claude Code, trust the folder, and Keel loads; new releases
-arrive in the background and apply on your next session.
+arrive in the background and apply on your next session. Start each session in the project folder itself: from a
+parent folder the project's settings do not load, so neither do Keel's skills, agents or hooks.
 
 Supported Superpowers range: `>=7.0.0 <8.0.0`. The plugin manifest cannot express a version range (the validator rejects a versioned dependency), so `tests/test_superpowers_compat.py` checks that the phrases Keel overrides still exist in the installed version.
 
