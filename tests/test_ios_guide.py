@@ -325,8 +325,10 @@ class AgentTests(unittest.TestCase):
             self.assertIn(f"keel-ios:{skill}", text, skill)
         for needle in ("DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT", "Do not dispatch subagents",
                        "RED/GREEN evidence", "rather than guess", "./scripts/coverage.sh", "§23", "fakes",
-                       "// spec:<capability>/<scenario-slug>", "check-layers"):
+                       '@Test("spec:<capability>/<scenario-slug>")', ".spec(", "check-layers"):
             self.assertIn(needle, text, needle)
+        # keel-specs coverage skips comments, so a `// spec:` tag never counts (adoption issues 10 and 29).
+        self.assertNotIn("// spec:", text)
 
     def test_reviewer_table(self):
         meta, text = self.agent("reviewer")
@@ -334,6 +336,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(meta.get("skills"), ["keel-ios:architecture", "keel-ios:testing"])
         self.assertNotIn("Agent", meta["tools"])
         self.assertNotIn("model", meta)
+        self.assertIn('@Test("spec:<capability>/<scenario-slug>")', text)
+        self.assertNotIn("// spec:", text)
         rows = practices_rows()
         self.assertEqual(len(rows), 22)
         for row in rows:

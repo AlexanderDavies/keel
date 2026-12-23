@@ -28,7 +28,9 @@ Load these keel-ios skills with the Skill tool when the task touches them. If on
 3. Work test-first on fakes: write the failing Swift Testing test at the protocol seam (fakes per protocol, real GRDB
    on an in-memory database, contract fixtures from `docs/contracts/`), run it, watch it fail for the right reason,
    implement the minimum, watch it pass. No backend, no `Task.sleep`, no force-unwraps in tests.
-4. Tag every test that proves a spec scenario with `// spec:<capability>/<scenario-slug>` on the line above `@Test`.
+4. Tag every test that proves a spec scenario as `keel-ios:testing` shows: the display name
+   `@Test("spec:<capability>/<scenario-slug>")` for one scenario, one `.spec("<capability>/<scenario-slug>")` trait
+   each for several. Never a comment above `@Test`: `keel-specs coverage` skips comments, so it would not count.
 5. Respect the layers: `App → Feature → Data → Foundation`, `<App>UI` at Foundation level, names
    `<App><Layer><Feature>` and the role suffixes. Never add a package dependency (local or third-party) that the
    layer rules don't allow; `scripts/check-layers` fails it. A new third-party package is spiked, confined to one

@@ -133,6 +133,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ScenarioTagTextTests(unittest.TestCase):
+    def test_no_plugin_teaches_a_comment_tag(self):  # adoption issues 10 and 29
+        # keel-specs coverage skips comments (a commented-out test must never count), so a `// spec:` tag never counts.
+        teaching = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "plugins").rglob("*"))
+                    if p.is_file() and p.suffix in {".md", ".swift", ".kt", ".java", ".tmpl"}
+                    and "// spec:" in p.read_text(encoding="utf-8", errors="ignore")]
+        self.assertEqual(teaching, [])
+
+    def test_readme_says_to_start_in_the_project_folder(self):  # adoption issue 30
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Start each session in the project folder", text)
+
+
 class AcceptanceFindingTextTests(unittest.TestCase):
     """Skill text for the 0.1.0 acceptance findings (docs/history/2026-11-24-slice-1-acceptance.md)."""
 

@@ -9,6 +9,15 @@
 - The small-change lane sets an edited capability spec's `**Last changed by:**` header to the change's branch, since
   the lane has no change folder to name (adoption issue 28).
 
+### keel-ios
+- The implementer and reviewer agents teach the scenario tags `keel-specs coverage` finds, the display name
+  `@Test("spec:…")` or a `.spec(…)` trait, instead of a `// spec:` comment, which never counted; a test fails if any
+  plugin teaches the comment form (adoption issue 29).
+
+### Docs
+- The README says to start each session in the project folder: from a parent folder the project's settings, and so
+  Keel's skills, agents and hooks, do not load (adoption issue 30).
+
 ## 0.3.0 — 2026-12-20
 
 ### keel-ios
