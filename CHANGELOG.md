@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-23
 
 ### keel-core
 - Definition of done and the no-behaviour-change lane say how a reviewer's **Ready to merge?** maps onto
