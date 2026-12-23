@@ -325,6 +325,18 @@ class IosRenderTest(unittest.TestCase):
         self.assertIn("performAccessibilityAudit()", test)
 
 
+class IosEvalFixtureTests(unittest.TestCase):
+    def test_app_fixture_deltas_carry_a_purpose(self):  # found at release 0.3.1
+        # The app fixture has no capability specs, so each delta creates the capability and keel-specs check needs its
+        # ## Purpose; without one a run that checks the specs stops to ask instead of building the task.
+        text = (ROOT / "plugins/keel-ios/evals/_fixtures/app-project.sh").read_text(encoding="utf-8")
+        deltas = re.findall(r"^  delta='(.*?)'$", text, re.MULTILINE | re.DOTALL)
+        self.assertTrue(deltas)
+        self.assertNotIn("docs/specs/capabilities", text)
+        for delta in deltas:
+            self.assertTrue(delta.startswith("## Purpose\n"), delta[:60])
+
+
 class IosAssetTests(unittest.TestCase):
     def test_stack_json(self):
         self.assertEqual(json.loads((IOS_ASSETS / "stack.json").read_text()),

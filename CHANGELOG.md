@@ -14,6 +14,12 @@
   `@Test("spec:…")` or a `.spec(…)` trait, instead of a `// spec:` comment, which never counted; a test fails if any
   plugin teaches the comment form (adoption issue 29).
 
+### Evals
+- `trigger-change-spec`'s prompt confirms the feature lane, so a run that confirms the lane before recording it, as
+  change-spec says, no longer fails `records-the-feature-lane` (adoption issue 31).
+- The keel-ios app fixture's delta specs carry the `## Purpose` a new capability needs, so `keel-specs check` passes
+  on it; a test keeps it (adoption issue 32).
+
 ### Docs
 - The README says to start each session in the project folder: from a parent folder the project's settings, and so
   Keel's skills, agents and hooks, do not load (adoption issue 30).

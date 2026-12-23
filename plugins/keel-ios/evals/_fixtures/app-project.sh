@@ -160,7 +160,10 @@ Unit tests for what the screen shows, tagged with the scenario.
 
 ## Builder'\''s discretion
 Names, layout and copy.'
-  delta='## ADDED Requirements
+  delta='## Purpose
+Home is the app'\''s first screen: whether the server is reachable, and the user'\''s short note.
+
+## ADDED Requirements
 ### Requirement: Status details
 The app SHALL show the details of the status on Home: the status, when it was checked and its trace reference.
 
@@ -205,7 +208,10 @@ Unit tests on fakes, the decode test from the contract'\''s fixture, tagged with
 
 ## Builder'\''s discretion
 Names, layout and copy; whether the version is stored.'
-  delta='## ADDED Requirements
+  delta='## Purpose
+Home is the app'\''s first screen: whether the server is reachable, and the user'\''s short note.
+
+## ADDED Requirements
 ### Requirement: Server version on Home
 The app SHALL show the server'\''s version on Home.
 
@@ -253,7 +259,10 @@ Unit tests on fakes, the decode test from the contract'\''s fixture, tagged with
 
 ## Builder'\''s discretion
 Names, layout and copy.'
-  delta='## ADDED Requirements
+  delta='## Purpose
+Home is the app'\''s first screen: whether the server is reachable, and the user'\''s short note.
+
+## ADDED Requirements
 ### Requirement: Save a note
 The app SHALL let the user save a short note on Home and send it to the server.
 
