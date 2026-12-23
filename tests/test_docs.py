@@ -129,9 +129,6 @@ class DocsTests(unittest.TestCase):
                 self.assertTrue(f"`{lane}`" in text, f"{path.relative_to(ROOT)} does not name `{lane}`")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ScenarioTagTextTests(unittest.TestCase):
     def test_no_plugin_teaches_a_comment_tag(self):  # adoption issues 10 and 29
@@ -214,3 +211,6 @@ class FinalReviewTextTests(unittest.TestCase):
         text = text[text.index("## Lifecycle"):]
         self.assertLess(text.index("reviewers"), text.index("keel-specs archive"))
         self.assertNotIn("/code-review` applies", text)
+
+if __name__ == "__main__":
+    unittest.main()
